@@ -3467,30 +3467,30 @@ class MainActivity : Activity() {
 
     private fun createHumanoidRig() {
         recordUndo()
-        val rig = EditorRig("Humanoid " + (project.rigs.size + 1))
+        val rig = EditorRig("Humanoide " + (project.rigs.size + 1))
         project.rigs.add(rig)
 
         val pelvis = createRigBone(rig, "Pelvis", Vec3(0f, 0.78f, 0f), Vec3(0f, 0.20f, 0f), -1)
-        val spineLow = createRigBone(rig, "Spine", Vec3(0f, 0.20f, 0f), Vec3(0f, 0.28f, 0f), 0)
-        val chest = createRigBone(rig, "Chest", Vec3(0f, 0.28f, 0f), Vec3(0f, 0.30f, 0f), 1)
-        val neck = createRigBone(rig, "Neck", Vec3(0f, 0.30f, 0f), Vec3(0f, 0.16f, 0f), 2)
-        createRigBone(rig, "Head", Vec3(0f, 0.16f, 0f), Vec3(0f, 0.28f, 0f), 3)
+        val spineLow = createRigBone(rig, "Columna", Vec3(0f, 0.20f, 0f), Vec3(0f, 0.28f, 0f), 0)
+        val chest = createRigBone(rig, "Torso", Vec3(0f, 0.28f, 0f), Vec3(0f, 0.30f, 0f), 1)
+        val neck = createRigBone(rig, "Cuello", Vec3(0f, 0.30f, 0f), Vec3(0f, 0.16f, 0f), 2)
+        createRigBone(rig, "Cabeza", Vec3(0f, 0.16f, 0f), Vec3(0f, 0.28f, 0f), 3)
 
-        val leftShoulder = createRigBone(rig, "Left Upper Arm", Vec3(-0.04f, 0.25f, 0f), Vec3(-0.29f, -0.03f, 0f), 2)
-        createRigBone(rig, "Left Forearm", leftShoulder.tail.copy(), Vec3(-0.25f, -0.03f, 0f), rig.bones.lastIndex)
-        createRigBone(rig, "Left Wrist", Vec3(-0.25f, -0.03f, 0f), Vec3(-0.10f, -0.02f, 0f), rig.bones.lastIndex)
+        val leftShoulder = createRigBone(rig, "Brazo superior izq.", Vec3(-0.04f, 0.25f, 0f), Vec3(-0.29f, -0.03f, 0f), 2)
+        createRigBone(rig, "Antebrazo izq.", leftShoulder.tail.copy(), Vec3(-0.25f, -0.03f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Muñeca izq.", Vec3(-0.25f, -0.03f, 0f), Vec3(-0.10f, -0.02f, 0f), rig.bones.lastIndex)
 
-        val rightShoulder = createRigBone(rig, "Right Upper Arm", Vec3(0.04f, 0.25f, 0f), Vec3(0.29f, -0.03f, 0f), 2)
-        createRigBone(rig, "Right Forearm", rightShoulder.tail.copy(), Vec3(0.25f, -0.03f, 0f), rig.bones.lastIndex)
-        createRigBone(rig, "Right Wrist", Vec3(0.25f, -0.03f, 0f), Vec3(0.10f, -0.02f, 0f), rig.bones.lastIndex)
+        val rightShoulder = createRigBone(rig, "Brazo superior der.", Vec3(0.04f, 0.25f, 0f), Vec3(0.29f, -0.03f, 0f), 2)
+        createRigBone(rig, "Antebrazo der.", rightShoulder.tail.copy(), Vec3(0.25f, -0.03f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Muñeca der.", Vec3(0.25f, -0.03f, 0f), Vec3(0.10f, -0.02f, 0f), rig.bones.lastIndex)
 
-        val leftThigh = createRigBone(rig, "Left Thigh", Vec3(-0.10f, -0.02f, 0f), Vec3(0f, -0.38f, 0f), 0)
-        createRigBone(rig, "Left Shin", leftThigh.tail.copy(), Vec3(0f, -0.36f, 0f), rig.bones.lastIndex)
-        createRigBone(rig, "Left Ankle", Vec3(0f, -0.36f, 0f), Vec3(0.08f, -0.04f, 0.10f), rig.bones.lastIndex)
+        val leftThigh = createRigBone(rig, "Muslo izq.", Vec3(-0.10f, -0.02f, 0f), Vec3(0f, -0.38f, 0f), 0)
+        createRigBone(rig, "Pierna inferior izq.", leftThigh.tail.copy(), Vec3(0f, -0.36f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Tobillo izq.", Vec3(0f, -0.36f, 0f), Vec3(0.08f, -0.04f, 0.10f), rig.bones.lastIndex)
 
-        val rightThigh = createRigBone(rig, "Right Thigh", Vec3(0.10f, -0.02f, 0f), Vec3(0f, -0.38f, 0f), 0)
-        createRigBone(rig, "Right Shin", rightThigh.tail.copy(), Vec3(0f, -0.36f, 0f), rig.bones.lastIndex)
-        createRigBone(rig, "Right Ankle", Vec3(0f, -0.36f, 0f), Vec3(-0.08f, -0.04f, 0.10f), rig.bones.lastIndex)
+        val rightThigh = createRigBone(rig, "Muslo der.", Vec3(0.10f, -0.02f, 0f), Vec3(0f, -0.38f, 0f), 0)
+        createRigBone(rig, "Pierna inferior der.", rightThigh.tail.copy(), Vec3(0f, -0.36f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Tobillo der.", Vec3(0f, -0.36f, 0f), Vec3(-0.08f, -0.04f, 0.10f), rig.bones.lastIndex)
 
         selectedId = pelvis.proxyNodeId
         selectedHelperId = null
