@@ -527,7 +527,127 @@ class MainActivity : Activity() {
         hasAutosave = false
     }
 
-    /** Starts a fresh project and clears transient editor state from the previous session. */
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun newRoot() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(BG)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+    }
+
+    private fun panelBackground(highlighted: Boolean = false) =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (highlighted) intArrayOf(0xff27164a.toInt(), 0xff151020.toInt())
+            else intArrayOf(0xff19152a.toInt(), 0xff100d1d.toInt())
+        ).apply {
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(if (highlighted) 2 else 1), if (highlighted) ACCENT else 0xff33284b.toInt())
+        }
+
+    private fun applyButtonStyle(button: Button, primary: Boolean) {
+        val background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (primary) intArrayOf(0xffa94dff.toInt(), 0xff6518e8.toInt())
+            else intArrayOf(0xff211a34.toInt(), 0xff151122.toInt())
+        ).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(dp(1), if (primary) 0xffc58aff.toInt() else 0xff3b2c58.toInt())
+        }
+        button.background = background
+        button.backgroundTintList = null
+        button.setTextColor(TEXT)
+    }
+
+    private fun text(value: String, size: Float = 13f, color: Int = TEXT, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER_VERTICAL
+            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+
+    private fun btn(value: String, action: () -> Unit, primary: Boolean = false) =
+        Button(this).apply {
+            text = value
+            textSize = 12f
+            isAllCaps = false
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            applyButtonStyle(this, primary)
+            setOnClickListener { action() }
+        }
+
+    private fun section(title: String, sub: String? = null) {
+        panel.addView(text(title, 15f, TEXT, true))
+        if (sub != null) panel.addView(text(sub, 10f, MUTED))
+    }
+
+    private fun homeSection(body: LinearLayout, title: String, subtitle: String? = null) {
+        body.addView(text(title, 17f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(18) })
+        if (subtitle != null) body.addView(text(subtitle, 11f, MUTED),
+            LinearLayout.LayoutParams(-1, dp(24)))
+    }
+
+    private fun workspaceCard(definition: WorkspaceDefinition): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            background = panelBackground()
+        }
+        val stageLabel = when (definition.stage) {
+            WorkspaceStage.AVAILABLE -> "MÓDULO 3D"
+            WorkspaceStage.BASIC -> "VERSIÓN BÁSICA"
+            WorkspaceStage.PLANNED -> "EN DESARROLLO"
+        }
+        card.addView(text(stageLabel, 9f, ACCENT, true))
+        card.addView(text(definition.title, 14f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(3) })
+        card.addView(text(definition.description, 10f, MUTED).apply { minHeight = dp(38) })
+        card.addView(btn(
+            if (definition.stage == WorkspaceStage.BASIC) "Abrir básico  →" else "Abrir espacio  →",
+            {
+                val tab = definition.editorTab
+                if (tab == null || definition.stage == WorkspaceStage.PLANNED) {
+                    toast("Este espacio llegará después de consolidar el editor 3D.")
+                } else {
+                    openEditor(tab)
+                }
+            },
+            definition.stage == WorkspaceStage.AVAILABLE
+        ), LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
+        return card
+    }
+
+    private fun editorTabLabel(name: String): String = when (name) {
+        "Scene" -> "Escena"
+        "Add" -> "Añadir"
+        "Transform" -> "Transformar"
+        "Materials" -> "Materiales"
+        "Animation" -> "Animación"
+        "Physics" -> "Física"
+        "Rig" -> "Rigging"
+        "Camera" -> "Cámara"
+        "Effects" -> "Efectos"
+        "2D" -> "Lienzo 2D"
+        "Assets" -> "Recursos"
+        "Shaders" -> "Shaders"
+        "Export" -> "Exportar"
+        else -> name
+    }
+
+    private fun modeLabel(name: String): String = when (name) {
+        "MOVE" -> "Mover"
+        "ROTATE" -> "Rotar"
+        "SCALE" -> "Escalar"
+        else -> name
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
     /** Starts a fresh 3D project after the user has chosen a real starter scene. */
     private fun startNewProject(projectName: String = "Mi proyecto", template: String = "MODEL") {
         stopTasks()
@@ -779,7 +899,11 @@ class MainActivity : Activity() {
                 background = panelBackground(id == selectedTemplate)
                 setOnClickListener {
                     selectedTemplate = id
-                    templateCards.forEach { (key, value) -> value.background = panelBackground(key == selectedTemplate) }
+                    templateCards.forEach { (key, value) ->
+                        value.background = panelBackground(key == selectedTemplate)
+                        (value.getChildAt(3) as? TextView)?.text =
+                            if (key == selectedTemplate) "SELECCIONADO" else "LISTO PARA USAR"
+                    }
                 }
             }
             card.addView(ProjectArtworkView(this, art), LinearLayout.LayoutParams(-1, dp(116)))
@@ -907,7 +1031,7 @@ class MainActivity : Activity() {
             setMargins(dp(8), dp(8), 0, 0)
         })
         viewportInfo = text("1 dedo: orbitar  ·  Pellizcar: zoom  ·  2 dedos: desplazar", 10f).apply {
-            setPadding(dp(9), dp(5), dp(9), dp(5)); setBackgroundColor(0xcc14212d.toInt())
+            setPadding(dp(9), dp(5), dp(9), dp(5)); setBackgroundColor(0xcc130f22.toInt())
         }
         canvas.addView(viewportInfo, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.START).apply {
             setMargins(dp(8), 0, 0, dp(8))
@@ -923,7 +1047,7 @@ class MainActivity : Activity() {
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
         val cameraBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xcc14212d.toInt())
+            setBackgroundColor(0xcc130f22.toInt())
         }
         listOf("Frente","Lado","Arriba","Perspectiva","Enfocar").forEach { preset ->
             cameraBar.addView(btn(preset, {
