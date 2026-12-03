@@ -2822,6 +2822,11 @@ class MainActivity : Activity() {
             { "Amortiguación  %.3f".format(it) }
         ) { soft.damping = it }
         addSoftSlider(
+            "Flexión  %.2f".format(soft.bending),
+            soft.bending, 1f,
+            { "Flexión  %.2f".format(it) }
+        ) { soft.bending = it }
+        addSoftSlider(
             "Escala de gravedad  %.2f".format(soft.gravityScale),
             soft.gravityScale.coerceIn(0f, 2f), 2f,
             { "Escala de gravedad  %.2f".format(it) }
@@ -2919,7 +2924,7 @@ class MainActivity : Activity() {
         }))
         panel.addView(anchorActions)
         panel.addView(text(
-            "Solver ligero de masas y resortes en aristas. Incluye gravedad, amortiguación, anclajes y suelo plano. No incluye autocolisión, colisión de tela con otros cuerpos, viento ni resortes de flexión; no equivale todavía al sistema Cloth/XPBD de Blender.",
+            "Solver ligero de masas y restricciones estructurales/de flexión derivadas de la topología. Incluye gravedad, amortiguación, viento uniforme, anclajes y suelo plano. Aún no incluye autocolisión ni colisión tela-malla; no equivale al sistema Cloth de Blender.",
             8f, MUTED
         ))
     }
