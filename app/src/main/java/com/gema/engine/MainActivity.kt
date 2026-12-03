@@ -656,6 +656,8 @@ class MainActivity : Activity() {
     private lateinit var sceneToggleButton: Button
     private lateinit var inspectorToggleButton: Button
     private lateinit var timelineToggleButton: Button
+    private lateinit var transportPlayButton: Button
+    private lateinit var transportPhysicsButton: Button
     private lateinit var sceneDock: LinearLayout
     private lateinit var inspectorDock: LinearLayout
     private lateinit var workspaceFrame: FrameLayout
@@ -1004,6 +1006,8 @@ class MainActivity : Activity() {
         activeTab = if (!editorOpen && tab == "Scene") "Transform" else tab
         if (editorOpen && ::panel.isInitialized) {
             inspectorDock.visibility = View.VISIBLE
+            updateDockButtons()
+            updateTransportButtons()
             editorTitle.text = project.name
             updateTabButtons()
             updateModeButtons()
@@ -1045,7 +1049,10 @@ class MainActivity : Activity() {
         top.addView(inspectorToggleButton)
         top.addView(timelineToggleButton)
         top.addView(btn("F  Enfocar", { focusSelectedObject() }))
-        top.addView(btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }))
+        transportPlayButton = btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }, playing)
+        transportPhysicsButton = btn(if (simulating) "■ Física" else "Simular", { togglePhysics() }, simulating)
+        top.addView(transportPlayButton)
+        top.addView(transportPhysicsButton)
         top.addView(btn("Guardar", { saveGme() }, true))
         root.addView(top, LinearLayout.LayoutParams(-1, dp(42)))
 
@@ -2753,11 +2760,13 @@ class MainActivity : Activity() {
                 helperOverlayView?.invalidate()
                 gizmoView?.invalidate()
                 buildSceneTree()
+                buildPanel()
             }, renderer.activeCamera === camera))
             head.addView(btn("Foco", {
                 selectedHelperId = "CAMERA:" + index
                 selectedId = null
                 focusSelectedObject()
+                buildPanel()
             }))
             card.addView(head)
             val fovLabel = text("Campo visual  %.0f°".format(camera.fieldOfView), 8f, MUTED)
@@ -3522,13 +3531,49 @@ class MainActivity : Activity() {
             ((currentTime / activeClip().duration.coerceAtLeast(0.01f)) * 1000).toInt().coerceIn(0, 1000)
         if (::timelineDock.isInitialized) timelineDock.invalidate()
     }
-    private fun togglePlayback() { playing=!playing; updateLoop(); if(activeTab=="Animation") openEditor("Animation") }
-    private fun togglePhysics() { simulating=!simulating; updateLoop(); if(activeTab=="Physics") openEditor("Physics") }
+    private fun updateTransportButtons() {
+        if (::transportPlayButton.isInitialized) {
+            transportPlayButton.text = if (playing) "Ⅱ" else "▶"
+            transportPlayButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                if (playing) ACCENT else SURFACE_2
+            ))
+            transportPlayButton.setTextColor(if (playing) 0xff292929.toInt() else TEXT)
+        }
+        if (::transportPhysicsButton.isInitialized) {
+            transportPhysicsButton.text = if (simulating) "■ Física" else "Simular"
+            transportPhysicsButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                if (simulating) ACCENT else SURFACE_2
+            ))
+            transportPhysicsButton.setTextColor(if (simulating) 0xff292929.toInt() else TEXT)
+        }
+    }
+
+    private fun togglePlayback() {
+        playing = !playing
+        updateLoop()
+        updateTransportButtons()
+        if (::timelineDock.isInitialized) {
+            timelineDock.visibility = View.VISIBLE
+            updateDockButtons()
+        }
+    }
+    private fun togglePhysics() {
+        simulating = !simulating
+        updateLoop()
+        updateTransportButtons()
+        if (activeTab == "Physics") openEditor("Physics")
+    }
     private fun updateLoop() {
         if (playing || simulating) { lastFrame=0L; handler.removeCallbacks(frameLoop); handler.post(frameLoop) }
         else handler.removeCallbacks(frameLoop)
     }
-    private fun stopTasks() { playing=false; simulating=false; handler.removeCallbacks(frameLoop); physicsWorld.resetClock() }
+    private fun stopTasks() {
+        playing = false
+        simulating = false
+        handler.removeCallbacks(frameLoop)
+        physicsWorld.resetClock()
+        updateTransportButtons()
+    }
 
     private fun worldTransform(node: SceneNode, visited: MutableSet<String> = mutableSetOf()): Transform {
         if (!visited.add(node.id)) return node.transform
