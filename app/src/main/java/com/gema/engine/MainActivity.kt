@@ -1984,7 +1984,11 @@ class MainActivity : Activity() {
             row.addView(text((if (node.id == selectedId) "◆  " else "◇  ") + node.name, 13f,
                 if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId), LinearLayout.LayoutParams(0, dp(38), 1f))
             row.addView(btn("⋯", { objectActions(node) }))
-            row.setOnClickListener { selectedId = node.id; openEditor("Scene") }
+            row.setOnClickListener {
+                selectedId = node.id
+                selectedHelperId = null
+                openEditor("Scene")
+            }
             row.setBackgroundColor(if (node.id == selectedId) 0xff263a4e.toInt() else Color.TRANSPARENT)
             panel.addView(row)
         }
@@ -2735,6 +2739,7 @@ class MainActivity : Activity() {
                 helperOverlayView?.invalidate()
                 gizmoView?.invalidate()
                 toast("Vista de edición")
+                buildPanel()
             },
             activeCamera != null
         ))
@@ -3140,7 +3145,10 @@ class MainActivity : Activity() {
         val id=UUID.randomUUID().toString()
         project.scene.nodes.add(SceneNode(id,name,Transform(position=position),mesh=MeshFactory.create(kind)))
         project.primitiveKinds[id]=kind
-        if (select) selectedId=id
+        if (select) {
+            selectedId=id
+            selectedHelperId=null
+        }
         pushSceneToRenderer()
     }
     private fun boneSegmentMesh(tail: Vec3): MeshData {
