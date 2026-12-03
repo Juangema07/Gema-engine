@@ -2867,6 +2867,7 @@ class MainActivity : Activity() {
                 recordUndo()
                 project=ProjectCodec.decode(String(bytes,Charsets.UTF_8))
                 selectedId=project.scene.nodes.firstOrNull()?.id
+                saveAutosave()
                 toast("Proyecto GME cargado"); openEditor("Scene")
                 return
             }
@@ -2969,6 +2970,7 @@ class MainActivity : Activity() {
                 }
                 if (mapped.tracks.isNotEmpty()) project.scene.animations.add(mapped)
             }
+            saveAutosave()
             pushSceneToRenderer()
             toast("Importados " + imported.parts.size + " mallas, " + hierarchyNodes.size + " nodos y " + imported.rigs.size + " armatures")
             openEditor(if (imported.rigs.isNotEmpty()) "Rig" else "Scene")
