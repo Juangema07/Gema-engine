@@ -5518,6 +5518,36 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         viewportShading = mode.takeIf { it in setOf("VERTICES", "WIREFRAME", "SOLID", "MATERIAL", "RENDERED") } ?: "MATERIAL"
     }
     private var program=0
+    private var locationCacheProgram = -1
+    private val uniformLocationCache = HashMap<String, Int>(64)
+    private val attributeLocationCache = HashMap<String, Int>(8)
+    private val frameLightPositions = FloatArray(12)
+    private val frameLightColors = FloatArray(12)
+    private val frameLightIntensities = FloatArray(4)
+    private val frameLightTypes = FloatArray(4)
+    private val opaqueRenderItems = ArrayList<RenderItem>()
+    private val transparentRenderItems = ArrayList<RenderItem>()
+
+    private fun resetProgramLocationCache(shader: Int) {
+        locationCacheProgram = shader
+        uniformLocationCache.clear()
+        attributeLocationCache.clear()
+    }
+
+    private fun uniformLocation(shader: Int, name: String): Int {
+        if (locationCacheProgram != shader) resetProgramLocationCache(shader)
+        return uniformLocationCache.getOrPut(name) {
+            GLES20.glGetUniformLocation(shader, name)
+        }
+    }
+
+    private fun attributeLocation(shader: Int, name: String): Int {
+        if (locationCacheProgram != shader) resetProgramLocationCache(shader)
+        return attributeLocationCache.getOrPut(name) {
+            GLES20.glGetAttribLocation(shader, name)
+        }
+    }
+
     @Volatile private var activeFragmentSource: String = ShaderLibrary.DEFAULT_FRAGMENT
     private val projection=FloatArray(16)
     private val view=FloatArray(16)
@@ -5942,6 +5972,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
                 activeFragmentSource = ShaderLibrary.DEFAULT_FRAGMENT
             }
         }
+        resetProgramLocationCache(program)
         grid=makeBuffer(gridVertices())
     }
 
@@ -5966,19 +5997,26 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             center.x,center.y,center.z,
             frame.up.x,frame.up.y,frame.up.z)
         GLES20.glUseProgram(program)
-        val position=GLES20.glGetAttribLocation(program,"aPosition")
-        val normal=GLES20.glGetAttribLocation(program,"aNormal")
-        val tangent=GLES20.glGetAttribLocation(program,"aTangent")
-        val uv=GLES20.glGetAttribLocation(program,"aTexCoord")
-        val mvpLocation=GLES20.glGetUniformLocation(program,"uMvp")
-        val modelLocation=GLES20.glGetUniformLocation(program,"uModel")
-        val normalMatrixLocation=GLES20.glGetUniformLocation(program,"uNormalMatrix")
+        val position=attributeLocation(program, "aPosition")
+        val normal=attributeLocation(program, "aNormal")
+        val tangent=attributeLocation(program, "aTangent")
+        val uv=attributeLocation(program, "aTexCoord")
+        val mvpLocation=uniformLocation(program, "uMvp")
+        val modelLocation=uniformLocation(program, "uModel")
+        val normalMatrixLocation=uniformLocation(program, "uNormalMatrix")
         setFrameUniforms(program,frame)
         if (gridEnabled) drawGrid(position,normal,tangent,uv,mvpLocation,modelLocation,normalMatrixLocation)
-        val transparent=items.filter { it.alphaMode=="BLEND" }
-            .sortedByDescending { distanceSquared(it.position,frame.eye) }
-        val opaque=items.filterNot { it.alphaMode=="BLEND" }
-        (opaque+transparent).forEach { item ->
+        opaqueRenderItems.clear()
+        transparentRenderItems.clear()
+        items.forEach { item ->
+            if (item.alphaMode == "BLEND") transparentRenderItems.add(item)
+            else opaqueRenderItems.add(item)
+        }
+        transparentRenderItems.sortByDescending { distanceSquared(it.position, frame.eye) }
+        opaqueRenderItems.forEach { item ->
+            drawItem(item,position,normal,tangent,uv,mvpLocation,modelLocation,normalMatrixLocation)
+        }
+        transparentRenderItems.forEach { item ->
             drawItem(item,position,normal,tangent,uv,mvpLocation,modelLocation,normalMatrixLocation)
         }
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -6020,52 +6058,50 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     }
 
     private fun setFrameUniforms(shader:Int,frame:CameraFrame) {
-        setVec3(GLES20.glGetUniformLocation(shader,"uCameraPosition"),frame.eye)
+        setVec3(uniformLocation(shader, "uCameraPosition"),frame.eye)
         val lightLimit = when (effects.quality.uppercase()) {
             "LOW" -> 1
             "HIGH" -> 4
             else -> 2
         }
-        val activeLights = when {
+        val availableLights = when {
             !sceneLightsEnabled -> emptyList()
-            viewportShading == "RENDERED" -> lights.take(lightLimit)
-            else -> studioPreviewLights.take(lightLimit)
+            viewportShading == "RENDERED" -> lights
+            else -> studioPreviewLights
         }
-        val positions=FloatArray(12)
-        val colors=FloatArray(12)
-        val intensities=FloatArray(4)
-        val types=FloatArray(4)
-        activeLights.forEachIndexed { index,light ->
-            val offset=index*3
-            positions[offset]=light.position.x
-            positions[offset+1]=light.position.y
-            positions[offset+2]=light.position.z
-            colors[offset]=light.color.x
-            colors[offset+1]=light.color.y
-            colors[offset+2]=light.color.z
-            intensities[index]=light.intensity.coerceAtLeast(0f)
-            types[index]=if(light.kind=="DIRECTIONAL") 0f else 1f
+        val activeLightCount = minOf(lightLimit, availableLights.size)
+        for (index in 0 until activeLightCount) {
+            val light = availableLights[index]
+            val offset = index * 3
+            frameLightPositions[offset] = light.position.x
+            frameLightPositions[offset + 1] = light.position.y
+            frameLightPositions[offset + 2] = light.position.z
+            frameLightColors[offset] = light.color.x
+            frameLightColors[offset + 1] = light.color.y
+            frameLightColors[offset + 2] = light.color.z
+            frameLightIntensities[index] = light.intensity.coerceAtLeast(0f)
+            frameLightTypes[index] = if (light.kind == "DIRECTIONAL") 0f else 1f
         }
-        val countLocation=GLES20.glGetUniformLocation(shader,"uLightCount")
-        if(countLocation>=0) GLES20.glUniform1i(countLocation,activeLights.size)
-        val posLocation=GLES20.glGetUniformLocation(shader,"uLightPosition[0]")
-        if(posLocation>=0 && activeLights.isNotEmpty()) GLES20.glUniform3fv(posLocation,activeLights.size,positions,0)
-        val colorLocation=GLES20.glGetUniformLocation(shader,"uLightColor[0]")
-        if(colorLocation>=0 && activeLights.isNotEmpty()) GLES20.glUniform3fv(colorLocation,activeLights.size,colors,0)
-        val intensityLocation=GLES20.glGetUniformLocation(shader,"uLightIntensity[0]")
-        if(intensityLocation>=0 && activeLights.isNotEmpty()) GLES20.glUniform1fv(intensityLocation,activeLights.size,intensities,0)
-        val typeLocation=GLES20.glGetUniformLocation(shader,"uLightType[0]")
-        if(typeLocation>=0 && activeLights.isNotEmpty()) GLES20.glUniform1fv(typeLocation,activeLights.size,types,0)
+        val countLocation = uniformLocation(shader, "uLightCount")
+        if (countLocation >= 0) GLES20.glUniform1i(countLocation, activeLightCount)
+        val posLocation = uniformLocation(shader, "uLightPosition[0]")
+        if (posLocation >= 0 && activeLightCount > 0) GLES20.glUniform3fv(posLocation, activeLightCount, frameLightPositions, 0)
+        val colorLocation = uniformLocation(shader, "uLightColor[0]")
+        if (colorLocation >= 0 && activeLightCount > 0) GLES20.glUniform3fv(colorLocation, activeLightCount, frameLightColors, 0)
+        val intensityLocation = uniformLocation(shader, "uLightIntensity[0]")
+        if (intensityLocation >= 0 && activeLightCount > 0) GLES20.glUniform1fv(intensityLocation, activeLightCount, frameLightIntensities, 0)
+        val typeLocation = uniformLocation(shader, "uLightType[0]")
+        if (typeLocation >= 0 && activeLightCount > 0) GLES20.glUniform1fv(typeLocation, activeLightCount, frameLightTypes, 0)
         val usePostEffects = viewportShading == "RENDERED"
-        setFloat(GLES20.glGetUniformLocation(shader,"uFogEnabled"),if(usePostEffects && effects.fog) 1f else 0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uFogDensity"),effects.fogDensity.coerceIn(0f,0.25f))
-        setVec3(GLES20.glGetUniformLocation(shader,"uFogColor"),effects.fogColor)
-        setFloat(GLES20.glGetUniformLocation(shader,"uVignetteEnabled"),if(usePostEffects && effects.vignette) 1f else 0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uVignetteStrength"),effects.vignetteStrength.coerceIn(0f,1f))
-        setFloat(GLES20.glGetUniformLocation(shader,"uExposure"),if(usePostEffects) effects.exposure.coerceIn(-4f,4f) else 0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uSaturation"),if(usePostEffects) effects.saturation.coerceIn(0f,2f) else 1f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uContrast"),if(usePostEffects) effects.contrast.coerceIn(0.5f,1.5f) else 1f)
-        val viewport=GLES20.glGetUniformLocation(shader,"uViewport")
+        setFloat(uniformLocation(shader, "uFogEnabled"),if(usePostEffects && effects.fog) 1f else 0f)
+        setFloat(uniformLocation(shader, "uFogDensity"),effects.fogDensity.coerceIn(0f,0.25f))
+        setVec3(uniformLocation(shader, "uFogColor"),effects.fogColor)
+        setFloat(uniformLocation(shader, "uVignetteEnabled"),if(usePostEffects && effects.vignette) 1f else 0f)
+        setFloat(uniformLocation(shader, "uVignetteStrength"),effects.vignetteStrength.coerceIn(0f,1f))
+        setFloat(uniformLocation(shader, "uExposure"),if(usePostEffects) effects.exposure.coerceIn(-4f,4f) else 0f)
+        setFloat(uniformLocation(shader, "uSaturation"),if(usePostEffects) effects.saturation.coerceIn(0f,2f) else 1f)
+        setFloat(uniformLocation(shader, "uContrast"),if(usePostEffects) effects.contrast.coerceIn(0.5f,1.5f) else 1f)
+        val viewport=uniformLocation(shader, "uViewport")
         if(viewport>=0) GLES20.glUniform2f(viewport,viewportWidth,viewportHeight)
     }
 
@@ -6090,24 +6126,24 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         if(uv>=0) { GLES20.glDisableVertexAttribArray(uv); GLES20.glVertexAttrib2f(uv,0f,0f) }
         setMaterialDefaults(program)
         bindTextureDefaults()
-        setVec4Color(GLES20.glGetUniformLocation(program,"uColor"),0.30f,0.30f,0.30f,1f)
-        setVec3(GLES20.glGetUniformLocation(program,"uEmissive"),Vec3(0.10f,0.10f,0.10f))
+        setVec4Color(uniformLocation(program, "uColor"),0.30f,0.30f,0.30f,1f)
+        setVec3(uniformLocation(program, "uEmissive"),Vec3(0.10f,0.10f,0.10f))
         if(position>=0) GLES20.glDrawArrays(GLES20.GL_LINES,0,buffer.capacity()/3)
         if(position>=0) GLES20.glDisableVertexAttribArray(position)
     }
 
     private fun setMaterialDefaults(shader:Int) {
-        setFloat(GLES20.glGetUniformLocation(shader,"uUseTexture"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uUseNormalTexture"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uUseMetallicRoughnessTexture"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uUseOcclusionTexture"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uOcclusionStrength"),1f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uUseEmissiveTexture"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uNormalScale"),1f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uRoughness"),0.7f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uMetallic"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uAlphaMode"),0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uAlphaCutoff"),0.5f)
+        setFloat(uniformLocation(shader, "uUseTexture"),0f)
+        setFloat(uniformLocation(shader, "uUseNormalTexture"),0f)
+        setFloat(uniformLocation(shader, "uUseMetallicRoughnessTexture"),0f)
+        setFloat(uniformLocation(shader, "uUseOcclusionTexture"),0f)
+        setFloat(uniformLocation(shader, "uOcclusionStrength"),1f)
+        setFloat(uniformLocation(shader, "uUseEmissiveTexture"),0f)
+        setFloat(uniformLocation(shader, "uNormalScale"),1f)
+        setFloat(uniformLocation(shader, "uRoughness"),0.7f)
+        setFloat(uniformLocation(shader, "uMetallic"),0f)
+        setFloat(uniformLocation(shader, "uAlphaMode"),0f)
+        setFloat(uniformLocation(shader, "uAlphaCutoff"),0.5f)
     }
 
     private fun drawItem(
@@ -6153,20 +6189,20 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         if (vertexOnly) {
             bindTextureDefaults()
             setMaterialDefaults(program)
-            setVec4Color(GLES20.glGetUniformLocation(program, "uColor"), 0.42f, 0.82f, 1f, 1f)
-            setVec3(GLES20.glGetUniformLocation(program, "uEmissive"), Vec3(0.16f, 0.35f, 0.5f))
-            setFloat(GLES20.glGetUniformLocation(program, "uPointSize"), 5f)
+            setVec4Color(uniformLocation(program, "uColor"), 0.42f, 0.82f, 1f, 1f)
+            setVec3(uniformLocation(program, "uEmissive"), Vec3(0.16f, 0.35f, 0.5f))
+            setFloat(uniformLocation(program, "uPointSize"), 5f)
             if (position >= 0) GLES20.glDrawArrays(GLES20.GL_POINTS, 0, vertexCache.count)
         } else if (!wireOnly) {
             if (viewportShading == "SOLID") {
                 bindTextureDefaults()
                 setMaterialDefaults(program)
                 setVec4Color(
-                    GLES20.glGetUniformLocation(program, "uColor"),
+                    uniformLocation(program, "uColor"),
                     item.color.x, item.color.y, item.color.z, item.alpha
                 )
                 setVec3(
-                    GLES20.glGetUniformLocation(program, "uEmissive"),
+                    uniformLocation(program, "uEmissive"),
                     Vec3(item.color.x * 0.16f, item.color.y * 0.16f, item.color.z * 0.16f)
                 )
             } else {
@@ -6179,11 +6215,11 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             setMaterialDefaults(program)
             val lineColor = if (item.selected) Vec3(0.12f, 0.64f, 1f) else Vec3(0.48f, 0.56f, 0.66f)
             setVec4Color(
-                GLES20.glGetUniformLocation(program, "uColor"),
+                uniformLocation(program, "uColor"),
                 lineColor.x, lineColor.y, lineColor.z, 1f
             )
             setVec3(
-                GLES20.glGetUniformLocation(program, "uEmissive"),
+                uniformLocation(program, "uEmissive"),
                 Vec3(lineColor.x * 0.32f, lineColor.y * 0.32f, lineColor.z * 0.32f)
             )
             if (position >= 0 && wireCache.count > 0) {
@@ -6236,20 +6272,20 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     private fun setItemMaterial(item:RenderItem) {
         val tint=if(item.selected) 1.05f else 1f
         val effectiveAlpha=if(item.alphaMode=="OPAQUE") 1f else item.alpha.coerceIn(0f,1f)
-        setVec4Color(GLES20.glGetUniformLocation(program,"uColor"),
+        setVec4Color(uniformLocation(program, "uColor"),
             (item.color.x*tint).coerceIn(0f,1f),
             (item.color.y*tint).coerceIn(0f,1f),
             (item.color.z*tint).coerceIn(0f,1f),
             effectiveAlpha)
-        setFloat(GLES20.glGetUniformLocation(program,"uRoughness"),item.roughness.coerceIn(0.04f,1f))
-        setFloat(GLES20.glGetUniformLocation(program,"uMetallic"),item.metallic.coerceIn(0f,1f))
-        setFloat(GLES20.glGetUniformLocation(program,"uOcclusionStrength"),item.occlusionStrength.coerceIn(0f,1f))
-        setFloat(GLES20.glGetUniformLocation(program,"uNormalScale"),item.normalScale.coerceIn(0f,4f))
-        setFloat(GLES20.glGetUniformLocation(program,"uAlphaMode"),if(item.alphaMode=="MASK") 1f else 0f)
-        setFloat(GLES20.glGetUniformLocation(program,"uAlphaCutoff"),item.alphaCutoff.coerceIn(0f,1f))
-        setVec3(GLES20.glGetUniformLocation(program,"uEmissive"),item.emissive)
+        setFloat(uniformLocation(program, "uRoughness"),item.roughness.coerceIn(0.04f,1f))
+        setFloat(uniformLocation(program, "uMetallic"),item.metallic.coerceIn(0f,1f))
+        setFloat(uniformLocation(program, "uOcclusionStrength"),item.occlusionStrength.coerceIn(0f,1f))
+        setFloat(uniformLocation(program, "uNormalScale"),item.normalScale.coerceIn(0f,4f))
+        setFloat(uniformLocation(program, "uAlphaMode"),if(item.alphaMode=="MASK") 1f else 0f)
+        setFloat(uniformLocation(program, "uAlphaCutoff"),item.alphaCutoff.coerceIn(0f,1f))
+        setVec3(uniformLocation(program, "uEmissive"),item.emissive)
         val baseMap=bindMap(item.textureUri,"",0,0xffffffff.toInt())
-        setFloat(GLES20.glGetUniformLocation(program,"uUseTexture"),if(baseMap.enabled) 1f else 0f)
+        setFloat(uniformLocation(program, "uUseTexture"),if(baseMap.enabled) 1f else 0f)
         val normalMap=bindMap(item.normalTextureUri,"Normal",1,0xff8080ff.toInt())
         setTextureUse("Normal",normalMap.enabled)
         val metallicMap=bindMap(item.metallicRoughnessTextureUri,"MetallicRoughness",2,0xffffffff.toInt())
@@ -6371,6 +6407,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         if(next==0) return shaderError
         val old=program
         program=next
+        resetProgramLocationCache(program)
         activeFragmentSource=source
         if(old!=0) GLES20.glDeleteProgram(old)
         return null
