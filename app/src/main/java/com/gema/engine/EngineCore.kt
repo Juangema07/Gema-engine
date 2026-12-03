@@ -196,11 +196,26 @@ data class AnimationClip(
     val tracks: MutableList<AnimationTrack> = mutableListOf()
 )
 
+data class PhysicsJoint(
+    var id: String = "",
+    var name: String = "Joint",
+    var type: String = "DISTANCE",
+    var bodyAId: String = "",
+    var bodyBId: String = "",
+    var localAnchorA: Vec3 = Vec3(),
+    var localAnchorB: Vec3 = Vec3(),
+    var restLength: Float = 1f,
+    var stiffness: Float = 35f,
+    var damping: Float = 4f,
+    var enabled: Boolean = true
+)
+
 data class SceneDocument(
     var name: String = "Untitled",
     val nodes: MutableList<SceneNode> = mutableListOf(),
     val cameras: MutableList<CameraData> = mutableListOf(),
-    val animations: MutableList<AnimationClip> = mutableListOf()
+    val animations: MutableList<AnimationClip> = mutableListOf(),
+    val physicsJoints: MutableList<PhysicsJoint> = mutableListOf()
 )
 
 /** Deterministic, versioned .gme scene document codec. */
@@ -294,6 +309,22 @@ object GmeCodec {
             nodes.put(item)
         }
         root.put("nodes", nodes)
+        val physicsJoints = JSONArray()
+        scene.physicsJoints.forEach { joint ->
+            physicsJoints.put(JSONObject()
+                .put("id", joint.id)
+                .put("name", joint.name)
+                .put("type", joint.type)
+                .put("bodyAId", joint.bodyAId)
+                .put("bodyBId", joint.bodyBId)
+                .put("localAnchorA", vecToJson(joint.localAnchorA))
+                .put("localAnchorB", vecToJson(joint.localAnchorB))
+                .put("restLength", joint.restLength.toDouble())
+                .put("stiffness", joint.stiffness.toDouble())
+                .put("damping", joint.damping.toDouble())
+                .put("enabled", joint.enabled))
+        }
+        root.put("physicsJoints", physicsJoints)
         val cameras = JSONArray()
         scene.cameras.forEach { camera ->
             cameras.put(JSONObject().put("name", camera.name)
@@ -435,6 +466,23 @@ object GmeCodec {
             }
             scene.nodes.add(node)
         }
+        val physicsJoints = root.optJSONArray("physicsJoints") ?: JSONArray()
+        for (index in 0 until physicsJoints.length()) {
+            val joint = physicsJoints.optJSONObject(index) ?: continue
+            scene.physicsJoints.add(PhysicsJoint(
+                id = joint.optString("id", "joint-" + index),
+                name = joint.optString("name", "Joint " + (index + 1)),
+                type = joint.optString("type", "DISTANCE").uppercase(),
+                bodyAId = joint.optString("bodyAId"),
+                bodyBId = joint.optString("bodyBId"),
+                localAnchorA = joint.optJSONObject("localAnchorA")?.let { vecFromJson(it) } ?: Vec3(),
+                localAnchorB = joint.optJSONObject("localAnchorB")?.let { vecFromJson(it) } ?: Vec3(),
+                restLength = joint.optDouble("restLength", 1.0).toFloat().coerceAtLeast(0f),
+                stiffness = joint.optDouble("stiffness", 35.0).toFloat().coerceAtLeast(0f),
+                damping = joint.optDouble("damping", 4.0).toFloat().coerceAtLeast(0f),
+                enabled = joint.optBoolean("enabled", true)
+            ))
+        }
         val cameras = root.optJSONArray("cameras") ?: JSONArray()
         for (i in 0 until cameras.length()) {
             val c = cameras.getJSONObject(i)
@@ -537,13 +585,18 @@ class PhysicsWorld(
     )
     private data class Contact(val normal: Vec3, val penetration: Float)
 
-    fun step(nodes: List<SceneNode>, deltaSeconds: Float, floorY: Float = 0f) {
+    fun step(
+        nodes: List<SceneNode>,
+        deltaSeconds: Float,
+        floorY: Float = 0f,
+        joints: List<PhysicsJoint> = emptyList()
+    ) {
         if (deltaSeconds <= 0f) return
         accumulatedTime = (accumulatedTime + deltaSeconds.coerceIn(0f, 0.1f))
             .coerceAtMost(fixedStep * maxSubSteps)
         var subSteps = 0
         while (accumulatedTime >= fixedStep && subSteps < maxSubSteps) {
-            simulateSubStep(nodes, fixedStep, floorY)
+            simulateSubStep(nodes, fixedStep, floorY, joints)
             accumulatedTime -= fixedStep
             subSteps++
         }
@@ -645,7 +698,12 @@ class PhysicsWorld(
     private fun collidersFor(node: SceneNode, body: PhysicsBody): List<WorldCollider> =
         effectiveColliders(body).filter { it.enabled }.map { worldCollider(node, it) }
 
-    private fun simulateSubStep(nodes: List<SceneNode>, dt: Float, floorY: Float) {
+    private fun simulateSubStep(
+        nodes: List<SceneNode>,
+        dt: Float,
+        floorY: Float,
+        joints: List<PhysicsJoint>
+    ) {
         triggerPairs.clear()
         nodes.forEach { node ->
             val body = node.physics ?: return@forEach
@@ -668,6 +726,7 @@ class PhysicsWorld(
             resolveGround(node, body, floorY)
         }
 
+        solveSpringJoints(nodes, joints, dt)
         repeat(solverIterations.coerceIn(1, 20)) {
             for (i in nodes.indices) {
                 val a = nodes[i]
@@ -682,6 +741,90 @@ class PhysicsWorld(
                     if (isStatic(bodyA) && isStatic(bodyB)) continue
                     resolveCompoundPair(a, bodyA, b, bodyB)
                 }
+            }
+            solvePositionalJoints(nodes, joints)
+        }
+    }
+
+    private fun worldAnchor(node: SceneNode, local: Vec3): Vec3 {
+        val scaled = Vec3(
+            local.x * node.transform.scale.x,
+            local.y * node.transform.scale.y,
+            local.z * node.transform.scale.z
+        )
+        return node.transform.position + rotate(scaled, node.transform.rotationEuler)
+    }
+
+    private fun solveSpringJoints(nodes: List<SceneNode>, joints: List<PhysicsJoint>, dt: Float) {
+        val nodesById = nodes.associateBy { it.id }
+        joints.filter { it.enabled && it.type == "SPRING" }.forEach { joint ->
+            val a = nodesById[joint.bodyAId] ?: return@forEach
+            val b = nodesById[joint.bodyBId] ?: return@forEach
+            val bodyA = a.physics ?: return@forEach
+            val bodyB = b.physics ?: return@forEach
+            val invA = inverseMass(bodyA)
+            val invB = inverseMass(bodyB)
+            val invTotal = invA + invB
+            if (invTotal <= 0f) return@forEach
+
+            val anchorA = worldAnchor(a, joint.localAnchorA)
+            val anchorB = worldAnchor(b, joint.localAnchorB)
+            val delta = Vec3(anchorB.x-anchorA.x, anchorB.y-anchorA.y, anchorB.z-anchorA.z)
+            val length = kotlin.math.sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z)
+            if (length <= 0.0001f) return@forEach
+            val direction = Vec3(delta.x/length, delta.y/length, delta.z/length)
+            val relativeVelocity = Vec3(
+                bodyB.velocity.x-bodyA.velocity.x,
+                bodyB.velocity.y-bodyA.velocity.y,
+                bodyB.velocity.z-bodyA.velocity.z
+            )
+            val speed = relativeVelocity.x*direction.x + relativeVelocity.y*direction.y + relativeVelocity.z*direction.z
+            val force = -joint.stiffness.coerceIn(0f, 5000f) * (length-joint.restLength.coerceAtLeast(0f)) -
+                joint.damping.coerceIn(0f, 500f) * speed
+            val impulse = force * dt
+            if (invA > 0f) {
+                bodyA.velocity.x -= direction.x * impulse * invA
+                bodyA.velocity.y -= direction.y * impulse * invA
+                bodyA.velocity.z -= direction.z * impulse * invA
+            }
+            if (invB > 0f) {
+                bodyB.velocity.x += direction.x * impulse * invB
+                bodyB.velocity.y += direction.y * impulse * invB
+                bodyB.velocity.z += direction.z * impulse * invB
+            }
+        }
+    }
+
+    private fun solvePositionalJoints(nodes: List<SceneNode>, joints: List<PhysicsJoint>) {
+        val nodesById = nodes.associateBy { it.id }
+        joints.filter { it.enabled && it.type != "SPRING" }.forEach { joint ->
+            val a = nodesById[joint.bodyAId] ?: return@forEach
+            val b = nodesById[joint.bodyBId] ?: return@forEach
+            val bodyA = a.physics ?: return@forEach
+            val bodyB = b.physics ?: return@forEach
+            val invA = inverseMass(bodyA)
+            val invB = inverseMass(bodyB)
+            val invTotal = invA + invB
+            if (invTotal <= 0f) return@forEach
+
+            val anchorA = worldAnchor(a, joint.localAnchorA)
+            val anchorB = worldAnchor(b, joint.localAnchorB)
+            val delta = Vec3(anchorB.x-anchorA.x, anchorB.y-anchorA.y, anchorB.z-anchorA.z)
+            val distance = kotlin.math.sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z)
+            if (distance <= 0.0001f) return@forEach
+            val targetLength = if (joint.type == "FIXED") 0f else joint.restLength.coerceAtLeast(0f)
+            val error = distance - targetLength
+            val correction = error * 0.72f / invTotal
+            val direction = Vec3(delta.x/distance, delta.y/distance, delta.z/distance)
+            if (invA > 0f) {
+                a.transform.position.x += direction.x * correction * invA
+                a.transform.position.y += direction.y * correction * invA
+                a.transform.position.z += direction.z * correction * invA
+            }
+            if (invB > 0f) {
+                b.transform.position.x -= direction.x * correction * invB
+                b.transform.position.y -= direction.y * correction * invB
+                b.transform.position.z -= direction.z * correction * invB
             }
         }
     }
