@@ -341,7 +341,7 @@ class PhysicsWorld(
             if (body.isStatic) return@forEach
             if (body.useGravity) body.velocity = body.velocity + gravity * dt
             node.transform.position = node.transform.position + body.velocity * dt
-            resolveGround(node,body,floorY)
+            resolveGround(node,body,floorY,dt)
         }
         repeat(solverIterations.coerceIn(1,8)) {
             for (i in nodes.indices) {
@@ -369,18 +369,23 @@ class PhysicsWorld(
         return body.colliderRadius*scale
     }
 
-    private fun resolveGround(node:SceneNode,body:PhysicsBody,floorY:Float) {
+    private fun resolveGround(node:SceneNode,body:PhysicsBody,floorY:Float,dt:Float) {
         val r=radius(node,body)
         val bottom=node.transform.position.y-r
-        if(bottom>=floorY) return
-        node.transform.position.y=floorY+r
+        // Keep a tiny contact tolerance so resting bodies still receive ground friction.
+        if(bottom>floorY+0.001f) return
+        if(bottom<floorY) node.transform.position.y=floorY+r
+
         if(body.velocity.y<0f) {
             body.velocity.y=-body.velocity.y*body.restitution.coerceIn(0f,1f)
-            val damping=1f-body.friction.coerceIn(0f,1f)*0.12f
-            body.velocity.x*=damping
-            body.velocity.z*=damping
             if(kotlin.math.abs(body.velocity.y)<0.08f) body.velocity.y=0f
         }
+
+        // Apply friction every grounded step, not only on impact. Exponential damping
+        // keeps the result stable when the simulation frame time changes.
+        val groundDamping=kotlin.math.exp(-body.friction.coerceIn(0f,1f)*3.5f*dt)
+        body.velocity.x*=groundDamping
+        body.velocity.z*=groundDamping
     }
 
     private data class Contact(val normal:Vec3,val penetration:Float)
