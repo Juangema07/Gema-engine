@@ -162,6 +162,7 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
 - Existing face tools include triangle extrude, inset, delete, selected-face subdivision, global triangle subdivision, smoothing and normal recalculation.
 - The cloth panel exposes a bending-strength control. Bending links are derived from opposite vertices across shared triangle edges and are rebuilt when mesh topology changes.
+- Physics world gravity and solver iteration quality are now project settings saved in the native project file; older projects default to Earth gravity and eight solver iterations.
 
 ### Physics design rules drawn from engine documentation
 - Primitive shapes are preferred for moving bodies because they are cheaper and more stable.
