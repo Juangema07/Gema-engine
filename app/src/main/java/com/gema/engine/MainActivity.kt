@@ -978,9 +978,9 @@ class MainActivity : Activity() {
         val canvas = FrameLayout(this)
         glView = OrbitGLView(
             this,
-            { dx, dy -> renderer.orbit(dx, dy); gizmoView?.invalidate() },
-            { factor -> renderer.zoom(factor); gizmoView?.invalidate() },
-            { dx, dy -> renderer.pan(dx, dy); gizmoView?.invalidate() },
+            { dx, dy -> renderer.orbit(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate() },
+            { factor -> renderer.zoom(factor); gizmoView?.invalidate(); helperOverlayView?.invalidate() },
+            { dx, dy -> renderer.pan(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate() },
             { x, y, w, h ->
                 if (weightPaintMode) {
                     val vertex = renderer.pickVertex(x, y, w, h)
@@ -1128,15 +1128,18 @@ class MainActivity : Activity() {
             setPadding(dp(3), dp(2), dp(3), dp(2))
             setBackgroundColor(0xe64a4a4a.toInt())
         }
-        listOf("Front", "Side", "Top", "Persp", "Focus").forEach { preset ->
+        listOf("Front", "Side", "Top", "Persp", "Focus", "Libre").forEach { preset ->
             cameraBar.addView(btn(preset, {
-                if (preset == "Focus") {
-                    focusSelectedObject()
-                } else {
-                    val target = selectedViewTarget()
-                    renderer.setViewPreset(preset, target.first, target.second)
+                when (preset) {
+                    "Focus" -> focusSelectedObject()
+                    "Libre" -> renderer.exitCameraView()
+                    else -> {
+                        val target = selectedViewTarget()
+                        renderer.setViewPreset(preset, target.first, target.second)
+                    }
                 }
                 gizmoView?.invalidate()
+                helperOverlayView?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(28), 1f))
         }
         canvas.addView(cameraBar, FrameLayout.LayoutParams(dp(270), dp(34), Gravity.TOP or Gravity.END).apply {
@@ -1371,18 +1374,35 @@ class MainActivity : Activity() {
             row.addView(btn("⋯", { objectActions(node) }), LinearLayout.LayoutParams(dp(28), dp(27)))
             row.setOnClickListener {
                 selectedId = node.id
+                selectedHelperId = null
                 pushSceneToRenderer()
                 refreshViewportSelection()
             }
             sceneTree.addView(row)
         }
-        if (project.scene.cameras.isNotEmpty() || project.lights.isNotEmpty()) {
-            val helperLabel = text(
-                "Cámaras " + project.scene.cameras.size + "  ·  Luces " + project.lights.size,
-                8f, MUTED
-            )
-            helperLabel.setPadding(dp(5), dp(5), 0, 0)
-            sceneTree.addView(helperLabel)
+        if (project.scene.cameras.isNotEmpty()) {
+            val header = text("CÁMARAS", 7.5f, MUTED, true)
+            header.setPadding(dp(5), dp(6), 0, dp(2))
+            sceneTree.addView(header)
+            project.scene.cameras.forEachIndexed { index, camera ->
+                val item = btn((if (selectedHelperId == "CAMERA:$index") "● " else "◉ ") + camera.name, {
+                    selectHelper("CAMERA:$index")
+                }, selectedHelperId == "CAMERA:$index")
+                item.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                sceneTree.addView(item, LinearLayout.LayoutParams(-1, dp(27)))
+            }
+        }
+        if (project.lights.isNotEmpty()) {
+            val header = text("LUCES", 7.5f, MUTED, true)
+            header.setPadding(dp(5), dp(6), 0, dp(2))
+            sceneTree.addView(header)
+            project.lights.forEachIndexed { index, light ->
+                val item = btn((if (selectedHelperId == "LIGHT:$index") "● " else "✦ ") + light.name, {
+                    selectHelper("LIGHT:$index")
+                }, selectedHelperId == "LIGHT:$index")
+                item.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                sceneTree.addView(item, LinearLayout.LayoutParams(-1, dp(27)))
+            }
         }
     }
 
@@ -3228,7 +3248,11 @@ class MainActivity : Activity() {
                 node.material.alphaMode,node.material.alphaCutoff,node.id==selectedId,
                 project.effects.wireframe,project.effects.outlines)
         }
-        if (::viewportInfo.isInitialized) viewportInfo.text = (selectedNode()?.name ?: "Sin selección") + "  ·  " + project.scene.nodes.size + " objetos"
+        if (::viewportInfo.isInitialized) viewportInfo.text =
+            (selectedNode()?.name ?: selectedHelperLabel() ?: "Sin selección") + "  ·  " +
+                project.scene.nodes.size + " objetos"
+        helperOverlayView?.invalidate()
+        gizmoView?.invalidate()
     }
 
     private fun openDocument() {
