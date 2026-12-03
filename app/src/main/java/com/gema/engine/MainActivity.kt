@@ -1165,6 +1165,7 @@ class MainActivity : Activity() {
         project = EditorProject(name = projectName.trim().ifBlank { "Mi proyecto" })
         project.scene.cameras.add(CameraData())
         selectedId = null
+        activeAnimationIndex = 0
         activeTab = "Scene"
         meshSelectionMode = "VERTEX"
         transformMode = "MOVE"
@@ -3816,39 +3817,182 @@ class MainActivity : Activity() {
     }
 
     private fun animationPanel() {
-        val node = selectedNode()
+        if (project.scene.animations.isEmpty()) project.scene.animations.add(AnimationClip())
         val clip = activeClip()
-        section("Timeline de animación", "Clips, reproducción y keyframes de transformación")
-        val controls = LinearLayout(this)
-        controls.addView(btn(if (playing) "Ⅱ Pausa" else "▶ Play", { togglePlayback() }, true))
-        controls.addView(btn("+ Keyframe", { addKeyframe() }))
-        controls.addView(btn("Nuevo clip", {
+        val node = selectedNode()
+        section("Editor de animación", "Dope Sheet básico · clips y claves de transformación")
+
+        val clipHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        clipHeader.addView(text("CLIPS", 9f, ACCENT, true),
+            LinearLayout.LayoutParams(0, dp(30), 1f))
+        clipHeader.addView(btn("＋ Nuevo", {
             recordUndo()
             project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
+            activeAnimationIndex = project.scene.animations.lastIndex
+            currentTime = 0f
+            saveAutosave()
             openEditor("Animation")
+        }, true), LinearLayout.LayoutParams(dp(92), dp(34)))
+        panel.addView(clipHeader)
+
+        val clipList = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        project.scene.animations.forEachIndexed { index, item ->
+            clipList.addView(btn(
+                (if (index == activeAnimationIndex) "● " else "") + item.name,
+                {
+                    activeAnimationIndex = index
+                    currentTime = 0f
+                    TimelineEvaluator.apply(activeClip(), currentTime, project.scene)
+                    openEditor("Animation")
+                },
+                index == activeAnimationIndex
+            ), LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(4) })
+        }
+        panel.addView(clipList)
+
+        val clipActions = LinearLayout(this)
+        clipActions.addView(btn("Renombrar clip", {
+            val input = EditText(this).apply { setText(clip.name); selectAll() }
+            AlertDialog.Builder(this).setTitle("Nombre del clip").setView(input)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar") { _, _ ->
+                    val name = input.text.toString().trim()
+                    if (name.isNotEmpty()) {
+                        recordUndo()
+                        clip.name = name
+                        saveAutosave()
+                        openEditor("Animation")
+                    }
+                }.show()
         }))
+        clipActions.addView(btn("Duración", {
+            val input = EditText(this).apply {
+                setText(clip.duration.toString())
+                setSingleLine(true)
+                setInputType(android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            }
+            AlertDialog.Builder(this).setTitle("Duración en segundos").setView(input)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Aplicar") { _, _ ->
+                    val value = input.text.toString().toFloatOrNull()
+                    if (value == null || value <= 0f) {
+                        toast("Introduce una duración mayor que cero.")
+                    } else {
+                        recordUndo()
+                        clip.duration = value.coerceIn(0.1f, 3600f)
+                        currentTime = currentTime.coerceIn(0f, clip.duration)
+                        saveAutosave()
+                        updateTimelineUi()
+                        openEditor("Animation")
+                    }
+                }.show()
+        }))
+        clipActions.addView(btn("Eliminar clip", {
+            if (project.scene.animations.size <= 1) {
+                toast("El proyecto debe conservar al menos un clip.")
+            } else {
+                AlertDialog.Builder(this).setTitle("Eliminar clip")
+                    .setMessage("Se eliminarán las pistas y keyframes de este clip.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Eliminar") { _, _ ->
+                        recordUndo()
+                        project.scene.animations.removeAt(activeAnimationIndex)
+                        activeAnimationIndex = activeAnimationIndex.coerceAtMost(project.scene.animations.lastIndex)
+                        currentTime = 0f
+                        saveAutosave()
+                        openEditor("Animation")
+                    }.show()
+            }
+        }))
+        panel.addView(clipActions)
+
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(btn(if (playing) "Ⅱ Pausa" else "▶ Reproducir", {
+            togglePlayback()
+        }, true), LinearLayout.LayoutParams(0, dp(42), 1f))
+        controls.addView(btn("+ Keyframe", { addKeyframe() }),
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(5) })
+        controls.addView(btn("⏮ Inicio", {
+            currentTime = 0f
+            TimelineEvaluator.apply(clip, currentTime, project.scene)
+            updateTimelineUi()
+            pushSceneToRenderer()
+        }), LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(5) })
         panel.addView(controls)
-        timelineLabel = text("Tiempo %.2f s / %.1f s".format(currentTime,clip.duration), 11f, ACCENT, true)
+        timelineLabel = text("Tiempo %.2f s / %.1f s".format(currentTime, clip.duration), 11f, ACCENT, true)
         panel.addView(timelineLabel)
         timelineSeek = SeekBar(this).apply {
-            max=1000; progress=((currentTime/clip.duration.coerceAtLeast(0.01f))*1000).toInt()
-            setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean) {
-                    if (user) {
-                        currentTime=clip.duration*v/1000f
-                        TimelineEvaluator.apply(clip,currentTime,project.scene)
-                        updateTimelineUi(); pushSceneToRenderer()
+            max = 1000
+            progress = ((currentTime / clip.duration.coerceAtLeast(0.01f)) * 1000).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        currentTime = clip.duration * value / 1000f
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
                     }
                 }
-                override fun onStartTrackingTouch(s:SeekBar?) {}
-                override fun onStopTrackingTouch(s:SeekBar?) {}
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
         panel.addView(timelineSeek)
-        panel.addView(text("Clip: " + clip.name + "  ·  Pistas: " + clip.tracks.size +
-            "  ·  Keyframes: " + clip.tracks.sumOf { it.keys.size },10f,MUTED))
-        if (node != null) panel.addView(text("Seleccionado: " + node.name,10f,MUTED))
-        panel.addView(text("Interpolación lineal activa. Curvas Bézier y edición por canales quedan para la próxima etapa.",10f,MUTED))
+        panel.addView(text(
+            "Clip " + clip.name + " · " + clip.tracks.size + " pistas · " +
+                clip.tracks.sumOf { it.keys.size } + " keyframes",
+            10f, MUTED
+        ))
+
+        if (node != null) panel.addView(btn("Insertar clave para " + node.name, { addKeyframe() }, true))
+        if (clip.tracks.isEmpty()) {
+            panel.addView(text("Todavía no hay pistas. Selecciona un objeto y añade un keyframe.", 10f, MUTED))
+        } else {
+            clip.tracks.toList().forEach { track ->
+                val trackedNode = project.scene.nodes.firstOrNull { it.id == track.nodeId }
+                val trackCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    background = panelBackground()
+                }
+                val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                heading.addView(text(trackedNode?.name ?: "Objeto eliminado", 10f, TEXT, true),
+                    LinearLayout.LayoutParams(0, dp(30), 1f))
+                heading.addView(btn("Eliminar pista", {
+                    recordUndo()
+                    clip.tracks.remove(track)
+                    saveAutosave()
+                    openEditor("Animation")
+                }), LinearLayout.LayoutParams(dp(94), dp(32)))
+                trackCard.addView(heading)
+                track.keys.toList().forEach { key ->
+                    val keyRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                    keyRow.addView(text("◆  " + "%.2f s".format(key.time), 9f, ACCENT),
+                        LinearLayout.LayoutParams(0, dp(27), 1f))
+                    keyRow.addView(btn("Ir", {
+                        currentTime = key.time.coerceIn(0f, clip.duration)
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                    }), LinearLayout.LayoutParams(dp(46), dp(28)))
+                    keyRow.addView(btn("×", {
+                        recordUndo()
+                        track.keys.remove(key)
+                        if (track.keys.isEmpty()) clip.tracks.remove(track)
+                        saveAutosave()
+                        openEditor("Animation")
+                    }), LinearLayout.LayoutParams(dp(38), dp(28)))
+                    trackCard.addView(keyRow)
+                }
+                panel.addView(trackCard, LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(6)
+                })
+            }
+        }
+        panel.addView(text(
+            "Interpolación lineal activa. El editor de curvas Bézier, Graph Editor, NLA y drivers se desarrollarán en fases posteriores.",
+            9f, MUTED
+        ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 
     private fun physicsPanel() {
