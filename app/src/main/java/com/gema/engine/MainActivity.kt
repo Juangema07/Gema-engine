@@ -752,7 +752,7 @@ class MainActivity : Activity() {
     }
 
     private fun openEditor(tab: String = activeTab) {
-        activeTab = if (tab == "Scene") "Transform" else tab
+        activeTab = if (!editorOpen && tab == "Scene") "Transform" else tab
         if (editorOpen && ::panel.isInitialized) {
             editorTitle.text = project.name
             updateTabButtons()
@@ -1075,6 +1075,14 @@ class MainActivity : Activity() {
             return
         }
         project.scene.nodes.forEach { node ->
+            var depth = 0
+            var parentId = node.parentId
+            val visited = mutableSetOf(node.id)
+            while (parentId != null && visited.add(parentId)) {
+                val parent = project.scene.nodes.firstOrNull { it.id == parentId } ?: break
+                depth++
+                parentId = parent.parentId
+            }
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(4), dp(1), dp(2), dp(1))
@@ -1082,7 +1090,8 @@ class MainActivity : Activity() {
             }
             row.addView(text(if (node.id == selectedId) "◆" else "◇", 10f,
                 if (node.id == selectedId) ACCENT else MUTED, true), LinearLayout.LayoutParams(dp(18), dp(34)))
-            row.addView(text(node.name, 10f, if (node.id == selectedId) TEXT else MUTED, node.id == selectedId),
+            row.addView(text("  ".repeat(depth.coerceAtMost(5)) + node.name, 10f,
+                if (node.id == selectedId) TEXT else MUTED, node.id == selectedId),
                 LinearLayout.LayoutParams(0, dp(34), 1f))
             row.addView(btn("⋯", { objectActions(node) }), LinearLayout.LayoutParams(dp(38), dp(32)))
             row.setOnClickListener {
@@ -1327,8 +1336,10 @@ class MainActivity : Activity() {
     }
 
     private fun refreshViewportSelection() {
-        viewportInfo.text = selectedNode()?.name ?: "Sin selección"
+        if (::viewportInfo.isInitialized) viewportInfo.text = selectedNode()?.name ?: "Sin selección"
         gizmoView?.invalidate()
+        if (::sceneTree.isInitialized) buildSceneTree()
+        if (::panel.isInitialized) buildPanel()
     }
 
     private fun buildPanel() {
