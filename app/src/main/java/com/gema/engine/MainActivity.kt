@@ -3645,7 +3645,8 @@ class MainActivity : Activity() {
                 node.transform.rotationEuler.copy(),node.transform.scale.copy()),
             mesh=oldMesh?.copy(positions=oldMesh.positions.map { it.copy() }.toMutableList(),triangleIndices=oldMesh.triangleIndices.toMutableList()),
             material=node.material.copy(baseColor=node.material.baseColor.copy()),
-            physics=node.physics?.copy(velocity=node.physics!!.velocity.copy())
+            physics=node.physics?.copy(velocity=node.physics!!.velocity.copy()),
+            modifiers=node.modifiers.map { it.copy() }.toMutableList()
         )
         project.scene.nodes.add(copy)
         project.primitiveKinds[id]=project.primitiveKinds[node.id] ?: "MESH"
