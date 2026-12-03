@@ -1834,6 +1834,20 @@ class MainActivity : Activity() {
                         }
                     },true))
                     panel.addView(navigation)
+                    val edgeTools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                    edgeTools.addView(btn("Biselar arista", {
+                        applyMeshTopologyEdit(
+                            "Bisel aplicado a la arista.",
+                            "El bisel requiere una arista interior compartida por exactamente dos caras con orientación consistente."
+                        ) { MeshEditing.bevelEdge(mesh, selectedEdgeIndex, 0.15f) }
+                    }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
+                    edgeTools.addView(btn("Dividir arista", {
+                        applyMeshTopologyEdit(
+                            "Arista dividida por el punto medio.",
+                            "No se pudo dividir: selecciona una arista de borde o manifold válida."
+                        ) { MeshEditing.splitEdge(mesh, selectedEdgeIndex, 0.5f) }
+                    }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
+                    panel.addView(edgeTools)
                     if (meshMultiSelectEnabled && selectedEdgeIndices.isNotEmpty()) {
                         panel.addView(btn("Fusionar " + selectedEdgeIndices.size + " aristas seleccionadas", {
                             recordUndo()
@@ -1960,6 +1974,40 @@ class MainActivity : Activity() {
             panel.addView(topologyRow)
             panel.addView(text("Selección múltiple en viewport, movimiento por conjunto, borrado de varios vértices/caras y fusión de aristas. Bevel y cortes de bucle quedan para la siguiente fase.",10f,MUTED))
         }
+    }
+
+    private fun applyMeshTopologyEdit(
+        successMessage: String,
+        failureMessage: String,
+        operation: () -> Boolean
+    ) {
+        val snapshot = try {
+            ProjectCodec.encode(project)
+        } catch (error: Exception) {
+            toast("No se pudo guardar el estado anterior: " + error.message)
+            return
+        }
+        val changed = try {
+            operation()
+        } catch (error: Exception) {
+            toast("La operación no pudo completarse: " + (error.message ?: "error de geometría"))
+            return
+        }
+        if (!changed) {
+            toast(failureMessage)
+            return
+        }
+        undoHistory.addLast(snapshot)
+        while (undoHistory.size > 12) undoHistory.removeFirst()
+        redoHistory.clear()
+        clearMeshComponentSelection()
+        selectedVertexIndex = 0
+        selectedEdgeIndex = 0
+        selectedFaceIndex = 0
+        pushSceneToRenderer()
+        saveAutosave()
+        toast(successMessage)
+        openEditor("Transform")
     }
 
     private fun clearMeshComponentSelection() {
