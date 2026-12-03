@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.BitmapFactory
@@ -554,7 +555,13 @@ class MainActivity : Activity() {
             cornerRadius = dp(13).toFloat()
             setStroke(dp(1), if (primary) 0xffc58aff.toInt() else 0xff3b2c58.toInt())
         }
-        button.background = background
+        button.background = RippleDrawable(
+            android.content.res.ColorStateList.valueOf(
+                if (primary) 0x55ffffff.toInt() else 0x558c55ff.toInt()
+            ),
+            background,
+            null
+        )
         button.backgroundTintList = null
         button.setTextColor(TEXT)
     }
@@ -1190,8 +1197,14 @@ class MainActivity : Activity() {
         if (!editorOpen) return
         val row = root.getChildAt(3) as? LinearLayout ?: return
         if (row.childCount >= 2) {
-            (row.getChildAt(0) as? Button)?.text = "Espacio: " + transformSpace
-            (row.getChildAt(1) as? Button)?.text = if (snapEnabled) "Imán: ON" else "Imán: OFF"
+            (row.getChildAt(0) as? Button)?.let { button ->
+                button.text = "Espacio: " + transformSpace
+                applyButtonStyle(button, transformSpace == "WORLD")
+            }
+            (row.getChildAt(1) as? Button)?.let { button ->
+                button.text = if (snapEnabled) "Imán: ON" else "Imán: OFF"
+                applyButtonStyle(button, snapEnabled)
+            }
         }
     }
 
