@@ -3242,6 +3242,28 @@ class MainActivity : Activity() {
             }), LinearLayout.LayoutParams(0, dp(32), 1f))
         }
         panel.addView(generationRow)
+        panel.addView(btn("＋ Aproximar malla con 6 cajas", {
+            val mesh = node.mesh
+            if (mesh == null || mesh.positions.size < 3) {
+                toast("El objeto seleccionado no contiene una malla válida.")
+                return@btn
+            }
+            val generated = PhysicsWorld.autoFitCompoundBoxes(
+                mesh, 6, "Aprox. " + (activeBody.colliders.size + 1)
+            )
+            if (generated.isEmpty()) {
+                toast("No se pudieron generar volúmenes desde esta malla.")
+                return@btn
+            }
+            recordUndo()
+            activeBody.colliders.addAll(generated)
+            openEditor("Physics")
+            toast(generated.size.toString() + " volúmenes aproximados añadidos. Ajusta cada uno en el inspector.")
+        }, true))
+        panel.addView(text(
+            "La aproximación divide la geometría en tramos y crea cajas compuestas editables. Para escenarios estáticos puedes usar Malla exacta; para cuerpos dinámicos utiliza esta aproximación o primitivas. No es una descomposición convexa automática.",
+            8f, MUTED
+        ))
 
         val actionRow = LinearLayout(this)
         actionRow.addView(btn(if (simulating) "Ⅱ Pausar física" else "▶ Simular escena", {
