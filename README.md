@@ -47,10 +47,10 @@ These features have panels or data structures but are **not yet complete product
 - Physics is a starter gravity/floor-bounce simulation, not a full rigid-body engine; mass does not yet affect acceleration and there are no collision shapes, constraints or joints.
 - Rig bones are stored in a hierarchy and represented by proxy meshes; vertex weights, skinning deformation, IK, weight painting and retargeting are not implemented.
 - Animation currently interpolates object transforms linearly. There is no curve editor, per-channel dope sheet, skeletal animation or animation export.
-- Material roughness/metallic values are stored but the viewport renderer is currently unlit and does not evaluate a PBR lighting model.
+- The GLES viewport evaluates a basic direct-light PBR shader with scene point/directional lights, roughness and metallic response; it is not a full production render pipeline and has no real shadow maps or HDR environment lighting.
 - Textures can be referenced by URI, but UV mapping, image decoding, texture sampling and texture painting are not integrated.
-- Cameras and lights are saved as project data, but camera switching and scene lighting are not yet a complete render pipeline.
-- Bloom, vignette, fog, wireframe, outlines, shadows, AO and render quality are stored as settings; post-processing is not yet implemented.
+- Scene cameras can be switched and point/directional lights affect Material and Rendered viewport modes. Helper glyphs are currently overlays, and the renderer still lacks shadow maps, area/spot lights and a complete cinematic render pipeline.
+- Fog and vignette controls feed the viewport shader, and wireframe/outlines are available. Bloom and ambient occlusion are not implemented; the shadows setting does not yet create a shadow-map pipeline. Preview quality currently limits the active light budget.
 - 2D currently provides freehand raster strokes on project layers. Vector path editing, text objects, image layers, advanced brushes and 2D/3D compositing are not implemented.
 - PNG capture is available. MP4/video export is shown in the interface but the encoder and frame-sequence renderer are not implemented.
 - glTF/GLB support is deliberately limited to a first primitive and embedded buffer data. External .gltf buffers, multiple primitives, materials, normals, UVs, morph targets, rigs and animation import are not handled.
