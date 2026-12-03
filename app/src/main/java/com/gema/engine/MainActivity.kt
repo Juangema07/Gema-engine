@@ -748,6 +748,9 @@ class MainActivity : Activity() {
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
     private var selectedUvIndex = 0
+    private var uvSelectionMode = "POINT"
+    private var selectedUvIslandIndex = 0
+    private var selectedUvIsland: UvIsland? = null
     private var meshMultiSelectEnabled = false
     private var meshBevelWidth = 0.15f
     private var meshSplitPosition = 0.5f
@@ -1057,6 +1060,9 @@ class MainActivity : Activity() {
         selectedEdgeIndex = 0
         selectedFaceIndex = 0
         selectedUvIndex = 0
+        uvSelectionMode = "POINT"
+        selectedUvIslandIndex = 0
+        selectedUvIsland = null
         clearMeshComponentSelection()
         currentTime = 0f
         externalAssets.clear()
@@ -2598,6 +2604,36 @@ class MainActivity : Activity() {
         return axisNames[axes[0]] + " / " + axisNames[axes[1]]
     }
 
+    private fun applyUvOperation(
+        successMessage: String,
+        failureMessage: String,
+        operation: () -> Boolean
+    ) {
+        val snapshot = try {
+            ProjectCodec.encode(project)
+        } catch (error: Exception) {
+            toast("No se pudo guardar el estado anterior: " + error.message)
+            return
+        }
+        val changed = try {
+            operation()
+        } catch (error: Exception) {
+            toast("La edición UV falló: " + (error.message ?: "error desconocido"))
+            return
+        }
+        if (!changed) {
+            toast(failureMessage)
+            return
+        }
+        undoHistory.addLast(snapshot)
+        while (undoHistory.size > 12) undoHistory.removeFirst()
+        redoHistory.clear()
+        pushSceneToRenderer()
+        saveAutosave()
+        toast(successMessage)
+        openEditor("UV")
+    }
+
     private fun uvPanel() {
         val node = selectedNode() ?: run {
             section("Editor UV", "Selecciona un objeto con malla")
@@ -2644,23 +2680,58 @@ class MainActivity : Activity() {
             return
         }
 
+        val uvIslands = UvEditing.islands(mesh)
+        selectedUvIslandIndex = selectedUvIslandIndex.coerceIn(0, (uvIslands.size - 1).coerceAtLeast(0))
+        selectedUvIsland = uvIslands.getOrNull(selectedUvIslandIndex)
         selectedUvIndex = selectedUvIndex.coerceIn(0, mesh.texCoords0.lastIndex)
+
+        val modeRow = LinearLayout(this)
+        modeRow.addView(btn(
+            "Puntos UV",
+            { uvSelectionMode = "POINT"; openEditor("UV") },
+            uvSelectionMode == "POINT"
+        ), LinearLayout.LayoutParams(0, dp(44), 1f))
+        modeRow.addView(btn(
+            "Islas · " + uvIslands.size,
+            { uvSelectionMode = "ISLAND"; openEditor("UV") },
+            uvSelectionMode == "ISLAND"
+        ), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
+        panel.addView(modeRow)
+
         val selectionLabel = text("", 11f, ACCENT, true)
         fun refreshSelectionLabel(index: Int) {
             val uv = mesh.texCoords0.getOrNull(index) ?: return
             selectionLabel.text = "Vértice " + (index + 1) + " / " + mesh.texCoords0.size +
                 "  ·  U %.3f  V %.3f".format(uv.x, uv.y)
         }
-        refreshSelectionLabel(selectedUvIndex)
+        fun refreshIslandLabel(index: Int) {
+            val island = uvIslands.getOrNull(index) ?: return
+            selectionLabel.text = "Isla " + (index + 1) + " / " + uvIslands.size +
+                "  ·  " + island.faceIndices.size + " caras  ·  " +
+                island.vertexIndices.size + " vértices"
+        }
+        if (uvSelectionMode == "ISLAND" && selectedUvIsland != null) {
+            refreshIslandLabel(selectedUvIslandIndex)
+        } else refreshSelectionLabel(selectedUvIndex)
         panel.addView(selectionLabel, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(6) })
+
         panel.addView(UvMapEditorView(
             this,
             { mesh },
             { selectedUvIndex },
+            { uvSelectionMode },
+            { uvIslands },
+            { selectedUvIslandIndex },
             { recordUndo() },
             { index ->
                 selectedUvIndex = index
                 refreshSelectionLabel(index)
+            },
+            { islandIndex ->
+                selectedUvIslandIndex = islandIndex
+                selectedUvIsland = uvIslands.getOrNull(islandIndex)
+                selectedUvIsland?.vertexIndices?.minOrNull()?.let { selectedUvIndex = it }
+                refreshIslandLabel(islandIndex)
             },
             { index, u, v ->
                 mesh.texCoords0.getOrNull(index)?.let { uv ->
@@ -2670,12 +2741,71 @@ class MainActivity : Activity() {
                     pushSceneToRenderer()
                 }
             },
+            { deltaU, deltaV ->
+                selectedUvIsland?.let { island ->
+                    UvEditing.translate(mesh, island, deltaU, deltaV)
+                    pushSceneToRenderer()
+                    refreshIslandLabel(selectedUvIslandIndex)
+                }
+            },
             { saveAutosave() }
         ), LinearLayout.LayoutParams(-1, dp(300)))
-        panel.addView(text(
-            "Canal disponible: UV0. El editor actual permite mover vértices UV individuales; no incluye todavía islas, empaquetado automático ni pintura de texturas.",
-            9f, MUTED
-        ))
+
+        if (uvSelectionMode == "ISLAND") {
+            panel.addView(text(
+                "Toca dentro de una isla y arrástrala para moverla. Las costuras se detectan donde las UV no coinciden.",
+                9f, MUTED
+            ))
+            val transforms = LinearLayout(this)
+            fun addIslandAction(label: String, message: String, operation: (UvIsland) -> Boolean) {
+                transforms.addView(btn(label, {
+                    val island = selectedUvIsland
+                    if (island == null) {
+                        toast("Selecciona primero una isla UV.")
+                    } else {
+                        applyUvOperation(message, "No se pudo transformar la isla.") {
+                            operation(island)
+                        }
+                    }
+                }), LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+            addIslandAction("Escala −", "Isla reducida.") { UvEditing.scale(mesh, it, 0.9f) }
+            addIslandAction("Escala +", "Isla ampliada.") { UvEditing.scale(mesh, it, 1.1f) }
+            panel.addView(transforms)
+            val rotateRow = LinearLayout(this)
+            rotateRow.addView(btn("Rotar −15°", {
+                selectedUvIsland?.let { island ->
+                    applyUvOperation("Isla girada −15°.", "No se pudo girar la isla.") {
+                        UvEditing.rotate(mesh, island, -15f)
+                    }
+                } ?: toast("Selecciona primero una isla UV.")
+            }), LinearLayout.LayoutParams(0, dp(42), 1f))
+            rotateRow.addView(btn("Rotar +15°", {
+                selectedUvIsland?.let { island ->
+                    applyUvOperation("Isla girada +15°.", "No se pudo girar la isla.") {
+                        UvEditing.rotate(mesh, island, 15f)
+                    }
+                } ?: toast("Selecciona primero una isla UV.")
+            }), LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(7) })
+            panel.addView(rotateRow)
+            panel.addView(btn("Empaquetar todas las islas · cuadrícula", {
+                AlertDialog.Builder(this)
+                    .setTitle("Empaquetar islas UV")
+                    .setMessage("Coloca las islas en celdas dentro del espacio 0–1. El empaquetado es uniforme y sencillo; no optimiza la densidad de texeles.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Empaquetar") { _, _ ->
+                        applyUvOperation("Islas empaquetadas en la cuadrícula 0–1.", "No se pudieron empaquetar las islas.") {
+                            UvEditing.packGrid(mesh, 0.025f)
+                        }
+                    }
+                    .show()
+            }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
+        } else {
+            panel.addView(text(
+                "Arrastra los puntos UV individuales. Cambia a Islas UV para mover, escalar, girar o empaquetar grupos completos.",
+                9f, MUTED
+            ))
+        }
         panel.addView(btn("Generar nueva proyección planar", {
             AlertDialog.Builder(this)
                 .setTitle("Regenerar UV0")
