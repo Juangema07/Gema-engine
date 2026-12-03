@@ -2534,70 +2534,59 @@ class MainActivity : Activity() {
             10f, MUTED
         ))
 
-        val addRow = LinearLayout(this)
-        addRow.addView(btn("+ Subdivisión", {
+        fun addModifier(type: String, title: String, strength: Float = 0.35f) {
             if (node.modifiers.size >= 12) {
                 toast("La pila está limitada a 12 modificadores.")
-            } else {
-                recordUndo()
-                node.modifiers.add(MeshModifier(
-                    type = "SUBDIVISION",
-                    name = "Subdivisión " + (node.modifiers.count { it.type == "SUBDIVISION" } + 1),
-                    iterations = 1
-                ))
-                pushSceneToRenderer()
-                saveAutosave()
-                openEditor("Modifiers")
+                return
             }
-        }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
-        addRow.addView(btn("+ Loop", {
-            if (node.modifiers.size >= 12) {
-                toast("La pila está limitada a 12 modificadores.")
-            } else {
-                recordUndo()
-                node.modifiers.add(MeshModifier(
-                    type = "LOOP_SUBDIVISION",
-                    name = "Loop " + (node.modifiers.count { it.type == "LOOP_SUBDIVISION" } + 1),
-                    iterations = 1
-                ))
-                pushSceneToRenderer()
-                saveAutosave()
-                openEditor("Modifiers")
-            }
-        }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
-        addRow.addView(btn("+ Suavizado", {
-            if (node.modifiers.size >= 12) {
-                toast("La pila está limitada a 12 modificadores.")
-            } else {
-                recordUndo()
-                node.modifiers.add(MeshModifier(
-                    type = "SMOOTH",
-                    name = "Suavizado " + (node.modifiers.count { it.type == "SMOOTH" } + 1),
+            recordUndo()
+            val count = node.modifiers.count { it.type == type } + 1
+            val label = title + " " + count
+            node.modifiers.add(
+                MeshModifier(
+                    type = type,
+                    name = label,
                     iterations = 1,
-                    strength = 0.25f
-                ))
-                pushSceneToRenderer()
-                saveAutosave()
-                openEditor("Modifiers")
-            }
-        }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
-        addRow.addView(btn("+ Espejo", {
+                    strength = strength
+                )
+            )
+            pushSceneToRenderer()
+            saveAutosave()
+            openEditor("Modifiers")
+        }
+
+        val firstRow = LinearLayout(this)
+        firstRow.addView(btn("+ Subdivisión", {
+            addModifier("SUBDIVISION", "Subdivisión")
+        }, true), LinearLayout.LayoutParams(0, dp(46), 1f))
+        firstRow.addView(btn("+ Loop", {
+            addModifier("LOOP_SUBDIVISION", "Loop")
+        }), LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(8) })
+        panel.addView(firstRow)
+
+        val secondRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        secondRow.addView(btn("+ Suavizado", {
+            addModifier("SMOOTH", "Suavizado", 0.25f)
+        }), LinearLayout.LayoutParams(0, dp(46), 1f))
+        secondRow.addView(btn("+ Espejo", {
             if (node.modifiers.size >= 12) {
                 toast("La pila está limitada a 12 modificadores.")
             } else {
                 recordUndo()
-                node.modifiers.add(MeshModifier(
-                    type = "MIRROR",
-                    name = "Espejo",
-                    axis = "X",
-                    mergeCenter = true
-                ))
+                node.modifiers.add(
+                    MeshModifier(
+                        type = "MIRROR",
+                        name = "Espejo",
+                        axis = "X",
+                        mergeCenter = true
+                    )
+                )
                 pushSceneToRenderer()
                 saveAutosave()
                 openEditor("Modifiers")
             }
-        }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
-        panel.addView(addRow)
+        }), LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(8) })
+        panel.addView(secondRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
 
         val baseForPreview = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
         val hasEnabledModifiers = node.modifiers.any { it.enabled }
