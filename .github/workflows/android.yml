@@ -1,4 +1,4 @@
-name: Gema Engine V4 · Android APK
+name: Gema Engine · Blender Workflow APK
 
 # V4 landscape studio builds are run on the development branch or on demand.
 # Tagged prereleases are generated only for commits marked [release].
@@ -38,7 +38,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gema-engine-v4-debug-apk
+          name: gema-engine-blender-workflow-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 90
@@ -48,15 +48,15 @@ jobs:
         if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/studio-3d-foundation' && contains(github.event.head_commit.message, '[release]'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.0-dev-v4-${{ github.run_id }}
-          name: Gema Engine V4 · v0.4.0-dev build ${{ github.run_number }}
+          tag_name: v0.5.0-dev-blender-${{ github.run_id }}
+          name: Gema Engine · v0.5.0-dev Blender workflow build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           generate_release_notes: true
           body: |
-            Gema Engine V4 horizontal mobile studio.
+            Gema Engine 0.5.0-dev Blender-inspired mobile 3D workflow.
             Source commit: ${{ github.sha }}
-            Includes immersive landscape UI, collapsible tool/outliner/inspector/timeline/console docks and a maximized viewport.
-            Debug APK for device testing; not a signed production release. See README for known limitations.
+            Includes persistent Outliner visibility/transform locks, workspace-specific tool profiles, object/edit keyboard shortcuts, mesh selection operations and active animation clip management.
+            Workspaces marked planned remain incomplete. Debug APK for testing; not a signed production release.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true

@@ -1,8 +1,8 @@
-# Gema Engine V4 · 0.4.0-dev
+# Gema Engine · 0.5.0-dev Blender Workflow
 
 Gema Engine is an Android-first 3D editor prototype and the first stage of a broader multimedia engine. The current development target is a comfortable mobile modeling and animation workflow, with glTF/GLB as the primary interchange format.
 
-> **Development status:** source work is in progress. The current 0.3.0-dev changes have intentionally not been compiled or device-tested yet. Do not treat this branch as a verified Prisma3D replacement. The next APK will only be produced when the project owner explicitly authorizes a build.
+> **Development status:** Blender-inspired desktop organization adapted to Android landscape. The current branch builds a debug APK through GitHub Actions. It is an evolving 3D editor, not a complete Blender replacement; planned areas are identified separately below. Device-level interaction testing is still required.
 
 ## Current editor foundations
 
@@ -116,3 +116,28 @@ The result is a debug APK, not a signed production release. Compilation still ne
 - Keyboard shortcuts when a hardware keyboard is connected: G move, R rotate, S scale, Space playback, Ctrl+S save, Ctrl+Z undo and Ctrl+Y redo.
 
 V4 remains an early development build. The game runtime, debugger, build pipeline and several advanced editor panels are not yet implemented; their navigation entries are informational and do not represent completed functionality.
+
+
+## Blender-inspired workflow · 0.5.0-dev
+
+### Functional foundations in this branch
+- Landscape-first immersive workspace with independently hideable tool rail, Outliner, inspector, timeline and console, plus viewport maximize mode.
+- Workspace profiles for Layout, Modeling, UV Editing, Shading, Animation, Rigging and 2D Animation. Each changes the selected editor area, dock visibility and contextual left-hand tool rail.
+- Outliner eye and lock controls. Visibility and transform-lock state are serialized in the native GME scene format; hidden nodes are excluded from the viewport render list and locked nodes cannot be transformed through the gizmo.
+- Object/Edit mode keyboard toggle with Tab; G, R and S transform tools; A select all in Edit Mode; H hide selected and Alt+H reveal all; 1, 2 and 3 choose vertex, edge and face selection; Ctrl+S, Ctrl+Z, Ctrl+Y and Space.
+- Edit Mode commands: vertex/edge/face component selection, multi-selection, select all/invert/clear, extrusion and inset for triangular faces, interior manifold-edge bevel, edge split, edge merge, subdivision, normal recalculation and normal flipping.
+- Animation clip selection, create/rename/delete clip, set clip duration, select active keyframe time, create/delete keyframes and tracks, playback and a basic bottom timeline.
+- UV0 tools, PBR material properties, texture slots, shader editor, armature/weight tools, camera/light settings and model/scene interchange formats described below.
+
+### Blender areas still planned or limited
+- Sculpting, Texture Paint, Rendering results, Compositing, Geometry Nodes, Scripting/Text Editor and full Graph Editor/NLA/Drivers remain planned or incomplete.
+- The UV editor is a basic UV0 editor; seam marking, multiple UV layers and production unwrap tools are not complete.
+- Mesh topology is triangle-oriented; Knife and quad-based Loop Cut are not implemented. Bevel is limited to validated interior manifold edges.
+- Animation interpolation is linear; Bezier graph editing and action/NLA management are not implemented.
+- The viewport is an OpenGL ES 2.0 editor renderer, not Blender Cycles or Eevee. Lighting, shadows and several post-processing settings remain approximate or incomplete.
+- The Game workspace/runtime, debugger and game build pipeline are not implemented.
+
+### Project and interchange formats
+- Native project/autosave: GME.
+- Model interchange: GLB, glTF 2.0, OBJ, STL, ASCII PLY and partial ASCII FBX support. Binary FBX is not supported.
+- Scene export supports GLB/glTF and OBJ+MTL workflows; external asset packaging remains limited.
