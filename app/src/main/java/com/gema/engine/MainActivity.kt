@@ -422,6 +422,7 @@ class MainActivity : Activity() {
     private var selectedBoneIndex = 0
     private var weightPaintMode = false
     private var selectedVertexIndex = 0
+    private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
     private var playing = false
     private var simulating = false
@@ -544,6 +545,7 @@ class MainActivity : Activity() {
         selectedBoneIndex = 0
         weightPaintMode = false
         selectedVertexIndex = 0
+        selectedEdgeIndex = 0
         selectedFaceIndex = 0
         currentTime = 0f
         externalAssets.clear()
@@ -731,6 +733,13 @@ class MainActivity : Activity() {
                         val vertex=renderer.pickVertex(x,y,w,h)
                         if(vertex!=null) runOnUiThread {
                             selectedVertexIndex=vertex
+                            activeTab="Transform"
+                            openEditor("Transform")
+                        }
+                    } else if(meshSelectionMode=="EDGE") {
+                        val edge=pickMeshEdgeAt(x,y,w,h)
+                        if(edge!=null) runOnUiThread {
+                            selectedEdgeIndex=edge
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -1066,6 +1075,7 @@ class MainActivity : Activity() {
             meshEditMode = !meshEditMode
             if (meshEditMode && node.mesh == null) node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
             selectedVertexIndex = 0
+            selectedEdgeIndex = 0
             selectedFaceIndex = 0
             openEditor("Transform")
         }, meshEditMode))
@@ -1073,6 +1083,7 @@ class MainActivity : Activity() {
             val mesh = node.mesh ?: MeshFactory.create("CUBE").also { node.mesh = it }
             val selectionRow=LinearLayout(this)
             selectionRow.addView(btn("Vértices", { meshSelectionMode="VERTEX"; openEditor("Transform") },meshSelectionMode=="VERTEX"))
+            selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
             selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; openEditor("Transform") },meshSelectionMode=="FACE"))
             panel.addView(selectionRow)
             if(meshSelectionMode=="VERTEX") {
@@ -1091,6 +1102,45 @@ class MainActivity : Activity() {
                     row.addView(btn("Z−", { recordUndo(); vertex.z -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
                     row.addView(btn("Z+", { recordUndo(); vertex.z += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
                     panel.addView(row)
+                    panel.addView(btn("Eliminar vértice seleccionado", {
+                        recordUndo()
+                        if(MeshEditing.deleteVertex(mesh,selectedVertexIndex)) {
+                            selectedVertexIndex=selectedVertexIndex.coerceAtMost(mesh.positions.lastIndex.coerceAtLeast(0))
+                            pushSceneToRenderer()
+                            toast("Vértice eliminado y caras conectadas retiradas")
+                            openEditor("Transform")
+                        }
+                    }))
+                }
+            } else if(meshSelectionMode=="EDGE") {
+                val edges=MeshEditing.uniqueEdges(mesh)
+                if(edges.isNotEmpty()) {
+                    selectedEdgeIndex=selectedEdgeIndex.coerceIn(0,edges.lastIndex)
+                    val edge=edges[selectedEdgeIndex]
+                    val a=mesh.positions[edge.first]
+                    val b=mesh.positions[edge.second]
+                    panel.addView(text("Arista " + (selectedEdgeIndex+1) + " / " + edges.size,11f,ACCENT,true))
+                    panel.addView(text("Vértices " + (edge.first+1) + " y " + (edge.second+1),10f,MUTED))
+                    val navigation=LinearLayout(this)
+                    navigation.addView(btn("◀ Arista",{selectedEdgeIndex=(selectedEdgeIndex-1).coerceAtLeast(0);openEditor("Transform")}))
+                    navigation.addView(btn("Arista ▶",{selectedEdgeIndex=(selectedEdgeIndex+1).coerceAtMost(edges.lastIndex);openEditor("Transform")}))
+                    navigation.addView(btn("Fusionar",{
+                        recordUndo()
+                        if(MeshEditing.mergeEdgeVertices(mesh,selectedEdgeIndex)) {
+                            selectedEdgeIndex=0
+                            pushSceneToRenderer()
+                            toast("Vértices fusionados")
+                            openEditor("Transform")
+                        }
+                    },true))
+                    panel.addView(navigation)
+                    panel.addView(text("Mover ambos extremos de la arista",10f,MUTED))
+                    val moveEdge=LinearLayout(this)
+                    listOf("X","Y","Z").forEachIndexed { axis,label ->
+                        moveEdge.addView(btn(label+"−",{recordUndo();moveEdgeVertices(mesh,edge,-0.1f,axis);pushSceneToRenderer();openEditor("Transform")}))
+                        moveEdge.addView(btn(label+"+",{recordUndo();moveEdgeVertices(mesh,edge,0.1f,axis);pushSceneToRenderer();openEditor("Transform")}))
+                    }
+                    panel.addView(moveEdge)
                 }
             } else {
                 val indices=if(mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
@@ -1112,6 +1162,24 @@ class MainActivity : Activity() {
                             openEditor("Transform")
                         }
                     },true))
+                    faceRow.addView(btn("Inset", {
+                        recordUndo()
+                        if(MeshEditing.insetTriangle(mesh,selectedFaceIndex)) {
+                            selectedFaceIndex=faceCount
+                            pushSceneToRenderer()
+                            toast("Inset aplicado")
+                            openEditor("Transform")
+                        }
+                    }))
+                    faceRow.addView(btn("Eliminar", {
+                        recordUndo()
+                        if(MeshEditing.deleteTriangle(mesh,selectedFaceIndex)) {
+                            selectedFaceIndex=(selectedFaceIndex-1).coerceAtLeast(0)
+                            pushSceneToRenderer()
+                            toast("Cara eliminada")
+                            openEditor("Transform")
+                        }
+                    }))
                     panel.addView(faceRow)
                 }
             }
@@ -1139,7 +1207,7 @@ class MainActivity : Activity() {
                 recordUndo(); MeshEditing.flipNormals(mesh); pushSceneToRenderer(); toast("Normales invertidas")
             }))
             panel.addView(topologyRow)
-            panel.addView(text("Edición de vértices y extrusión básica de caras triangulares. No incluye todavía bevel, loop cuts ni subdivisión Catmull-Clark.",10f,MUTED))
+            panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir e inset. Aún faltan bevel, cortes de bucle, subdivisión y selección múltiple.",10f,MUTED))
         }
     }
 
@@ -1164,6 +1232,50 @@ class MainActivity : Activity() {
             }
         }
         return edgeUses.values.any { it > 1 }
+    }
+
+    private fun pickMeshEdgeAt(screenX:Float,screenY:Float,width:Float,height:Float):Int? {
+        val node=selectedNode() ?: return null
+        val mesh=node.mesh ?: return null
+        val edges=MeshEditing.uniqueEdges(mesh)
+        if(edges.isEmpty()) return null
+
+        val matrix=transformMatrix(worldTransform(node))
+        fun projectVertex(index:Int):Pair<Float,Float>? {
+            val vertex=mesh.positions.getOrNull(index) ?: return null
+            val clip=FloatArray(4)
+            Matrix.multiplyMV(clip,0,matrix,0,floatArrayOf(vertex.x,vertex.y,vertex.z,1f),0)
+            val w=clip[3]
+            if(!w.isFinite() || kotlin.math.abs(w)<0.00001f) return null
+            return renderer.projectPoint(
+                Transform(position=Vec3(clip[0]/w,clip[1]/w,clip[2]/w)),
+                width,height
+            )
+        }
+
+        val threshold=(24f*resources.displayMetrics.density).let { it*it }
+        var bestIndex:Int?=null
+        var bestDistance=Float.POSITIVE_INFINITY
+        edges.forEachIndexed { index,edge ->
+            val a=projectVertex(edge.first) ?: return@forEachIndexed
+            val b=projectVertex(edge.second) ?: return@forEachIndexed
+            val dx=b.first-a.first
+            val dy=b.second-a.second
+            val lengthSquared=dx*dx+dy*dy
+            val t=if(lengthSquared>0.0001f)
+                (((screenX-a.first)*dx+(screenY-a.second)*dy)/lengthSquared).coerceIn(0f,1f)
+            else 0f
+            val px=a.first+t*dx
+            val py=a.second+t*dy
+            val distanceX=screenX-px
+            val distanceY=screenY-py
+            val distanceSquared=distanceX*distanceX+distanceY*distanceY
+            if(distanceSquared<bestDistance && distanceSquared<=threshold) {
+                bestDistance=distanceSquared
+                bestIndex=index
+            }
+        }
+        return bestIndex
     }
 
     private fun axisButtons(title: String, update: (Int, Float) -> Unit) {
@@ -1796,6 +1908,34 @@ class MainActivity : Activity() {
         }
         tri(tip[0],tip[1],tip[2]);tri(tip[0],tip[2],tip[3])
         return mesh
+    }
+
+    private fun moveEdgeVertices(mesh:MeshData,edge:Pair<Int,Int>,amount:Float,axis:Int) {
+        val first=mesh.positions.getOrNull(edge.first) ?: return
+        val second=mesh.positions.getOrNull(edge.second) ?: return
+        val minX=mesh.positions.minOfOrNull { it.x } ?: 0f
+        val maxX=mesh.positions.maxOfOrNull { it.x } ?: 0f
+        val minY=mesh.positions.minOfOrNull { it.y } ?: 0f
+        val maxY=mesh.positions.maxOfOrNull { it.y } ?: 0f
+        val minZ=mesh.positions.minOfOrNull { it.z } ?: 0f
+        val maxZ=mesh.positions.maxOfOrNull { it.z } ?: 0f
+        val dx=maxX-minX;val dy=maxY-minY;val dz=maxZ-minZ
+        val tolerance=(kotlin.math.sqrt(dx*dx+dy*dy+dz*dz)*0.00001f).coerceAtLeast(0.000001f)
+        val toleranceSquared=tolerance*tolerance*4f
+        fun same(a:Vec3,b:Vec3):Boolean {
+            val x=a.x-b.x;val y=a.y-b.y;val z=a.z-b.z
+            return x*x+y*y+z*z<=toleranceSquared
+        }
+        mesh.positions.forEach { point ->
+            if(same(point,first) || same(point,second)) {
+                when(axis) {
+                    0 -> point.x+=amount
+                    1 -> point.y+=amount
+                    else -> point.z+=amount
+                }
+            }
+        }
+        MeshEditing.recalculateNormals(mesh)
     }
 
     private fun selectedNode()=project.scene.nodes.firstOrNull { it.id==selectedId }
