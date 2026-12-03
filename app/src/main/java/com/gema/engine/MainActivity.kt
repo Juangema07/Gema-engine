@@ -862,7 +862,7 @@ class MainActivity : Activity() {
             }
             val b = btn(label, {
                 viewportShading = mode
-                renderer.setViewportShading(mode)
+                renderer.applyViewportShading(mode)
                 updateShadingButtons()
                 updateViewportBadge()
             }, mode == viewportShading)
@@ -949,7 +949,7 @@ class MainActivity : Activity() {
         ).apply {
             setEGLContextClientVersion(2)
             renderer = GemaRenderer().apply {
-                setViewportShading(viewportShading)
+                applyViewportShading(viewportShading)
                 skyEnabled = this@MainActivity.skyEnabled
                 sceneLightsEnabled = this@MainActivity.sceneLightsEnabled
                 gridEnabled = gridVisible
@@ -3238,7 +3238,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         EditorLight("Studio Fill", "POINT", Vec3(3f, 2f, 2f), Vec3(0.55f, 0.72f, 1f), 0.85f),
         EditorLight("Studio Rim", "POINT", Vec3(-3f, 1f, -3f), Vec3(0.5f, 0.8f, 1f), 0.65f)
     )
-    fun setViewportShading(mode: String) {
+    fun applyViewportShading(mode: String) {
         viewportShading = mode.takeIf { it in setOf("WIREFRAME", "SOLID", "MATERIAL", "RENDERED") } ?: "MATERIAL"
     }
     private var program=0
