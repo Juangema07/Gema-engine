@@ -3492,8 +3492,9 @@ class MainActivity : Activity() {
     }
 
     private fun effectsPanel() {
-        section("Render y efectos", "Controles de previsualización que ya actúan sobre el viewport")
+        section("Render y efectos", "Parámetros del shader y calidad de previsualización")
         val effects = project.effects
+
         fun toggle(title: String, getter: () -> Boolean, setter: (Boolean) -> Unit) {
             val active = getter()
             panel.addView(btn(
@@ -3508,14 +3509,85 @@ class MainActivity : Activity() {
             ))
         }
         toggle("Niebla", { effects.fog }) { effects.fog = it }
+        if (effects.fog) {
+            val densityLabel = text("Densidad de niebla  %.3f".format(effects.fogDensity), 8f, MUTED)
+            panel.addView(densityLabel)
+            panel.addView(SeekBar(this).apply {
+                max = 100
+                progress = (effects.fogDensity.coerceIn(0f, 0.25f) / 0.25f * 100).toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        effects.fogDensity = value / 400f
+                        densityLabel.text = "Densidad de niebla  %.3f".format(effects.fogDensity)
+                        pushSceneToRenderer()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
+                })
+            })
+            panel.addView(text("Color de niebla", 8f, MUTED))
+            val fogColors = listOf(
+                0xff777777.toInt(),
+                0xffb7c3d0.toInt(),
+                0xffd1b69a.toInt(),
+                0xff475568.toInt()
+            )
+            val swatches = LinearLayout(this)
+            fogColors.forEach { color ->
+                val selected = Color.rgb(
+                    (effects.fogColor.x * 255f).toInt().coerceIn(0,255),
+                    (effects.fogColor.y * 255f).toInt().coerceIn(0,255),
+                    (effects.fogColor.z * 255f).toInt().coerceIn(0,255)
+                ) == color
+                swatches.addView(btn("●", {
+                    recordUndo()
+                    effects.fogColor = Vec3(
+                        Color.red(color) / 255f,
+                        Color.green(color) / 255f,
+                        Color.blue(color) / 255f
+                    )
+                    pushSceneToRenderer()
+                    buildPanel()
+                }, selected).apply { setTextColor(color) }, LinearLayout.LayoutParams(0, dp(30), 1f))
+            }
+            panel.addView(swatches)
+        }
+
         toggle("Viñeta", { effects.vignette }) { effects.vignette = it }
+        if (effects.vignette) {
+            val strengthLabel = text("Intensidad de viñeta  %.2f".format(effects.vignetteStrength), 8f, MUTED)
+            panel.addView(strengthLabel)
+            panel.addView(SeekBar(this).apply {
+                max = 100
+                progress = (effects.vignetteStrength.coerceIn(0f, 1f) * 100).toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        effects.vignetteStrength = value / 100f
+                        strengthLabel.text = "Intensidad de viñeta  %.2f".format(effects.vignetteStrength)
+                        pushSceneToRenderer()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
+                })
+            })
+        }
         toggle("Wireframe", { effects.wireframe }) { effects.wireframe = it }
         toggle("Contorno de selección", { effects.outlines }) { effects.outlines = it }
 
-        panel.addView(text("CALIDAD", 8f, MUTED, true))
+        panel.addView(text("CALIDAD DE PREVISUALIZACIÓN", 8f, MUTED, true))
+        panel.addView(text(
+            "Reduce o aumenta el presupuesto de luces utilizadas por el shader. No modifica el tamaño de las sombras ni activa efectos no disponibles.",
+            8f, MUTED
+        ))
         listOf("LOW", "MEDIUM", "HIGH").forEach { quality ->
             panel.addView(btn(
-                quality,
+                when (quality) {
+                    "LOW" -> "Baja · 1 luz"
+                    "HIGH" -> "Alta · 4 luces"
+                    else -> "Media · 2 luces"
+                },
                 {
                     recordUndo()
                     effects.quality = quality
@@ -3526,14 +3598,14 @@ class MainActivity : Activity() {
             ))
         }
 
-        panel.addView(text("SIGUIENTE CAPA GRÁFICA", 8f, MUTED, true))
+        panel.addView(text("EFECTOS QUE NECESITAN OTRO SUBSISTEMA", 8f, MUTED, true))
         val unavailable = listOf(
             "Sombras proyectadas y cascadas",
-            "Oclusión ambiental en pantalla",
-            "Bloom y exposición",
+            "Oclusión ambiental en pantalla (SSAO)",
+            "Bloom y exposición HDR",
             "Sky HDRI e imagen de fondo",
             "Cielo animado y nubes volumétricas",
-            "Lluvia, niebla volumétrica y partículas"
+            "Lluvia, niebla volumétrica y partículas GPU"
         )
         unavailable.forEach { label ->
             val item = btn(label + "  ·  En desarrollo", {}, false)
@@ -3541,7 +3613,7 @@ class MainActivity : Activity() {
             panel.addView(item)
         }
         panel.addView(text(
-            "No muestro estos controles como si funcionaran: el renderer actual todavía no tiene shadow maps, SSAO, bloom, cubemap/HDRI ni simulación volumétrica. Sky ON/OFF cambia actualmente el color de fondo del visor; no carga un cielo real.",
+            "Niebla y viñeta usan el shader de escena y están disponibles en modo Render. Sombras, SSAO, bloom, skyboxes HDRI, volúmenes y partículas requieren pases adicionales, buffers o sistemas de simulación que aún no forman parte del renderer móvil.",
             8f, MUTED
         ))
     }
