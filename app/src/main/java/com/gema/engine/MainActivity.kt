@@ -2276,13 +2276,31 @@ class MainActivity : Activity() {
         val kinds = listOf(
             listOf("Cubo" to "CUBE", "Esfera" to "SPHERE", "Plano" to "PLANE"),
             listOf("Cilindro" to "CYLINDER", "Cono" to "CONE", "Toro" to "TORUS"),
-            listOf("Cápsula" to "CAPSULE")
+            listOf("Cápsula" to "CAPSULE", "Tela" to "CLOTH")
         )
         kinds.forEach { line ->
             val row = LinearLayout(this)
             line.forEach { pair ->
                 row.addView(btn("+ " + pair.first, {
-                    addObject(pair.first, pair.second, Vec3(0f, 1f, 0f), true); openEditor("Scene")
+                    val position = if (pair.second == "CLOTH") Vec3(0f, 2.8f, 0f) else Vec3(0f, 1f, 0f)
+                    addObject(pair.first, pair.second, position, true)
+                    if (pair.second == "CLOTH") {
+                        selectedNode()?.let { node ->
+                            val mesh = node.mesh
+                            val rest = mesh?.positions?.map { it.copy() }?.toMutableList() ?: mutableListOf()
+                            val soft = SoftBodySettings(restPositions = rest)
+                            val highest = rest.maxOfOrNull { it.y }
+                            if (highest != null) {
+                                rest.indices.filter { highest - rest[it].y <= 0.0001f }.forEach {
+                                    soft.pinnedVertices.add(it)
+                                }
+                            }
+                            node.softBody = soft
+                        }
+                        openEditor("Physics")
+                    } else {
+                        openEditor("Scene")
+                    }
                 }, true), LinearLayout.LayoutParams(0, dp(42), 1f))
             }
             panel.addView(row)
