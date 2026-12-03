@@ -719,6 +719,10 @@ object UvEditing {
         if (mesh.texCoords0.size != mesh.positions.size) return false
         val islands = islands(mesh)
         if (islands.isEmpty()) return false
+        val assignedVertices = linkedSetOf<Int>()
+        islands.forEach { island ->
+            if (island.vertexIndices.any { !assignedVertices.add(it) }) return false
+        }
         val columns = kotlin.math.ceil(kotlin.math.sqrt(islands.size.toDouble())).toInt().coerceAtLeast(1)
         val rows = kotlin.math.ceil(islands.size.toDouble() / columns).toInt().coerceAtLeast(1)
         val cellWidth = 1f / columns
