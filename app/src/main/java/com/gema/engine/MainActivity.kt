@@ -2578,11 +2578,24 @@ class MainActivity : Activity() {
                     8f, MUTED
                 ))
                 panel.addView(btn(
-                    if (weightPaintMode) "● Selección de vértices para pesos" else "Activar edición de pesos",
+                    if (weightPaintMode) "● Pincel de pesos activo" else "Activar pincel de pesos",
                     {
+                        if (!weightPaintMode) {
+                            val targetMesh = selectedNode()
+                            if (targetMesh?.mesh == null) {
+                                toast("Selecciona una malla en la escena antes de activar el pincel.")
+                                return@btn
+                            }
+                            if (project.rigs.none {
+                                it.boundMeshId == targetMesh.id || targetMesh.id in it.boundMeshIds
+                            }) {
+                                toast("Vincula primero la malla a un armature.")
+                                return@btn
+                            }
+                        }
                         weightPaintMode = !weightPaintMode
                         meshEditMode = false
-                        toast(if (weightPaintMode) "Toca vértices en la malla para editar su influencia." else "Edición de pesos desactivada.")
+                        toast(if (weightPaintMode) "Arrastra sobre la malla para pintar pesos." else "Pincel de pesos desactivado.")
                         openEditor("Rig")
                     },
                     weightPaintMode
