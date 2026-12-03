@@ -1179,7 +1179,10 @@ object GltfSceneExporter {
             nodeJson.put("rotation",JSONArray().put(quaternion[0].toDouble()).put(quaternion[1].toDouble())
                 .put(quaternion[2].toDouble()).put(quaternion[3].toDouble()))
             nodeJson.put("scale",JSONArray().put(scale.x.toDouble()).put(scale.y.toDouble()).put(scale.z.toDouble()))
-            val mesh=node.mesh
+            val baseMesh = node.mesh
+            val mesh = if (baseMesh != null && node.modifiers.any { it.enabled }) {
+                MeshModifierStack.evaluate(baseMesh, node.modifiers) ?: baseMesh
+            } else baseMesh
             if (mesh != null && mesh.positions.isNotEmpty() && project.primitiveKinds[node.id] != "BONE_PROXY") {
                 val positions=FloatArray(mesh.positions.size*3)
                 mesh.positions.forEachIndexed { i,v ->
