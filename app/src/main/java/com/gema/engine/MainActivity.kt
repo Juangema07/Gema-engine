@@ -440,6 +440,80 @@ private class TransformGizmoView(
     }
 }
 
+private class KeyframeLaneView(
+    context: android.content.Context,
+    private val keyTimes: List<Float>,
+    private val duration: Float,
+    private val currentTime: () -> Float,
+    private val onSeek: (Float) -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xffb7b7b7.toInt()
+        strokeWidth = density
+    }
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xffe7a044.toInt()
+        style = Paint.Style.FILL
+    }
+    private val playheadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xffd75b42.toInt()
+        strokeWidth = 1.5f * density
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val safeDuration = duration.coerceAtLeast(0.01f)
+        val usableWidth = (width - 8f * density).coerceAtLeast(1f)
+        val left = 4f * density
+        val centerY = height * 0.5f
+        canvas.drawLine(left, centerY, left + usableWidth, centerY, gridPaint)
+        for (step in 0..10) {
+            val x = left + usableWidth * step / 10f
+            canvas.drawLine(x, centerY - 4f * density, x, centerY + 4f * density, gridPaint)
+        }
+        keyTimes.forEach { time ->
+            val x = left + usableWidth * (time / safeDuration).coerceIn(0f, 1f)
+            val radius = 4f * density
+            val diamond = Path().apply {
+                moveTo(x, centerY - radius)
+                lineTo(x + radius, centerY)
+                lineTo(x, centerY + radius)
+                lineTo(x - radius, centerY)
+                close()
+            }
+            canvas.drawPath(diamond, keyPaint)
+        }
+        val playheadX = left + usableWidth * (currentTime() / safeDuration).coerceIn(0f, 1f)
+        canvas.drawLine(playheadX, 1f, playheadX, height - 1f, playheadPaint)
+    }
+    private fun seekAt(x: Float) {
+        val usableWidth = (width - 8f * density).coerceAtLeast(1f)
+        val normalized = ((x - 4f * density) / usableWidth).coerceIn(0f, 1f)
+        onSeek(normalized * duration.coerceAtLeast(0.01f))
+        invalidate()
+    }
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                seekAt(event.x)
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                seekAt(event.x)
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> return true
+        }
+        return true
+    }
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
 class MainActivity : Activity() {
     private var project = EditorProject()
     private val autosaveFileName = "gema_autosave.gme"
@@ -494,6 +568,12 @@ class MainActivity : Activity() {
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
     private lateinit var sceneTree: LinearLayout
+    private lateinit var sceneDock: LinearLayout
+    private lateinit var inspectorDock: LinearLayout
+    private lateinit var workspaceFrame: FrameLayout
+    private lateinit var sceneToggleButton: Button
+    private lateinit var inspectorToggleButton: Button
+    private lateinit var timelineToggleButton: Button
     private lateinit var sceneDock: LinearLayout
     private lateinit var inspectorDock: LinearLayout
     private lateinit var workspaceFrame: FrameLayout
