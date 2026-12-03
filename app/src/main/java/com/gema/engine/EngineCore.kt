@@ -164,6 +164,7 @@ data class PhysicsBody(
     var angularDamping: Float = 0.08f,
     var collisionLayer: Int = 1,
     var collisionMask: Int = -1
+    var gravityScale: Float = 1f
 )
 
 data class SoftBodySettings(
@@ -305,7 +306,8 @@ object GmeCodec {
                     .put("linearDamping", body.linearDamping.toDouble())
                     .put("angularDamping", body.angularDamping.toDouble())
                     .put("collisionLayer", body.collisionLayer)
-                    .put("collisionMask", body.collisionMask))
+                    .put("collisionMask", body.collisionMask)
+                    .put("gravityScale", body.gravityScale.toDouble()))
             }
             node.softBody?.let { soft ->
                 val pins = JSONArray()
@@ -470,7 +472,8 @@ object GmeCodec {
                     linearDamping = p.optDouble("linearDamping", 0.02).toFloat().coerceAtLeast(0f),
                     angularDamping = p.optDouble("angularDamping", 0.08).toFloat().coerceAtLeast(0f),
                     collisionLayer = p.optInt("collisionLayer", 1),
-                    collisionMask = p.optInt("collisionMask", -1)
+                    collisionMask = p.optInt("collisionMask", -1),
+                    gravityScale = p.optDouble("gravityScale", 1.0).toFloat().coerceIn(-5f, 5f)
                 )
             }
             item.optJSONObject("mesh")?.let { m ->
@@ -1071,9 +1074,10 @@ class PhysicsWorld(
             val body = node.physics ?: return@forEach
             if (isStatic(body)) return@forEach
             if (!isKinematic(body) && body.useGravity) {
-                body.velocity.x += gravity.x * dt
-                body.velocity.y += gravity.y * dt
-                body.velocity.z += gravity.z * dt
+                val bodyGravity = gravity * body.gravityScale.coerceIn(-5f, 5f)
+                body.velocity.x += bodyGravity.x * dt
+                body.velocity.y += bodyGravity.y * dt
+                body.velocity.z += bodyGravity.z * dt
             }
             node.transform.position = node.transform.position + body.velocity * dt
             node.transform.rotationEuler = Vec3(
