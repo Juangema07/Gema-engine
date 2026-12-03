@@ -1019,6 +1019,7 @@ class MainActivity : Activity() {
                 } else {
                     renderer.pick(x, y, w, h)?.let { picked ->
                         selectedId = picked
+                        selectedHelperId = null
                         pushSceneToRenderer()
                         runOnUiThread {
                             refreshViewportSelection()
@@ -1170,8 +1171,7 @@ class MainActivity : Activity() {
                         scale = camera.transform.scale.copy()
                     ))
                 } + project.lights.mapIndexed { index, light ->
-                    val markerPosition = if (light.kind == "DIRECTIONAL") light.position * 3f else light.position.copy()
-                    SceneHelperMarker("LIGHT:$index", light.name, "LIGHT", Transform(position = markerPosition))
+                    SceneHelperMarker("LIGHT:$index", light.name, "LIGHT", Transform(position = light.position))
                 }
             },
             { transform, width, height -> renderer.projectPoint(transform, width, height) },
@@ -1627,7 +1627,56 @@ class MainActivity : Activity() {
     }
 
     private fun applyGizmoDelta(axis: Int, delta: Float) {
-        val node = selectedNode() ?: return
+        val node = selectedNode()
+        if (node == null) {
+            val helper = selectedGizmoTransform() ?: return
+            val id = selectedHelperId ?: return
+            val axisDirection = when (axis) {
+                0 -> Vec3(1f, 0f, 0f)
+                1 -> Vec3(0f, 1f, 0f)
+                else -> Vec3(0f, 0f, 1f)
+            }
+            when (transformMode) {
+                "MOVE" -> {
+                    val amount = snapDelta(axis, delta * 1.6f, 0.25f)
+                    helper.position.x += axisDirection.x * amount
+                    helper.position.y += axisDirection.y * amount
+                    helper.position.z += axisDirection.z * amount
+                }
+                "ROTATE" -> {
+                    val amount = snapDelta(axis, delta * 90f, 15f)
+                    val parts = id.split(":")
+                    val index = parts.getOrNull(1)?.toIntOrNull()
+                    when (parts.firstOrNull()) {
+                        "CAMERA" -> project.scene.cameras.getOrNull(index ?: -1)?.let { camera ->
+                            when (axis) {
+                                0 -> camera.transform.rotationEuler.x += amount
+                                1 -> camera.transform.rotationEuler.y += amount
+                                else -> camera.transform.rotationEuler.z += amount
+                            }
+                        }
+                        "LIGHT" -> project.lights.getOrNull(index ?: -1)?.takeIf { it.kind == "DIRECTIONAL" }?.let { light ->
+                            val rotation = FloatArray(16)
+                            Matrix.setIdentityM(rotation, 0)
+                            when (axis) {
+                                0 -> Matrix.rotateM(rotation, 0, amount, 1f, 0f, 0f)
+                                1 -> Matrix.rotateM(rotation, 0, amount, 0f, 1f, 0f)
+                                else -> Matrix.rotateM(rotation, 0, amount, 0f, 0f, 1f)
+                            }
+                            val result = FloatArray(4)
+                            Matrix.multiplyMV(result, 0, rotation, 0,
+                                floatArrayOf(light.position.x, light.position.y, light.position.z, 0f), 0)
+                            light.position = Vec3(result[0], result[1], result[2])
+                            normalizeLightDirection(light)
+                        }
+                    }
+                }
+            }
+            pushSceneToRenderer()
+            helperOverlayView?.invalidate()
+            gizmoView?.invalidate()
+            return
+        }
         val axisDirection=when(axis) {
             0 -> Vec3(1f,0f,0f)
             1 -> Vec3(0f,1f,0f)
