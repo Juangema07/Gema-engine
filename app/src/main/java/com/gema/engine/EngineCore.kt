@@ -72,7 +72,9 @@ data class MeshModifier(
     var name: String = "Subdivisión",
     var enabled: Boolean = true,
     var iterations: Int = 1,
-    var strength: Float = 0.35f
+    var strength: Float = 0.35f,
+    var axis: String = "X",
+    var mergeCenter: Boolean = true
 )
 
 data class SceneNode(
@@ -157,7 +159,9 @@ object GmeCodec {
                         .put("name", modifier.name)
                         .put("enabled", modifier.enabled)
                         .put("iterations", modifier.iterations)
-                        .put("strength", modifier.strength.toDouble()))
+                        .put("strength", modifier.strength.toDouble())
+                        .put("axis", modifier.axis)
+                        .put("mergeCenter", modifier.mergeCenter))
                 }
                 item.put("modifiers", modifiers)
             }
@@ -264,14 +268,16 @@ object GmeCodec {
             for (modifierIndex in 0 until modifiers.length()) {
                 val modifierJson = modifiers.optJSONObject(modifierIndex) ?: continue
                 val type = modifierJson.optString("type", "SUBDIVISION")
-                if (type !in setOf("SUBDIVISION", "LOOP_SUBDIVISION", "SMOOTH")) continue
+                if (type !in setOf("SUBDIVISION", "LOOP_SUBDIVISION", "SMOOTH", "MIRROR")) continue
                 node.modifiers.add(
                     MeshModifier(
                         type = type,
                         name = modifierJson.optString("name", type),
                         enabled = modifierJson.optBoolean("enabled", true),
                         iterations = modifierJson.optInt("iterations", 1).coerceIn(1, 2),
-                        strength = modifierJson.optDouble("strength", 0.35).toFloat().coerceIn(0.01f, 1f)
+                        strength = modifierJson.optDouble("strength", 0.35).toFloat().coerceIn(0.01f, 1f),
+                        axis = modifierJson.optString("axis", "X").takeIf { it in setOf("X", "Y", "Z") } ?: "X",
+                        mergeCenter = modifierJson.optBoolean("mergeCenter", true)
                     )
                 )
             }
