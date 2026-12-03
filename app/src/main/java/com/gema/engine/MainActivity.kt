@@ -2469,6 +2469,14 @@ class MainActivity : Activity() {
                             openEditor("Transform")
                         } else toast("No se pudo dividir esta cara.")
                     }))
+                    faceRow.addView(btn("Separar", {
+                        recordUndo()
+                        if (MeshEditing.splitTriangle(mesh, selectedFaceIndex)) {
+                            pushSceneToRenderer()
+                            toast("Cara desconectada de sus vecinas")
+                            openEditor("Transform")
+                        } else toast("No se pudo separar esta cara.")
+                    }))
                     faceRow.addView(btn("Eliminar", {
                         recordUndo()
                         if(MeshEditing.deleteTriangle(mesh,selectedFaceIndex)) {
