@@ -1443,7 +1443,7 @@ class MainActivity : Activity() {
         actions.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
         actions.addView(btn("Eliminar", { deleteSelected() }))
         panel.addView(actions)
-        project.scene.nodes.forEach { node ->
+        hierarchyOrderedNodes().forEach { node ->
             val depth = hierarchyDepth(node)
             val parentName = node.parentId?.let { parentId ->
                 project.scene.nodes.firstOrNull { it.id == parentId }?.name
@@ -1471,6 +1471,29 @@ class MainActivity : Activity() {
         }
         panel.addView(text("Cámaras: " + project.scene.cameras.size + "  ·  Luces: " + project.lights.size +
             "  ·  Armatures: " + project.rigs.size, 10f, MUTED))
+    }
+
+    private fun hierarchyOrderedNodes(): List<SceneNode> {
+        val children = project.scene.nodes.groupBy { it.parentId }
+        val visited = linkedSetOf<String>()
+        val ordered = mutableListOf<SceneNode>()
+
+        fun appendChildren(parentId: String?) {
+            children[parentId].orEmpty().forEach { child ->
+                if (!visited.add(child.id)) return@forEach
+                ordered.add(child)
+                appendChildren(child.id)
+            }
+        }
+
+        appendChildren(null)
+        project.scene.nodes.forEach { node ->
+            if (visited.add(node.id)) {
+                ordered.add(node)
+                appendChildren(node.id)
+            }
+        }
+        return ordered
     }
 
     private fun hierarchyDepth(node: SceneNode): Int {
