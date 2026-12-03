@@ -3015,19 +3015,19 @@ class MainActivity : Activity() {
             })
         }
         panel.addView(text("MUNDO FÍSICO", 8f, MUTED, true))
-        val gravityLabel = text("Gravedad vertical  %.2f m/s²".format(-physicsWorld.gravity.y), 8f, MUTED)
+        val gravityLabel = text("Gravedad vertical  %.2f m/s²".format(-project.physicsGravity.y), 8f, MUTED)
         panel.addView(gravityLabel)
         panel.addView(SeekBar(this).apply {
             max = 100
-            progress = ((-physicsWorld.gravity.y).coerceIn(0f, 30f) / 30f * 100f).toInt()
+            progress = ((-project.physicsGravity.y).coerceIn(0f, 30f) / 30f * 100f).toInt()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    recordUndo()
-                    physicsWorld.gravity.y = -(value / 100f * 30f)
-                    gravityLabel.text = "Gravedad vertical  %.2f m/s²".format(-physicsWorld.gravity.y)
+                    project.physicsGravity.y = -(value / 100f * 30f)
+                    if (simulating) physicsWorld.gravity.y = project.physicsGravity.y
+                    gravityLabel.text = "Gravedad vertical  %.2f m/s²".format(-project.physicsGravity.y)
                 }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
                 override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
             })
         })
@@ -3036,9 +3036,10 @@ class MainActivity : Activity() {
         listOf(4, 8, 12, 16, 20).forEach { value ->
             solverRow.addView(btn(value.toString(), {
                 recordUndo()
+                project.physicsSolverIterations = value
                 physicsWorld.solverIterations = value
                 openEditor("Physics")
-            }, physicsWorld.solverIterations == value), LinearLayout.LayoutParams(0, dp(28), 1f))
+            }, project.physicsSolverIterations == value), LinearLayout.LayoutParams(0, dp(28), 1f))
         }
         panel.addView(solverRow)
 
@@ -4571,6 +4572,11 @@ class MainActivity : Activity() {
         }
     }
     private fun togglePhysics() {
+        if (!simulating) {
+            physicsWorld.gravity = project.physicsGravity.copy()
+            physicsWorld.solverIterations = project.physicsSolverIterations.coerceIn(1, 20)
+            physicsWorld.resetClock()
+        }
         simulating = !simulating
         updateLoop()
         updateTransportButtons()
