@@ -48,7 +48,8 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 - Track groups can expand into transform subchannels. Tracks can represent scene nodes and bone proxy nodes.
 - Keyframe lanes can be scrubbed to set the current time.
 - Rig workflow modes: Simple human-rig preset, Intermediate connected-bone creation, and Advanced per-vertex influence editing.
-- The Simple preset creates pelvis, spine, chest, neck, head, upper arms, forearms, wrists, thighs, shins and ankles.
+- The Simple preset creates a humanoid layout with pelvis, spine, torso, neck, head, upper arms, forearms, wrists, thighs, lower legs and ankles.
+- Advanced mode has a manual radial vertex-weight brush with adjustable radius and strength, plus direct selected-vertex weight adjustment. It is not Blender's bone-heat solver.
 - Automatic weights use the existing nearest-bone-segment distance heuristic and keep up to four influences per vertex.
 
 ### Mesh topology
