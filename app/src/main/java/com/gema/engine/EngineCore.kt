@@ -1254,7 +1254,7 @@ class PhysicsWorld(
 
         // Ground friction acts continuously while touching the floor, including while resting.
         val friction = body.friction.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-friction * 12f * fixedStep)
+        val damping = kotlin.math.exp(-friction * 2.5f * fixedStep)
         body.velocity.x *= damping
         body.velocity.z *= damping
         if (kotlin.math.abs(body.velocity.x) < 0.012f) body.velocity.x = 0f
