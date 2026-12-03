@@ -414,7 +414,7 @@ void main() {
 object ProjectCodec {
     fun encode(project: EditorProject): String {
         val root = JSONObject(GmeCodec.encode(project.scene))
-        root.put("projectVersion", 2)
+        root.put("projectVersion", 3)
         root.put("projectName", project.name)
         val kinds = JSONArray()
         project.primitiveKinds.forEach { (id, kind) -> kinds.put(JSONObject().put("id", id).put("kind", kind)) }
