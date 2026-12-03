@@ -2972,7 +2972,21 @@ class MainActivity : Activity() {
                 openEditor("Physics")
             }))
             panel.addView(row)
+            if (joint.type == "DISTANCE") {
+                addPhysicsSlider(
+                    "Longitud  %.2f".format(joint.restLength),
+                    joint.restLength.coerceIn(0f, 20f),
+                    20f,
+                    { "Longitud  %.2f".format(it) }
+                ) { joint.restLength = it }
+            }
             if (joint.type == "SPRING") {
+                addPhysicsSlider(
+                    "Longitud de reposo  %.2f".format(joint.restLength),
+                    joint.restLength.coerceIn(0f, 20f),
+                    20f,
+                    { "Longitud de reposo  %.2f".format(it) }
+                ) { joint.restLength = it }
                 addPhysicsSlider(
                     "Rigidez  %.1f".format(joint.stiffness),
                     joint.stiffness.coerceIn(0f, 500f),
@@ -2995,7 +3009,7 @@ class MainActivity : Activity() {
 
     private fun choosePhysicsJointPartner(source: SceneNode, type: String) {
         val candidates = project.scene.nodes.filter {
-            it.id != source.id && it.physics != null && it.id !in emptySet<String>()
+            it.id != source.id && it.physics != null
         }
         if (candidates.isEmpty()) {
             toast("Añade otro cuerpo físico a la escena antes de crear una unión.")
