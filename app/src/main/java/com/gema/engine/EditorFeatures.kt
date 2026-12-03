@@ -775,6 +775,86 @@ object MeshEditing {
     }
 
     /**
+     * Laplacian smoothing over geometric vertex groups.
+     * Triangle-soup duplicates at UV/material seams move together but keep their
+     * own UV, tangent and skin attributes.
+     */
+    fun smooth(mesh: MeshData, iterations: Int = 1, factor: Float = 0.35f): Boolean {
+        if (mesh.positions.size < 4) return false
+        val safeIterations = iterations.coerceIn(1, 10)
+        val amount = factor.coerceIn(0f, 1f)
+        if (amount <= 0f) return false
+
+        data class PointKey(val x: Long, val y: Long, val z: Long)
+        fun buildKey(point: Vec3, tolerance: Float) = PointKey(
+            kotlin.math.round(point.x / tolerance).toLong(),
+            kotlin.math.round(point.y / tolerance).toLong(),
+            kotlin.math.round(point.z / tolerance).toLong()
+        )
+
+        repeat(safeIterations) {
+            val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+            val keys = mesh.positions.map { buildKey(it, tolerance) }
+            val positionByKey = linkedMapOf<PointKey, Vec3>()
+            val sourceIndices = if (mesh.triangleIndices.isEmpty())
+                mesh.positions.indices.toList() else mesh.triangleIndices
+            val adjacency = linkedMapOf<PointKey, MutableSet<PointKey>>()
+            keys.forEachIndexed { index, key ->
+                positionByKey.putIfAbsent(key, mesh.positions[index].copy())
+                adjacency.getOrPut(key) { linkedSetOf() }
+            }
+
+            for (offset in sourceIndices.indices step 3) {
+                if (offset + 2 >= sourceIndices.size) break
+                val triangle = sourceIndices.subList(offset, offset + 3)
+                if (triangle.any { it !in keys.indices }) continue
+                val a = keys[triangle[0]]
+                val b = keys[triangle[1]]
+                val d = keys[triangle[2]]
+                if (a != b) { adjacency.getValue(a).add(b); adjacency.getValue(b).add(a) }
+                if (b != d) { adjacency.getValue(b).add(d); adjacency.getValue(d).add(b) }
+                if (d != a) { adjacency.getValue(d).add(a); adjacency.getValue(a).add(d) }
+            }
+
+            val updated = linkedMapOf<PointKey, Vec3>()
+            adjacency.forEach { (key, neighbours) ->
+                val current = positionByKey[key] ?: return@forEach
+                if (neighbours.isEmpty()) {
+                    updated[key] = current
+                } else {
+                    var sumX = 0f
+                    var sumY = 0f
+                    var sumZ = 0f
+                    var count = 0
+                    neighbours.forEach { neighbour ->
+                        val point = positionByKey[neighbour] ?: return@forEach
+                        sumX += point.x
+                        sumY += point.y
+                        sumZ += point.z
+                        count++
+                    }
+                    if (count == 0) {
+                        updated[key] = current
+                    } else {
+                        val inverse = 1f / count
+                        val average = Vec3(sumX * inverse, sumY * inverse, sumZ * inverse)
+                        updated[key] = Vec3(
+                            current.x + (average.x - current.x) * amount,
+                            current.y + (average.y - current.y) * amount,
+                            current.z + (average.z - current.z) * amount
+                        )
+                    }
+                }
+            }
+            mesh.positions.indices.forEach { index ->
+                updated[keys[index]]?.let { point -> mesh.positions[index] = point.copy() }
+            }
+        }
+        recalculateNormals(mesh)
+        return true
+    }
+
+    /**
      * Uniform triangle subdivision. Shared geometric edges reuse a midpoint;
      * UV seams remain split so texture coordinates are not welded together.
      * Each source triangle becomes four triangles.
