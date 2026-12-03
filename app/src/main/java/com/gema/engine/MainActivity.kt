@@ -1459,13 +1459,13 @@ class MainActivity : Activity() {
                 max=100; progress=(light.intensity.coerceIn(0f,10f)*10).toInt()
                 setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { light.intensity=v/10f }
-                    override fun onStartTrackingTouch(s:SeekBar?) {}
-                    override fun onStopTrackingTouch(s:SeekBar?) {}
+                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
                 })
             })
             val colors=LinearLayout(this)
             listOf(Vec3(1f,1f,1f),Vec3(1f,0.75f,0.5f),Vec3(0.5f,0.7f,1f)).forEachIndexed { i,color ->
-                colors.addView(btn(listOf("Blanca","Cálida","Fría")[i], { recordUndo(); light.color=color.copy() }))
+                colors.addView(btn(listOf("Blanca","Cálida","Fría")[i], { recordUndo(); light.color=color.copy(); pushSceneToRenderer() }))
             }
             panel.addView(colors)
             panel.addView(text(if(light.kind=="DIRECTIONAL") "Dirección de luz" else "Posición de luz",10f,MUTED))
@@ -2474,7 +2474,7 @@ class MainActivity : Activity() {
         super.onPause()
         if(::glView.isInitialized) glView.onPause()
     }
-    override fun onResume() { super.onResume(); if(::glView.isInitialized) glView.onResume() }
+    override fun onResume() { super.onResume(); if(::glView.isInitialized && editorOpen) glView.onResume() }
 }
 
 private class GemaRenderer : GLSurfaceView.Renderer {
