@@ -1384,7 +1384,7 @@ class MainActivity : Activity() {
         viewportTools.addView(lightsButton)
         viewportTools.addView(gridButton)
 
-        viewportToolsScroll.addView(viewportTools)
+        viewportToolbarScroll.addView(viewportTools)
         canvas.addView(viewportToolbarScroll, FrameLayout.LayoutParams(-1, dp(38), Gravity.TOP))
 
         val cameraBar = LinearLayout(this).apply {
