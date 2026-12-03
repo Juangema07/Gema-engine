@@ -991,13 +991,17 @@ object MeshEditing {
 
         val adjacent = directedFacesForEdge(mesh, edge, source)
         if (adjacent.size != 2 || adjacent[0].faceIndex == adjacent[1].faceIndex) return false
+        val firstKey = meshPointKey(mesh.positions[edge.first], tolerance)
+        val directions = adjacent.map { face ->
+            meshPointKey(mesh.positions[face.startIndex], tolerance) == firstKey
+        }
+        if (directions[0] == directions[1]) return false
         val safeWidth = width.coerceIn(0.02f, 0.40f)
         val sourceCount = mesh.positions.size
         val hasUvs = mesh.texCoords0.size == sourceCount
         val hasTangents = mesh.tangents0.size == sourceCount
         val hasJoints = mesh.joints0.size == sourceCount
         val hasWeights = mesh.weights0.size == sourceCount
-        val firstKey = meshPointKey(mesh.positions[edge.first], tolerance)
         val firstFace = adjacent[0]
 
         val innerFirst = mutableListOf<Int>()
