@@ -668,6 +668,7 @@ class MainActivity : Activity() {
     private val expandedTimelineTracks = mutableSetOf<String>()
     private val collapsedSceneNodes = mutableSetOf<String>()
     private var materialAdvanced = false
+    private var exportAdvanced = false
     private var viewportShading = "MATERIAL"
     private var skyEnabled = true
     private var sceneLightsEnabled = true
@@ -1340,8 +1341,8 @@ class MainActivity : Activity() {
             setBackgroundColor(PANEL_OVERLAY)
             elevation = dp(10).toFloat()
         }
-        workspaceFrame.addView(timelineDock, FrameLayout.LayoutParams(-1, dp(150), Gravity.BOTTOM))
-        timelineDock.visibility = View.GONE
+        workspaceFrame.addView(timelineDock, FrameLayout.LayoutParams(-1, dp(132), Gravity.BOTTOM))
+        timelineDock.visibility = View.VISIBLE
 
         root.addView(workspaceFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = LinearLayout(this).apply {
@@ -3430,11 +3431,20 @@ class MainActivity : Activity() {
         if (track==null) { track=AnimationTrack(node.id); clip.tracks.add(track) }
         track.keys.removeAll { kotlin.math.abs(it.time-currentTime)<0.001f }
         track.keys.add(TransformKeyframe(currentTime,node.transform.position.copy(),node.transform.rotationEuler.copy(),node.transform.scale.copy()))
-        track.keys.sortBy { it.time }; updateTimelineUi(); toast("Keyframe añadido")
+        track.keys.sortBy { it.time }
+        updateTimelineUi()
+        if (::timelineDock.isInitialized) {
+            timelineDock.visibility = View.VISIBLE
+            buildTimelineDock()
+            updateDockButtons()
+        }
+        toast("Keyframe añadido")
     }
     private fun updateTimelineUi() {
-        if (::timelineLabel.isInitialized) timelineLabel.text="Tiempo %.2f s / %.1f s".format(currentTime,activeClip().duration)
-        if (::timelineSeek.isInitialized) timelineSeek.progress=((currentTime/activeClip().duration.coerceAtLeast(0.01f))*1000).toInt().coerceIn(0,1000)
+        if (::timelineLabel.isInitialized) timelineLabel.text = "Tiempo %.2f s / %.1f s".format(currentTime, activeClip().duration)
+        if (::timelineSeek.isInitialized) timelineSeek.progress =
+            ((currentTime / activeClip().duration.coerceAtLeast(0.01f)) * 1000).toInt().coerceIn(0, 1000)
+        if (::timelineDock.isInitialized) timelineDock.invalidate()
     }
     private fun togglePlayback() { playing=!playing; updateLoop(); if(activeTab=="Animation") openEditor("Animation") }
     private fun togglePhysics() { simulating=!simulating; updateLoop(); if(activeTab=="Physics") openEditor("Physics") }
