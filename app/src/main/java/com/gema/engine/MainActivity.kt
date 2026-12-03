@@ -648,6 +648,53 @@ class MainActivity : Activity() {
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    private fun recordUndo() {
+        if (restoringHistory) return
+        try {
+            undoHistory.addLast(ProjectCodec.encode(project))
+            while (undoHistory.size > 12) undoHistory.removeFirst()
+            redoHistory.clear()
+        } catch (error: Exception) {
+            toast("No se pudo crear el punto de restauración: " + error.message)
+        }
+    }
+
+    private fun undoProject() {
+        if (undoHistory.isEmpty()) { toast("No hay más acciones para deshacer."); return }
+        try {
+            redoHistory.addLast(ProjectCodec.encode(project))
+            restoringHistory = true
+            project = ProjectCodec.decode(undoHistory.removeLast())
+            restoringHistory = false
+            selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
+                ?: project.scene.nodes.firstOrNull()?.id
+            pushSceneToRenderer()
+            openEditor(activeTab)
+            toast("Acción deshecha")
+        } catch (error: Exception) {
+            restoringHistory = false
+            toast("No se pudo deshacer: " + error.message)
+        }
+    }
+
+    private fun redoProject() {
+        if (redoHistory.isEmpty()) { toast("No hay acciones para rehacer."); return }
+        try {
+            undoHistory.addLast(ProjectCodec.encode(project))
+            restoringHistory = true
+            project = ProjectCodec.decode(redoHistory.removeLast())
+            restoringHistory = false
+            selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
+                ?: project.scene.nodes.firstOrNull()?.id
+            pushSceneToRenderer()
+            openEditor(activeTab)
+            toast("Acción rehecha")
+        } catch (error: Exception) {
+            restoringHistory = false
+            toast("No se pudo rehacer: " + error.message)
+        }
+    }
+
     /** Starts a fresh 3D project after the user has chosen a real starter scene. */
     private fun startNewProject(projectName: String = "Mi proyecto", template: String = "MODEL") {
         stopTasks()
