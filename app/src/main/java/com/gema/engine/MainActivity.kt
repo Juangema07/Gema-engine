@@ -925,6 +925,49 @@ class MainActivity : Activity() {
         hasAutosave=false
     }
 
+    /** Starts a clean editor session without carrying state from the previous project. */
+    private fun startNewProject() {
+        stopTasks()
+        clearHistory(undoHistory)
+        clearHistory(redoHistory)
+        restoringHistory = false
+
+        project = EditorProject(name = "Mi proyecto")
+        project.scene.cameras.add(CameraData())
+        selectedId = null
+        selectedHelperId = null
+        activeTab = "Transform"
+        transformMode = "MOVE"
+        transformSpace = "LOCAL"
+        snapEnabled = false
+        snapRemainders.fill(0f)
+
+        meshEditMode = false
+        meshSelectionMode = "VERTEX"
+        selectedBoneIndex = 0
+        weightPaintMode = false
+        selectedVertexIndex = 0
+        selectedEdgeIndex = 0
+        selectedFaceIndex = 0
+        rigWorkflowMode = "SIMPLE"
+        currentTime = 0f
+        expandedTimelineTracks.clear()
+        collapsedSceneNodes.clear()
+        materialAdvanced = false
+        exportAdvanced = false
+
+        importedNodeIds.clear()
+        externalAssets.clear()
+        ambiguousAssetNames.clear()
+
+        addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
+        // addObject records an undo point; a new project should start with a clean history.
+        clearHistory(undoHistory)
+        clearHistory(redoHistory)
+        saveAutosave()
+        openEditor("Transform")
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun requestViewportRender() {
         if (::glView.isInitialized) glView.requestRender()
@@ -1123,12 +1166,7 @@ class MainActivity : Activity() {
         hero.addView(text("Abre una escena existente o empieza desde cero.", 9f, MUTED))
         val startActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         startActions.addView(btn("＋ Crear proyecto", {
-            project = EditorProject(name = "Mi proyecto")
-            project.scene.cameras.clear()
-            project.lights.clear()
-            addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
-            saveAutosave()
-            openEditor("Transform")
+            startNewProject()
         }, true), LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(5) })
         startActions.addView(btn("Abrir archivo", { openDocument() }),
             LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(5) })
