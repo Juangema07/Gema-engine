@@ -164,6 +164,20 @@ data class PhysicsBody(
     var collisionMask: Int = -1
 )
 
+data class SoftBodySettings(
+    var enabled: Boolean = true,
+    var stiffness: Float = 0.88f,
+    var damping: Float = 0.035f,
+    var gravityScale: Float = 1f,
+    var solverIterations: Int = 8,
+    val pinnedVertices: MutableList<Int> = mutableListOf(),
+    val restPositions: MutableList<Vec3> = mutableListOf(),
+    val previousPositions: MutableList<Vec3> = mutableListOf(),
+    val edgePairs: MutableList<Pair<Int, Int>> = mutableListOf(),
+    val restLengths: MutableList<Float> = mutableListOf(),
+    var topologySignature: Int = 0
+)
+
 data class SceneNode(
     var id: String,
     var name: String,
@@ -171,7 +185,8 @@ data class SceneNode(
     var mesh: MeshData? = null,
     var material: MaterialData = MaterialData(),
     var physics: PhysicsBody? = null,
-    var parentId: String? = null
+    var parentId: String? = null,
+    var softBody: SoftBodySettings? = null
 )
 
 data class TransformKeyframe(
@@ -283,6 +298,20 @@ object GmeCodec {
                     .put("angularDamping", body.angularDamping.toDouble())
                     .put("collisionLayer", body.collisionLayer)
                     .put("collisionMask", body.collisionMask))
+            }
+            node.softBody?.let { soft ->
+                val pins = JSONArray()
+                soft.pinnedVertices.forEach { pins.put(it) }
+                val restPositions = JSONArray()
+                soft.restPositions.forEach { restPositions.put(vecToJson(it)) }
+                item.put("softBody", JSONObject()
+                    .put("enabled", soft.enabled)
+                    .put("stiffness", soft.stiffness.toDouble())
+                    .put("damping", soft.damping.toDouble())
+                    .put("gravityScale", soft.gravityScale.toDouble())
+                    .put("solverIterations", soft.solverIterations)
+                    .put("pinnedVertices", pins)
+                    .put("restPositions", restPositions))
             }
             node.mesh?.let { mesh ->
                 val vertices = JSONArray()
@@ -463,6 +492,29 @@ object GmeCodec {
                         weight.optDouble("z").toFloat(), weight.optDouble("w").toFloat()))
                 }
                 node.mesh = mesh
+            }
+            item.optJSONObject("softBody")?.let { soft ->
+                val pinsJson = soft.optJSONArray("pinnedVertices") ?: JSONArray()
+                val pins = mutableListOf<Int>()
+                for (pinIndex in 0 until pinsJson.length()) {
+                    val pin = pinsJson.optInt(pinIndex, -1)
+                    if (pin >= 0) pins.add(pin)
+                }
+                val restJson = soft.optJSONArray("restPositions") ?: JSONArray()
+                val rest = mutableListOf<Vec3>()
+                for (positionIndex in 0 until restJson.length()) {
+                    rest.add(vecFromJson(restJson.optJSONObject(positionIndex)))
+                }
+                node.softBody = SoftBodySettings(
+                    enabled = soft.optBoolean("enabled", true),
+                    stiffness = soft.optDouble("stiffness", 0.88).toFloat().coerceIn(0f, 1f),
+                    damping = soft.optDouble("damping", 0.035).toFloat().coerceIn(0f, 1f),
+                    gravityScale = soft.optDouble("gravityScale", 1.0).toFloat().coerceIn(-5f, 5f),
+                    solverIterations = soft.optInt("solverIterations", 8).coerceIn(1, 24),
+                    pinnedVertices = pins,
+                    restPositions = rest,
+                    previousPositions = node.mesh?.positions?.map { it.copy() }?.toMutableList() ?: mutableListOf()
+                )
             }
             scene.nodes.add(node)
         }
@@ -699,6 +751,149 @@ class PhysicsWorld(
     private fun collidersFor(node: SceneNode, body: PhysicsBody): List<WorldCollider> =
         effectiveColliders(body).filter { it.enabled }.map { worldCollider(node, it) }
 
+    private fun softBodyTopologySignature(mesh: MeshData): Int {
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+            else mesh.triangleIndices
+        return 31 * mesh.positions.size + indices.hashCode()
+    }
+
+    private fun ensureSoftBodyTopology(mesh: MeshData, soft: SoftBodySettings) {
+        val signature = softBodyTopologySignature(mesh)
+        if (soft.restPositions.size != mesh.positions.size) {
+            soft.restPositions.clear()
+            soft.restPositions.addAll(mesh.positions.map { it.copy() })
+            soft.previousPositions.clear()
+            soft.previousPositions.addAll(mesh.positions.map { it.copy() })
+            soft.pinnedVertices.removeAll { it !in mesh.positions.indices }
+            soft.topologySignature = 0
+        }
+        if (soft.previousPositions.size != mesh.positions.size) {
+            soft.previousPositions.clear()
+            soft.previousPositions.addAll(mesh.positions.map { it.copy() })
+        }
+        if (soft.topologySignature == signature && soft.edgePairs.isNotEmpty()) return
+
+        soft.edgePairs.clear()
+        soft.restLengths.clear()
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+            else mesh.triangleIndices
+        val seen = linkedSetOf<Long>()
+        fun addEdge(first: Int, second: Int) {
+            if (first !in mesh.positions.indices || second !in mesh.positions.indices || first == second) return
+            val a = min(first, second)
+            val b = max(first, second)
+            val key = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
+            if (!seen.add(key)) return
+            val p = soft.restPositions[a]
+            val q = soft.restPositions[b]
+            val dx = q.x-p.x
+            val dy = q.y-p.y
+            val dz = q.z-p.z
+            val length = kotlin.math.sqrt(dx*dx+dy*dy+dz*dz)
+            if (length <= 0.000001f) return
+            soft.edgePairs.add(a to b)
+            soft.restLengths.add(length)
+        }
+        for (offset in indices.indices step 3) {
+            if (offset + 2 >= indices.size) break
+            val a = indices[offset]
+            val b = indices[offset+1]
+            val c = indices[offset+2]
+            addEdge(a,b)
+            addEdge(b,c)
+            addEdge(c,a)
+        }
+        soft.topologySignature = signature
+    }
+
+    private fun simulateSoftBodies(nodes: List<SceneNode>, dt: Float, floorY: Float) {
+        nodes.forEach { node ->
+            val soft = node.softBody?.takeIf { it.enabled } ?: return@forEach
+            val mesh = node.mesh ?: return@forEach
+            if (mesh.positions.size < 3) return@forEach
+            ensureSoftBodyTopology(mesh, soft)
+            val count = mesh.positions.size
+            if (soft.edgePairs.isEmpty()) return@forEach
+
+            val pinned = soft.pinnedVertices.filter { it in 0 until count }.toHashSet()
+            val damping = soft.damping.coerceIn(0f, 1f)
+            val gravityScale = soft.gravityScale.coerceIn(-5f, 5f)
+            val gravityStep = dt * dt
+            val localScaleY = node.transform.scale.y
+            val safeScaleY = if (kotlin.math.abs(localScaleY) < 0.0001f) 1f else localScaleY
+            val floorLocalY = (floorY - node.transform.position.y) / safeScaleY
+
+            for (index in 0 until count) {
+                val current = mesh.positions[index]
+                if (index in pinned) {
+                    soft.previousPositions[index] = current.copy()
+                    continue
+                }
+                val previous = soft.previousPositions[index]
+                val vx = (current.x-previous.x) * (1f-damping)
+                val vy = (current.y-previous.y) * (1f-damping)
+                val vz = (current.z-previous.z) * (1f-damping)
+                val next = Vec3(
+                    current.x+vx+gravity.x*gravityScale*gravityStep,
+                    current.y+vy+gravity.y*gravityScale*gravityStep,
+                    current.z+vz+gravity.z*gravityScale*gravityStep
+                )
+                soft.previousPositions[index] = current.copy()
+                if (node.transform.position.y + next.y*localScaleY < floorY) {
+                    next.y = floorLocalY
+                    soft.previousPositions[index].y = next.y
+                }
+                mesh.positions[index] = next
+            }
+
+            val iterations = soft.solverIterations.coerceIn(1, 24)
+            val stiffness = soft.stiffness.coerceIn(0f, 1f)
+            repeat(iterations) {
+                soft.edgePairs.forEachIndexed { edgeIndex, edge ->
+                    val aIndex = edge.first
+                    val bIndex = edge.second
+                    val a = mesh.positions[aIndex]
+                    val b = mesh.positions[bIndex]
+                    val dx = b.x-a.x
+                    val dy = b.y-a.y
+                    val dz = b.z-a.z
+                    val length = kotlin.math.sqrt(dx*dx+dy*dy+dz*dz)
+                    if (length <= 0.000001f) return@forEachIndexed
+                    val rest = soft.restLengths.getOrNull(edgeIndex) ?: return@forEachIndexed
+                    val correction = (length-rest) / length * stiffness
+                    val cx = dx*correction
+                    val cy = dy*correction
+                    val cz = dz*correction
+                    val aPinned = aIndex in pinned
+                    val bPinned = bIndex in pinned
+                    when {
+                        aPinned && bPinned -> Unit
+                        aPinned -> {
+                            b.x -= cx; b.y -= cy; b.z -= cz
+                        }
+                        bPinned -> {
+                            a.x += cx; a.y += cy; a.z += cz
+                        }
+                        else -> {
+                            a.x += cx*0.5f; a.y += cy*0.5f; a.z += cz*0.5f
+                            b.x -= cx*0.5f; b.y -= cy*0.5f; b.z -= cz*0.5f
+                        }
+                    }
+                }
+                for (index in 0 until count) {
+                    if (index in pinned) continue
+                    val point = mesh.positions[index]
+                    if (node.transform.position.y + point.y*localScaleY < floorY) {
+                        point.y = floorLocalY
+                        soft.previousPositions[index].y = point.y
+                    }
+                }
+            }
+            // Clear imported normals so the render-item builder uses updated face normals.
+            mesh.normals.clear()
+        }
+    }
+
     private fun simulateSubStep(
         nodes: List<SceneNode>,
         dt: Float,
@@ -706,6 +901,7 @@ class PhysicsWorld(
         joints: List<PhysicsJoint>
     ) {
         triggerPairs.clear()
+        simulateSoftBodies(nodes, dt, floorY)
         nodes.forEach { node ->
             val body = node.physics ?: return@forEach
             if (isStatic(body)) return@forEach
