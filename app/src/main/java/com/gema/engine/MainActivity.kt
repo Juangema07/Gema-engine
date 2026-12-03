@@ -107,14 +107,31 @@ private class SketchCanvasView(
                 invalidate()
                 return true
             }
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_MOVE -> {
                 current?.points?.add(Vec3((event.x / width.coerceAtLeast(1)).coerceIn(0f,1f),
                     (event.y / height.coerceAtLeast(1)).coerceIn(0f,1f), 0f))
                 invalidate()
-                if (event.actionMasked == MotionEvent.ACTION_UP) current = null
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                current?.points?.add(Vec3((event.x / width.coerceAtLeast(1)).coerceIn(0f,1f),
+                    (event.y / height.coerceAtLeast(1)).coerceIn(0f,1f), 0f))
+                current = null
+                invalidate()
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                current = null
+                invalidate()
                 return true
             }
         }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
         return true
     }
 }
