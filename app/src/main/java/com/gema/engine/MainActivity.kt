@@ -2115,6 +2115,7 @@ class MainActivity : Activity() {
         if (::viewportInfo.isInitialized) viewportInfo.text = label
         gizmoView?.invalidate()
         helperOverlayView?.invalidate()
+        physicsOverlayView?.invalidate()
         if (::sceneTree.isInitialized) buildSceneTree()
         if (::panel.isInitialized) buildPanel()
     }
@@ -4326,6 +4327,7 @@ class MainActivity : Activity() {
             (selectedNode()?.name ?: selectedHelperLabel() ?: "Sin selección") + "  ·  " +
                 project.scene.nodes.size + " objetos"
         helperOverlayView?.invalidate()
+        physicsOverlayView?.invalidate()
         gizmoView?.invalidate()
     }
 
