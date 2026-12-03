@@ -138,3 +138,50 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 ## Verification status
 
 No Gradle task, Android build, test suite, workflow dispatch, release or APK publication was started for this branch. Static source inspection only; a compile and device test are required before merging.
+
+## Phase 2 — mesh-based collision and modeling operations
+
+### Implemented after the initial workspace pass
+- A `MESH` collision shape now reads the selected node's actual indexed triangle geometry, applies its object transform and collider-local offset, and builds a static triangle surface.
+- Static mesh colliders are visible in the Physics overlay as the source mesh wireframe.
+- The Physics inspector exposes `Malla` alongside Box, Sphere and Capsule. It only allows this shape on static bodies; dynamic/kinematic bodies are directed to primitive colliders.
+- The custom solver now resolves static triangle-mesh contacts against sphere and capsule colliders, including trigger overlap handling through the existing contact pipeline.
+- Mesh queries have an object bounds rejection and per-triangle bounds rejection before closest-point testing. The current implementation caps generated collision triangles at 20,000.
+- Mesh collision uses the actual model geometry rather than a generated bounding box. It is intentionally a static-world option; dynamic concave mesh simulation is not supported.
+- Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
+- Existing face tools include triangle extrude, inset, delete, selected-face subdivision, global triangle subdivision, smoothing and normal recalculation.
+
+### Physics design rules drawn from engine documentation
+- Primitive shapes are preferred for moving bodies because they are cheaper and more stable.
+- Exact triangle meshes are intended for static scene geometry; dynamic concave collision should use compound primitives or a convex approximation.
+- Multiple colliders may be attached to one body to build a compound approximation.
+- Collision mesh preprocessing should remove invalid triangles and duplicate points before any future accelerated broad-phase/mesh cooking stage.
+- A proper convex decomposition (e.g. V-HACD-style) is a separate feature; this branch does not claim to implement it.
+
+### Current limitations
+- Mesh-to-mesh, mesh-to-oriented-box and dynamic concave mesh contacts are not implemented.
+- Mesh collision is triangle iteration with AABB rejection, not a BVH acceleration structure. Large levels should be simplified and profiled.
+- Triangle contacts are two-sided and sphere/capsule focused; they are not a complete replacement for a production collision library.
+- The solver remains a custom lightweight Kotlin solver. It is not Chaos, PhysX, Jolt or Blender's simulation backend.
+- Soft body is still a mass/edge-constraint approximation with gravity, wind, pins and a floor. Self-collision, bending constraints, cloth-to-mesh collision, fluid simulation and cached simulation playback are not yet implemented.
+- Fracture/destruction, particles with collision, volumetric fog/clouds, HDR environment lighting and a production shadow-map pipeline remain future systems.
+
+## Cross-engine reference map
+
+- Godot 4.6: primitive/convex/concave collision tradeoffs, mesh-to-trimesh generation, soft bodies, GPU particle collisions and environment/volumetric fog:
+  https://docs.godotengine.org/en/4.6/tutorials/physics/collision_shapes_3d.html
+  https://docs.godotengine.org/en/4.6/tutorials/physics/soft_body.html
+  https://docs.godotengine.org/en/4.6/tutorials/3d/particles/collision.html
+  https://docs.godotengine.org/en/4.6/about/list_of_features.html
+- Unity 6: collider component design, convex requirements for moving rigidbodies, compound colliders and mesh cooking/performance:
+  https://docs.unity3d.com/6000.0/Documentation/Manual/CollidersOverview.html
+  https://docs.unity3d.com/6000.0/Documentation/Manual/physics-optimization-cpu-mesh-cooking-options.html
+- Unreal Engine 5.9: Chaos rigid bodies, cloth, fields and Geometry Collection fracture:
+  https://dev.epicgames.com/documentation/unreal-engine/physics-in-unreal-engine
+  https://dev.epicgames.com/documentation/unreal-engine/overview-of-physics-fields-in-unreal-engine
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/destruction-overview
+- Blender 4.5: mesh collision shape selection, rigid-body surface response, subdivision, poke/extrude/inset topology and non-destructive modifier stacks:
+  https://docs.blender.org/manual/en/4.5/physics/rigid_body/properties/collisions.html
+  https://docs.blender.org/manual/en/4.5/modeling/meshes/editing/edge/subdivide.html
+  https://docs.blender.org/manual/en/4.5/modeling/meshes/editing/face/extrude_faces.html
+  https://docs.blender.org/manual/en/4.5/modeling/modifiers/introduction.html
