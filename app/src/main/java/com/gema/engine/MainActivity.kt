@@ -2552,11 +2552,12 @@ class MainActivity : Activity() {
             value: Float,
             maxValue: Float,
             formatter: (Float) -> String,
+            parent: LinearLayout = panel,
             setter: (Float) -> Unit
         ) {
             val valueLabel = text(formatter(value), 8f, MUTED)
-            panel.addView(valueLabel)
-            panel.addView(SeekBar(this).apply {
+            parent.addView(valueLabel)
+            parent.addView(SeekBar(this).apply {
                 max = 100
                 progress = ((value / maxValue.coerceAtLeast(0.001f)) * 100).toInt().coerceIn(0, 100)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -2660,12 +2661,12 @@ class MainActivity : Activity() {
                 sizeControl(2, "Fondo Z", collider.size.z)
             } else {
                 addPhysicsSlider("Radio · " + collider.name, collider.radius.coerceIn(0.02f, 5f), 5f,
-                    { "Radio  %.2f".format(it.coerceAtLeast(0.02f)) }) {
+                    { "Radio  %.2f".format(it.coerceAtLeast(0.02f)) }, parent = card) {
                     collider.radius = it.coerceAtLeast(0.02f)
                 }
                 if (collider.shape == "CAPSULE") {
                     addPhysicsSlider("Altura · " + collider.name, collider.height.coerceIn(0.05f, 10f), 10f,
-                        { "Altura  %.2f".format(it.coerceAtLeast(0.05f)) }) {
+                        { "Altura  %.2f".format(it.coerceAtLeast(0.05f)) }, parent = card) {
                         collider.height = it.coerceAtLeast(collider.radius * 2f)
                     }
                 }
@@ -2729,9 +2730,22 @@ class MainActivity : Activity() {
             activeBody.bodyType = "DYNAMIC"
             activeBody.isStatic = false
             activeBody.velocity.y += 3f
-            togglePhysics()
+            if (!simulating) togglePhysics()
         }))
         panel.addView(actionRow)
+        panel.addView(btn("Capa de colisión: " + activeBody.collisionLayer, {
+            recordUndo()
+            activeBody.collisionLayer = if (activeBody.collisionLayer >= (1 shl 7)) 1 else activeBody.collisionLayer shl 1
+            openEditor("Physics")
+        }))
+        panel.addView(btn(
+            if (activeBody.collisionMask == -1) "Máscara: todas las capas" else "Máscara: " + activeBody.collisionMask,
+            {
+                recordUndo()
+                activeBody.collisionMask = if (activeBody.collisionMask == -1) 1 else -1
+                openEditor("Physics")
+            }
+        ))
         panel.addView(btn("Detener y reiniciar velocidades", {
             recordUndo()
             activeBody.velocity = Vec3()
