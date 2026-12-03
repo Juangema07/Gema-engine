@@ -1091,7 +1091,7 @@ class MainActivity : Activity() {
         brand.addView(text("GEMA ENGINE", 16f, TEXT, true))
         brand.addView(text("MOBILE CREATIVE STUDIO", 8f, ACCENT, true))
         header.addView(brand, LinearLayout.LayoutParams(0, dp(44), 1f))
-        header.addView(text("0.3  ·  WORKSPACE", 8f, MUTED, true))
+        header.addView(text("MOBILE EDITOR", 8f, MUTED, true))
         root.addView(header, LinearLayout.LayoutParams(-1, dp(54)))
 
         val bodyScroll = ScrollView(this).apply { isFillViewport = true }
@@ -1173,8 +1173,10 @@ class MainActivity : Activity() {
         val cards = listOf(
             Triple("Modelado 3D", "Mallas, escena y transformaciones", "Transform"),
             Triple("Animación y rigging", "Huesos, clips y movimiento", "Rig"),
-            Triple("Materiales y luz", "Superficies, iluminación y render", "Materials"),
-            Triple("Herramientas 2D", "Capas y dibujo dentro del proyecto", "2D")
+            Triple("Materiales y render", "Superficies, shaders y acabado", "Materials"),
+            Triple("Luces y cámaras", "Fuentes de luz y encuadres", "Camera"),
+            Triple("Herramientas 2D", "Capas y dibujo dentro del proyecto", "2D"),
+            Triple("Recursos", "Modelos, imágenes y archivos del proyecto", "Assets")
         )
         cards.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -5707,7 +5709,8 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     @Volatile var sceneLightsEnabled: Boolean = true
     @Volatile var gridEnabled: Boolean = true
     private val studioPreviewLights = listOf(
-        EditorLight("Studio Key", "DIRECTIONAL", Vec3(-4f, 6f, 5f), Vec3(1f, 0.94f, 0.84f), 1.7f),
+        // Directional light vectors describe the direction travelled by the rays.
+        EditorLight("Studio Key", "DIRECTIONAL", Vec3(4f, -6f, -5f), Vec3(1f, 0.94f, 0.84f), 1.7f),
         EditorLight("Studio Fill", "POINT", Vec3(3f, 2f, 2f), Vec3(0.55f, 0.72f, 1f), 0.85f),
         EditorLight("Studio Rim", "POINT", Vec3(-3f, 1f, -3f), Vec3(0.5f, 0.8f, 1f), 0.65f)
     )
@@ -6266,7 +6269,8 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         }
         val availableLights = when {
             !sceneLightsEnabled -> emptyList()
-            viewportShading == "RENDERED" -> lights
+            lights.isNotEmpty() -> lights
+            viewportShading == "RENDERED" -> emptyList()
             else -> studioPreviewLights
         }
         val activeLightCount = minOf(lightLimit, availableLights.size)
