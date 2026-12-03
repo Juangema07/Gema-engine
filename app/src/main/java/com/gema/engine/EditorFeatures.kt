@@ -533,6 +533,16 @@ object ProjectCodec {
 
 /** Basic triangle-level mesh editing utilities for the mobile edit mode. */
 object MeshEditing {
+    private fun clearMeshGeometry(mesh: MeshData) {
+        mesh.positions.clear()
+        mesh.triangleIndices.clear()
+        mesh.normals.clear()
+        mesh.texCoords0.clear()
+        mesh.tangents0.clear()
+        mesh.joints0.clear()
+        mesh.weights0.clear()
+    }
+
     private fun topologyTolerance(mesh:MeshData):Float {
         if(mesh.positions.isEmpty()) return 0.000001f
         var minX=Float.POSITIVE_INFINITY;var minY=Float.POSITIVE_INFINITY;var minZ=Float.POSITIVE_INFINITY
@@ -700,11 +710,15 @@ object MeshEditing {
             mesh.weights0.addAll(next)
         } else mesh.weights0.clear()
 
-        mesh.positions.clear()
-        mesh.positions.addAll(nextPositions)
-        mesh.triangleIndices.clear()
-        mesh.triangleIndices.addAll(nextIndices)
-        recalculateNormals(mesh)
+        if (nextIndices.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.positions.clear()
+            mesh.positions.addAll(nextPositions)
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(nextIndices)
+            recalculateNormals(mesh)
+        }
         return true
     }
 
@@ -729,9 +743,13 @@ object MeshEditing {
             next.add(b)
             next.add(c)
         }
-        mesh.triangleIndices.clear()
-        mesh.triangleIndices.addAll(next)
-        recalculateNormals(mesh)
+        if (next.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(next)
+            recalculateNormals(mesh)
+        }
         return true
     }
 
@@ -843,9 +861,13 @@ object MeshEditing {
                 next.add(cIndex)
             }
         }
-        mesh.triangleIndices.clear()
-        mesh.triangleIndices.addAll(next)
-        recalculateNormals(mesh)
+        if (next.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(next)
+            recalculateNormals(mesh)
+        }
         return true
     }
 
