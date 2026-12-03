@@ -4407,7 +4407,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         setVec3(GLES20.glGetUniformLocation(shader,"uCameraPosition"),frame.eye)
         val activeLights = when {
             !sceneLightsEnabled -> emptyList()
-            viewportShading == "RENDERED" && lights.isNotEmpty() -> lights.take(4)
+            viewportShading == "RENDERED" -> lights.take(4)
             else -> studioPreviewLights
         }
         val positions=FloatArray(12)
