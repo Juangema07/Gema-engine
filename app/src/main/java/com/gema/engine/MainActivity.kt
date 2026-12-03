@@ -653,6 +653,7 @@ class MainActivity : Activity() {
     private var selectedVertexIndex = 0
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
+    private var selectedUvIndex = 0
     private var meshMultiSelectEnabled = false
     private var meshBevelWidth = 0.15f
     private var meshSplitPosition = 0.5f
@@ -867,6 +868,7 @@ class MainActivity : Activity() {
         "Add" -> "Añadir"
         "Transform" -> "Transformar"
         "Materials" -> "Materiales"
+        "UV" -> "Editor UV"
         "Animation" -> "Animación"
         "Physics" -> "Física"
         "Rig" -> "Rigging"
@@ -1445,7 +1447,7 @@ class MainActivity : Activity() {
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+        listOf("Scene", "Add", "Transform", "Materials", "UV", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
             val label = editorTabLabel(name)
             val tabButton = btn(if (activeTab == name) "● " + label else label, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
@@ -1571,6 +1573,7 @@ class MainActivity : Activity() {
             "Add" -> addPanel()
             "Transform" -> transformPanel()
             "Materials" -> materialsPanel()
+            "UV" -> uvPanel()
             "Animation" -> animationPanel()
             "Physics" -> physicsPanel()
             "Rig" -> rigPanel()
@@ -2462,6 +2465,138 @@ class MainActivity : Activity() {
             if(node.material.emissiveTextureUri!=null) add("Emisión")
         }.joinToString(" · ")
         panel.addView(text(if(status.isBlank()) "Sin mapas de textura asignados." else "Mapas: " + status,10f,MUTED))
+    }
+
+    private fun generatePlanarUv(mesh: MeshData): String {
+        if (mesh.positions.isEmpty()) return "Malla vacía"
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        mesh.positions.forEach { point ->
+            minX = minOf(minX, point.x); maxX = maxOf(maxX, point.x)
+            minY = minOf(minY, point.y); maxY = maxOf(maxY, point.y)
+            minZ = minOf(minZ, point.z); maxZ = maxOf(maxZ, point.z)
+        }
+        val ranges = listOf(maxX - minX, maxY - minY, maxZ - minZ)
+        val axes = ranges.indices.sortedByDescending { ranges[it] }.take(2)
+        fun component(point: Vec3, axis: Int): Float = when (axis) {
+            0 -> point.x
+            1 -> point.y
+            else -> point.z
+        }
+        fun minimum(axis: Int): Float = when (axis) {
+            0 -> minX
+            1 -> minY
+            else -> minZ
+        }
+        fun range(axis: Int): Float = ranges[axis].coerceAtLeast(0.0001f)
+        mesh.texCoords0.clear()
+        mesh.positions.forEach { point ->
+            val first = ((component(point, axes[0]) - minimum(axes[0])) / range(axes[0])).coerceIn(0f, 1f)
+            val second = ((component(point, axes[1]) - minimum(axes[1])) / range(axes[1])).coerceIn(0f, 1f)
+            mesh.texCoords0.add(Vec2(first, second))
+        }
+        val axisNames = listOf("X", "Y", "Z")
+        return axisNames[axes[0]] + " / " + axisNames[axes[1]]
+    }
+
+    private fun uvPanel() {
+        val node = selectedNode() ?: run {
+            section("Editor UV", "Selecciona un objeto con malla")
+            return
+        }
+        val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            .also { node.mesh = it }
+        section("Editor UV · Canal UV0", node.name)
+        panel.addView(text(
+            "Visualiza y ajusta TEXCOORD_0. Toca un punto UV y arrástralo dentro de la cuadrícula.",
+            10f, MUTED
+        ))
+        val hasCompleteUv = mesh.texCoords0.size == mesh.positions.size && mesh.positions.isNotEmpty()
+        if (!hasCompleteUv) {
+            panel.addView(text(
+                if (mesh.texCoords0.isEmpty()) "Este modelo todavía no tiene coordenadas UV."
+                else "El canal UV0 no coincide con los vértices. Puedes regenerarlo con una proyección planar.",
+                11f, ACCENT, true
+            ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            panel.addView(btn(
+                if (mesh.texCoords0.isEmpty()) "Generar UV planar"
+                else "Regenerar UV0 · reemplazar coordenadas",
+                {
+                    val generate = {
+                        recordUndo()
+                        val axes = generatePlanarUv(mesh)
+                        selectedUvIndex = 0
+                        pushSceneToRenderer()
+                        saveAutosave()
+                        toast("UV0 generado mediante proyección " + axes)
+                        openEditor("UV")
+                    }
+                    if (mesh.texCoords0.isNotEmpty()) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Reemplazar UV0")
+                            .setMessage("Las coordenadas existentes están incompletas. Se reemplazarán por una proyección planar.")
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Regenerar") { _, _ -> generate() }
+                            .show()
+                    } else generate()
+                },
+                true
+            ), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+            return
+        }
+
+        selectedUvIndex = selectedUvIndex.coerceIn(0, mesh.texCoords0.lastIndex)
+        val selectionLabel = text("", 11f, ACCENT, true)
+        fun refreshSelectionLabel(index: Int) {
+            val uv = mesh.texCoords0.getOrNull(index) ?: return
+            selectionLabel.text = "Vértice " + (index + 1) + " / " + mesh.texCoords0.size +
+                "  ·  U %.3f  V %.3f".format(uv.x, uv.y)
+        }
+        refreshSelectionLabel(selectedUvIndex)
+        panel.addView(selectionLabel, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(6) })
+        panel.addView(UvMapEditorView(
+            this,
+            { mesh },
+            { selectedUvIndex },
+            { recordUndo() },
+            { index ->
+                selectedUvIndex = index
+                refreshSelectionLabel(index)
+            },
+            { index, u, v ->
+                mesh.texCoords0.getOrNull(index)?.let { uv ->
+                    uv.x = u
+                    uv.y = v
+                    refreshSelectionLabel(index)
+                    pushSceneToRenderer()
+                }
+            },
+            { saveAutosave() }
+        ), LinearLayout.LayoutParams(-1, dp(300)))
+        panel.addView(text(
+            "Canal disponible: UV0. El editor actual permite mover vértices UV individuales; no incluye todavía islas, empaquetado automático ni pintura de texturas.",
+            9f, MUTED
+        ))
+        panel.addView(btn("Generar nueva proyección planar", {
+            AlertDialog.Builder(this)
+                .setTitle("Regenerar UV0")
+                .setMessage("Esta acción reemplazará el mapa UV actual del objeto.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Regenerar") { _, _ ->
+                    recordUndo()
+                    val axes = generatePlanarUv(mesh)
+                    selectedUvIndex = 0
+                    pushSceneToRenderer()
+                    saveAutosave()
+                    toast("Nueva proyección planar: " + axes)
+                    openEditor("UV")
+                }
+                .show()
+        }))
     }
 
     private fun animationPanel() {
