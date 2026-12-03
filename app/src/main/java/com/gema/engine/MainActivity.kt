@@ -865,52 +865,126 @@ class MainActivity : Activity() {
     private fun showHome() {
         stopTasks()
         editorOpen = false
+        selectedHelperId = null
         if (::glView.isInitialized) glView.onPause()
-        root = newRoot()
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("GEMA ENGINE", 20f, TEXT, true), LinearLayout.LayoutParams(0, dp(52), 1f))
-        header.addView(text("STUDIO  •  MOBILE", 10f, ACCENT, true))
-        root.addView(header)
-        val scroll = ScrollView(this)
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(20)) }
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(20), dp(18), dp(20)); setBackgroundColor(SURFACE)
+        root = newRoot().apply {
+            setPadding(0, 0, 0, 0)
+            setBackgroundColor(BG)
         }
-        hero.addView(text("Crea sin límites.", 28f, TEXT, true))
-        hero.addView(text("Modela, anima y construye mundos 3D desde tu móvil.", 14f, MUTED))
-        hero.addView(text("MODELADO  •  ANIMACIÓN  •  MATERIALES  •  SHADERS", 10f, ACCENT, true))
-        body.addView(hero)
-        val create = btn("＋   Crear nuevo proyecto", {
+
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setBackgroundColor(0xff484848.toInt())
+        }
+        header.addView(text("GEMA ENGINE", 17f, TEXT, true), LinearLayout.LayoutParams(0, dp(46), 1f))
+        header.addView(text("3D STUDIO", 9f, ACCENT, true))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(52)))
+
+        val bodyScroll = ScrollView(this).apply { isFillViewport = true }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(16))
+        }
+
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(SURFACE)
+        }
+        title.addView(text("Proyectos", 17f, TEXT, true))
+        title.addView(text("Crea o continúa una escena 3D", 9f, MUTED))
+        body.addView(title)
+
+        val createRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        createRow.addView(btn("＋ Nuevo proyecto", {
             project = EditorProject(name = "Mi proyecto")
-            project.scene.cameras.add(CameraData())
+            project.scene.cameras.clear()
+            project.lights.clear()
             addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
-            openEditor("Scene")
-        }, true)
-        body.addView(create, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) })
-        body.addView(btn("Abrir proyecto  ·  GME / GLB / GLTF / OBJ", { openDocument() }),
-            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-        body.addView(btn(if (hasAutosave) "Continuar con el último proyecto guardado" else "Continuar en el editor", {
-            openEditor("Scene")
-        }, hasAutosave), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+            saveAutosave()
+            openEditor("Transform")
+        }, true), LinearLayout.LayoutParams(0, dp(40), 1f))
+        createRow.addView(btn("Abrir…", { openDocument() }), LinearLayout.LayoutParams(0, dp(40), 1f))
+        body.addView(createRow, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+
+        body.addView(text("RECIENTES", 8f, MUTED, true),
+            LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(8) })
+
         if (hasAutosave) {
-            body.addView(btn("Eliminar autoguardado local", {
-                AlertDialog.Builder(this).setTitle("Eliminar copia local")
-                    .setMessage("Esto elimina la copia automática del dispositivo. Los archivos .gme exportados no se borran.")
-                    .setNegativeButton("Cancelar",null)
-                    .setPositiveButton("Eliminar") { _, _ -> deleteAutosave(); toast("Autoguardado eliminado"); showHome() }.show()
-            }))
+            val recent = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(9), dp(5), dp(5), dp(5))
+                setBackgroundColor(SURFACE)
+            }
+            val projectInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            projectInfo.addView(text(project.name, 11f, TEXT, true))
+            projectInfo.addView(text("Autoguardado local  ·  Proyecto GME", 8f, MUTED))
+            recent.addView(projectInfo, LinearLayout.LayoutParams(0, dp(40), 1f))
+            recent.addView(btn("Abrir", { openEditor("Transform") }, true))
+            body.addView(recent, LinearLayout.LayoutParams(-1, dp(52)))
+            body.addView(btn("Eliminar autoguardado…", {
+                AlertDialog.Builder(this)
+                    .setTitle("Eliminar copia local")
+                    .setMessage("Se eliminará únicamente el autoguardado de este dispositivo. Los archivos .gme exportados no se borran.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Eliminar") { _, _ ->
+                        deleteAutosave()
+                        toast("Autoguardado eliminado")
+                        showHome()
+                    }.show()
+            }), LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+        } else {
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                setBackgroundColor(SURFACE)
+            }
+            empty.addView(text("Todavía no hay proyectos recientes", 10f, TEXT, true))
+            empty.addView(text("Los proyectos guardados aparecerán aquí.", 8f, MUTED))
+            body.addView(empty, LinearLayout.LayoutParams(-1, dp(58)))
         }
-        body.addView(text("Tu espacio creativo", 18f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) })
-        homeCard(body, "Modelado y escena", "Primitivas, jerarquía, transformaciones y cámaras", "Abrir editor") { openEditor("Scene") }
-        homeCard(body, "Animación y rigging", "Timeline, keyframes, armatures y huesos", "Ver herramientas") { openEditor("Animation") }
-        homeCard(body, "Materiales y render", "Colores, texturas, efectos y ajustes visuales", "Ver materiales") { openEditor("Materials") }
-        homeCard(body, "Código y shaders", "Editor GLSL ES y ejemplos de shaders", "Abrir shaders") { openEditor("Shaders") }
-        body.addView(text("Gema Engine 0.2.0  •  Vista previa de desarrollo", 10f, MUTED).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(20), 0, dp(8))
+
+        body.addView(text("HERRAMIENTAS PRINCIPALES", 8f, MUTED, true),
+            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(8) })
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val actions = listOf(
+            "Modelado 3D" to "Escena, primitivas, transformaciones y cámaras",
+            "Animación y rigging" to "Huesos, pesos, clips y keyframes",
+            "Materiales y render" to "Materiales, texturas, shaders y efectos"
+        )
+        actions.forEachIndexed { index, item ->
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(9), dp(3), dp(5), dp(3))
+                setBackgroundColor(SURFACE)
+            }
+            val descriptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            descriptions.addView(text(item.first, 10f, TEXT, true))
+            descriptions.addView(text(item.second, 8f, MUTED))
+            row.addView(descriptions, LinearLayout.LayoutParams(0, dp(37), 1f))
+            row.addView(btn("Abrir", {
+                when (index) {
+                    0 -> openEditor("Transform")
+                    1 -> openEditor("Rig")
+                    else -> openEditor("Materials")
+                }
+            }))
+            tools.addView(row, LinearLayout.LayoutParams(-1, dp(45)).apply {
+                bottomMargin = dp(4)
+            })
+        }
+        body.addView(tools)
+
+        body.addView(text(
+            "Gema Engine · Editor 3D para móvil",
+            8f, MUTED
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(5))
         })
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        bodyScroll.addView(body)
+        root.addView(bodyScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
