@@ -55,7 +55,7 @@ object WorkspaceCatalog {
         WorkspaceDefinition(
             id = "uv-editor",
             title = "Editor UV",
-            description = "Canal UV0, proyección planar y edición de coordenadas",
+            description = "Canal UV0, islas, transformaciones y empaquetado básico",
             stage = WorkspaceStage.BASIC,
             editorTab = "UV"
         ),
