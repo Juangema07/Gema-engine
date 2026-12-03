@@ -983,46 +983,89 @@ object MeshModifierStack {
     }
 
     private fun smooth(mesh: MeshData, iterations: Int, strength: Float): Boolean {
-        val source = if (mesh.triangleIndices.isEmpty())
+        val indices = if (mesh.triangleIndices.isEmpty())
             mesh.positions.indices.toList() else mesh.triangleIndices.toList()
-        if (source.isEmpty() || source.size % 3 != 0 ||
-            source.any { it !in mesh.positions.indices }) return false
-        val neighbors = Array(mesh.positions.size) { linkedSetOf<Int>() }
-        for (offset in source.indices step 3) {
-            val a = source[offset]
-            val b = source[offset + 1]
-            val c = source[offset + 2]
-            neighbors[a].add(b); neighbors[a].add(c)
-            neighbors[b].add(a); neighbors[b].add(c)
-            neighbors[c].add(a); neighbors[c].add(b)
+        if (indices.isEmpty() || indices.size % 3 != 0 ||
+            indices.any { it !in mesh.positions.indices }) return false
+
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        mesh.positions.forEach { point ->
+            minX = minOf(minX, point.x); minY = minOf(minY, point.y); minZ = minOf(minZ, point.z)
+            maxX = maxOf(maxX, point.x); maxY = maxOf(maxY, point.y); maxZ = maxOf(maxZ, point.z)
         }
+        val dx = maxX - minX
+        val dy = maxY - minY
+        val dz = maxZ - minZ
+        val tolerance = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00001f)
+            .coerceAtLeast(0.000001f)
+        data class PointKey(val x: Long, val y: Long, val z: Long)
+        fun key(point: Vec3) = PointKey(
+            kotlin.math.round(point.x / tolerance).toLong(),
+            kotlin.math.round(point.y / tolerance).toLong(),
+            kotlin.math.round(point.z / tolerance).toLong()
+        )
+
+        val members = linkedMapOf<PointKey, MutableList<Int>>()
+        val representatives = linkedMapOf<PointKey, Vec3>()
+        mesh.positions.forEachIndexed { index, point ->
+            val pointKey = key(point)
+            members.getOrPut(pointKey) { mutableListOf() }.add(index)
+            representatives.putIfAbsent(pointKey, point.copy())
+        }
+        val neighbors = members.keys.associateWith { linkedSetOf<PointKey>() }.toMutableMap()
+        for (offset in indices.indices step 3) {
+            val a = key(mesh.positions[indices[offset]])
+            val b = key(mesh.positions[indices[offset + 1]])
+            val c = key(mesh.positions[indices[offset + 2]])
+            if (a == b || b == c || c == a) continue
+            neighbors[a]?.add(b); neighbors[a]?.add(c)
+            neighbors[b]?.add(a); neighbors[b]?.add(c)
+            neighbors[c]?.add(a); neighbors[c]?.add(b)
+        }
+
         val factor = strength.coerceIn(0.01f, 1f)
         repeat(iterations.coerceIn(1, 2)) {
-            val previous = mesh.positions.map { it.copy() }
-            val next = previous.mapIndexed { index, point ->
-                val adjacent = neighbors[index]
-                if (adjacent.isEmpty()) point
-                else {
+            val previous = representatives.mapValues { it.value.copy() }
+            val next = linkedMapOf<PointKey, Vec3>()
+            previous.forEach { (pointKey, point) ->
+                val adjacent = neighbors[pointKey].orEmpty()
+                if (adjacent.isEmpty()) {
+                    next[pointKey] = point
+                } else {
                     var x = 0f
                     var y = 0f
                     var z = 0f
+                    var count = 0
                     adjacent.forEach { neighbor ->
-                        val p = previous[neighbor]
-                        x += p.x; y += p.y; z += p.z
+                        val value = previous[neighbor] ?: return@forEach
+                        x += value.x; y += value.y; z += value.z
+                        count++
                     }
-                    val count = adjacent.size.toFloat()
-                    val averageX = x / count
-                    val averageY = y / count
-                    val averageZ = z / count
-                    Vec3(
-                        point.x + (averageX - point.x) * factor,
-                        point.y + (averageY - point.y) * factor,
-                        point.z + (averageZ - point.z) * factor
-                    )
+                    if (count == 0) {
+                        next[pointKey] = point
+                    } else {
+                        val averageX = x / count
+                        val averageY = y / count
+                        val averageZ = z / count
+                        next[pointKey] = Vec3(
+                            point.x + (averageX - point.x) * factor,
+                            point.y + (averageY - point.y) * factor,
+                            point.z + (averageZ - point.z) * factor
+                        )
+                    }
                 }
             }
-            mesh.positions.clear()
-            mesh.positions.addAll(next)
+            representatives.clear()
+            representatives.putAll(next)
+        }
+        members.forEach { (pointKey, vertexIndices) ->
+            val position = representatives[pointKey] ?: return@forEach
+            vertexIndices.forEach { mesh.positions[it] = position.copy() }
         }
         MeshEditing.recalculateNormals(mesh)
         return true
