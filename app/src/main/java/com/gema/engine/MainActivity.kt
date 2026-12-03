@@ -2518,6 +2518,28 @@ class MainActivity : Activity() {
                     toast("La malla superaría el límite seguro de geometría.")
                 }
             }))
+            topologyRow.addView(btn("Loop suave", {
+                recordUndo()
+                if (LoopSubdivision.apply(mesh, 1)) {
+                    selectedFaceIndex = (selectedFaceIndex * 4).coerceAtMost(
+                        ((mesh.triangleIndices.size / 3) - 1).coerceAtLeast(0)
+                    )
+                    pushSceneToRenderer()
+                    toast("Subdivisión Loop aplicada: topología suavizada.")
+                    openEditor("Transform")
+                } else toast("No se pudo aplicar Loop: revisa la malla o el límite de geometría.")
+            }))
+            topologyRow.addView(btn("Loop ×2", {
+                recordUndo()
+                if (LoopSubdivision.apply(mesh, 2)) {
+                    selectedFaceIndex = (selectedFaceIndex * 16).coerceAtMost(
+                        ((mesh.triangleIndices.size / 3) - 1).coerceAtLeast(0)
+                    )
+                    pushSceneToRenderer()
+                    toast("Dos niveles de subdivisión Loop aplicados.")
+                    openEditor("Transform")
+                } else toast("No se pudo aplicar Loop ×2: límite de geometría o topología inválida.")
+            }))
             topologyRow.addView(btn("Suavizar", {
                 recordUndo()
                 if (MeshEditing.smooth(mesh, 1, 0.35f)) {
