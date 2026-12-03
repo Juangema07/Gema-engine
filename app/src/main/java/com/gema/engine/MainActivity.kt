@@ -2576,6 +2576,21 @@ class MainActivity : Activity() {
         }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
         panel.addView(addRow)
 
+        val baseForPreview = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+        val hasEnabledModifiers = node.modifiers.any { it.enabled }
+        val evaluatedPreview = if (hasEnabledModifiers)
+            MeshModifierStack.evaluate(baseForPreview, node.modifiers) else baseForPreview
+        panel.addView(text(
+            when {
+                !hasEnabledModifiers -> "Vista previa desactivada · se muestra la malla base."
+                evaluatedPreview != null -> "Vista previa activa · " + evaluatedPreview.positions.size + " vértices."
+                else -> "No se pudo evaluar la pila. Revisa la topología o el límite de geometría."
+            },
+            10f,
+            if (!hasEnabledModifiers || evaluatedPreview != null) ACCENT else 0xffffbb78.toInt(),
+            true
+        ), LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(6) })
+
         if (node.modifiers.isEmpty()) {
             panel.addView(text("Todavía no hay modificadores. Añade subdivisión o suavizado para generar una vista previa no destructiva.",
                 11f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
