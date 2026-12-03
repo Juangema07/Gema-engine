@@ -1639,11 +1639,57 @@ class PhysicsWorld(
         else -> null
     }
 
+    private fun colliderWorldAabb(collider: WorldCollider): Pair<Vec3, Vec3> {
+        if (collider.shape == "MESH") {
+            return (collider.center - collider.halfExtents) to (collider.center + collider.halfExtents)
+        }
+        if (collider.shape == "SPHERE") {
+            val radius = Vec3(collider.radius, collider.radius, collider.radius)
+            return (collider.center - radius) to (collider.center + radius)
+        }
+        if (collider.shape == "CAPSULE") {
+            val radius = Vec3(collider.radius, collider.radius, collider.radius)
+            val minimum = Vec3(
+                minOf(collider.segmentStart.x, collider.segmentEnd.x),
+                minOf(collider.segmentStart.y, collider.segmentEnd.y),
+                minOf(collider.segmentStart.z, collider.segmentEnd.z)
+            ) - radius
+            val maximum = Vec3(
+                maxOf(collider.segmentStart.x, collider.segmentEnd.x),
+                maxOf(collider.segmentStart.y, collider.segmentEnd.y),
+                maxOf(collider.segmentStart.z, collider.segmentEnd.z)
+            ) + radius
+            return minimum to maximum
+        }
+        val extents = Vec3(
+            kotlin.math.abs(collider.axisX.x) * collider.halfExtents.x +
+                kotlin.math.abs(collider.axisY.x) * collider.halfExtents.y +
+                kotlin.math.abs(collider.axisZ.x) * collider.halfExtents.z,
+            kotlin.math.abs(collider.axisX.y) * collider.halfExtents.x +
+                kotlin.math.abs(collider.axisY.y) * collider.halfExtents.y +
+                kotlin.math.abs(collider.axisZ.y) * collider.halfExtents.z,
+            kotlin.math.abs(collider.axisX.z) * collider.halfExtents.x +
+                kotlin.math.abs(collider.axisY.z) * collider.halfExtents.y +
+                kotlin.math.abs(collider.axisZ.z) * collider.halfExtents.z
+        )
+        return (collider.center - extents) to (collider.center + extents)
+    }
+
+    /** Cheap broad-phase rejection before sphere/box/mesh narrow-phase tests. */
+    private fun worldBoundsOverlap(a: WorldCollider, b: WorldCollider): Boolean {
+        val (minA, maxA) = colliderWorldAabb(a)
+        val (minB, maxB) = colliderWorldAabb(b)
+        return minA.x <= maxB.x && maxA.x >= minB.x &&
+            minA.y <= maxB.y && maxA.y >= minB.y &&
+            minA.z <= maxB.z && maxA.z >= minB.z
+    }
+
     private fun resolveCompoundPair(a: SceneNode, bodyA: PhysicsBody, b: SceneNode, bodyB: PhysicsBody) {
         val collidersA = collidersFor(a, bodyA)
         val collidersB = collidersFor(b, bodyB)
         for (colliderA in collidersA) {
             for (colliderB in collidersB) {
+                if (!worldBoundsOverlap(colliderA, colliderB)) continue
                 val contact = findContact(colliderA, colliderB) ?: continue
                 if (colliderA.trigger || colliderB.trigger) {
                     triggerPairs.add(TriggerOverlap(a.id, b.id, colliderA.name, colliderB.name))
