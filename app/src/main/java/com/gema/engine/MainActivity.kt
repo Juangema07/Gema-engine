@@ -3014,6 +3014,34 @@ class MainActivity : Activity() {
                 })
             })
         }
+        panel.addView(text("MUNDO FÍSICO", 8f, MUTED, true))
+        val gravityLabel = text("Gravedad vertical  %.2f m/s²".format(-physicsWorld.gravity.y), 8f, MUTED)
+        panel.addView(gravityLabel)
+        panel.addView(SeekBar(this).apply {
+            max = 100
+            progress = ((-physicsWorld.gravity.y).coerceIn(0f, 30f) / 30f * 100f).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    recordUndo()
+                    physicsWorld.gravity.y = -(value / 100f * 30f)
+                    gravityLabel.text = "Gravedad vertical  %.2f m/s²".format(-physicsWorld.gravity.y)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
+            })
+        })
+        panel.addView(text("ITERACIONES DEL SOLVER", 8f, MUTED, true))
+        val solverRow = LinearLayout(this)
+        listOf(4, 8, 12, 16, 20).forEach { value ->
+            solverRow.addView(btn(value.toString(), {
+                recordUndo()
+                physicsWorld.solverIterations = value
+                openEditor("Physics")
+            }, physicsWorld.solverIterations == value), LinearLayout.LayoutParams(0, dp(28), 1f))
+        }
+        panel.addView(solverRow)
+
         addPhysicsSlider("Masa", activeBody.mass.coerceIn(0.05f, 100f), 100f,
             { "Masa  %.2f kg".format(it.coerceAtLeast(0.05f)) }) {
             activeBody.mass = it.coerceAtLeast(0.05f)
