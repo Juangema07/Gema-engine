@@ -621,29 +621,8 @@ object MeshEditing {
     }
 
 
-    fun deleteVertex(mesh:MeshData,vertexIndex:Int):Boolean {
-        if(vertexIndex !in mesh.positions.indices) return false
-        val oldCount=mesh.positions.size
-        val sourceIndices=if(mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
-        val remapped=mutableListOf<Int>()
-        for(i in sourceIndices.indices step 3) {
-            if(i+2>=sourceIndices.size) break
-            val triangle=(0..2).map { sourceIndices[i+it] }
-            if(vertexIndex in triangle) continue
-            triangle.forEach { index -> remapped.add(if(index>vertexIndex) index-1 else index) }
-        }
-        mesh.positions.removeAt(vertexIndex)
-        if(mesh.normals.size==oldCount) mesh.normals.removeAt(vertexIndex) else mesh.normals.clear()
-        if(mesh.texCoords0.size==oldCount) mesh.texCoords0.removeAt(vertexIndex) else mesh.texCoords0.clear()
-        if(mesh.tangents0.size==oldCount) mesh.tangents0.removeAt(vertexIndex) else mesh.tangents0.clear()
-        if(mesh.joints0.size==oldCount) mesh.joints0.removeAt(vertexIndex) else mesh.joints0.clear()
-        if(mesh.weights0.size==oldCount) mesh.weights0.removeAt(vertexIndex) else mesh.weights0.clear()
-        if(remapped.isEmpty()) mesh.positions.clear()
-        mesh.triangleIndices.clear()
-        mesh.triangleIndices.addAll(remapped)
-        recalculateNormals(mesh)
-        return true
-    }
+    fun deleteVertex(mesh:MeshData,vertexIndex:Int):Boolean =
+        deleteVertices(mesh, setOf(vertexIndex))
 
     /**
      * Removes a set of vertices in one topology pass. Every surviving triangle is
@@ -927,24 +906,8 @@ object MeshEditing {
         return true
     }
 
-    fun deleteTriangle(mesh:MeshData,faceIndex:Int):Boolean {
-        val indices=if(mesh.triangleIndices.isEmpty()) mesh.positions.indices.toMutableList() else mesh.triangleIndices.toMutableList()
-        val offset=faceIndex*3
-        if(offset<0 || offset+2>=indices.size) return false
-        indices.subList(offset,offset+3).clear()
-        if(indices.isEmpty()) {
-            mesh.positions.clear()
-            mesh.normals.clear()
-            mesh.texCoords0.clear()
-            mesh.tangents0.clear()
-            mesh.joints0.clear()
-            mesh.weights0.clear()
-        }
-        mesh.triangleIndices.clear()
-        mesh.triangleIndices.addAll(indices)
-        recalculateNormals(mesh)
-        return true
-    }
+    fun deleteTriangle(mesh:MeshData,faceIndex:Int):Boolean =
+        deleteTriangles(mesh, setOf(faceIndex))
 
     fun mergeEdgeVertices(mesh:MeshData,edgeIndex:Int):Boolean {
         val edge=uniqueEdges(mesh).getOrNull(edgeIndex) ?: return false
@@ -986,10 +949,14 @@ object MeshEditing {
             val areaSquared=cross.x*cross.x+cross.y*cross.y+cross.z*cross.z
             if(areaSquared>toleranceSquared*toleranceSquared) remapped.addAll(triangle)
         }
-        mesh.triangleIndices.clear()
-        mesh.triangleIndices.addAll(remapped)
-        if(mesh.normals.size==mesh.positions.size) recalculateNormals(mesh)
-        else mesh.normals.clear()
+        if (remapped.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(remapped)
+            if(mesh.normals.size==mesh.positions.size) recalculateNormals(mesh)
+            else mesh.normals.clear()
+        }
         return true
     }
 
