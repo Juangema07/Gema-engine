@@ -697,8 +697,9 @@ class MainActivity : Activity() {
         root.addView(top)
 
         val canvas = FrameLayout(this)
-        glView = OrbitGLView(this, { dx, dy -> renderer.orbit(dx, dy) }, { factor -> renderer.zoom(factor) },
-            { dx, dy -> renderer.pan(dx, dy) },
+        glView = OrbitGLView(this, { dx, dy -> renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate() },
+            { factor -> renderer.zoom(factor); requestViewportRender(); gizmoView?.invalidate() },
+            { dx, dy -> renderer.pan(dx, dy); requestViewportRender(); gizmoView?.invalidate() },
             { x, y, w, h ->
                 if(weightPaintMode) {
                     val vertex=renderer.pickVertex(x,y,w,h)
@@ -735,7 +736,7 @@ class MainActivity : Activity() {
             setEGLContextClientVersion(2)
             renderer = GemaRenderer()
             setRenderer(renderer)
-            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         }
         canvas.addView(glView, FrameLayout.LayoutParams(-1, -1))
         val badge = text("PERSPECTIVA  •  SOLID", 10f, ACCENT, true).apply {
@@ -777,6 +778,7 @@ class MainActivity : Activity() {
                     }
                     else -> renderer.setViewPreset(preset)
                 }
+                requestViewportRender()
                 gizmoView.invalidate()
             }), LinearLayout.LayoutParams(0, dp(48), 1f))
         }
@@ -1418,6 +1420,7 @@ class MainActivity : Activity() {
             panel.addView(btn("Usar cámara " + (index+1), {
                 renderer.setCameraTarget(camera.transform.position)
                 renderer.setCameraSettings(camera.fieldOfView,camera.nearClip,camera.farClip)
+                requestViewportRender()
                 toast("Cámara activa: " + camera.name)
             }, true))
             panel.addView(SeekBar(this).apply {
@@ -1426,13 +1429,14 @@ class MainActivity : Activity() {
                     override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) {
                         camera.fieldOfView=(v+1).toFloat()
                         renderer.setCameraSettings(camera.fieldOfView,camera.nearClip,camera.farClip)
+                        requestViewportRender()
                     }
                     override fun onStartTrackingTouch(s:SeekBar?) {}
                     override fun onStopTrackingTouch(s:SeekBar?) {}
                 })
             })
             panel.addView(btn("Enfocar cámara " + (index+1), {
-                renderer.setCameraTarget(camera.transform.position); toast("Vista enfocada en " + camera.name)
+                renderer.setCameraTarget(camera.transform.position); requestViewportRender(); toast("Vista enfocada en " + camera.name)
             }))
             val position = LinearLayout(this)
             listOf("X−","X+","Y−","Y+","Z−","Z+").forEachIndexed { i, label ->
@@ -1441,6 +1445,7 @@ class MainActivity : Activity() {
                     recordUndo()
                     when(i/2) { 0 -> camera.transform.position.x+=amount; 1 -> camera.transform.position.y+=amount; else -> camera.transform.position.z+=amount }
                     renderer.setCameraTarget(camera.transform.position)
+                    requestViewportRender()
                 }))
             }
             panel.addView(position)
@@ -1596,6 +1601,7 @@ class MainActivity : Activity() {
                     else toast("Error GLSL: " + error)
                 }
             }
+            requestViewportRender()
         },true))
         actions.addView(btn("Ejemplo Toon", {
             val example = if (project.shaderMode == "GSL") ShaderLibrary.EXAMPLE_TOON_GSL else ShaderLibrary.EXAMPLE_TOON
@@ -1606,6 +1612,7 @@ class MainActivity : Activity() {
             recordUndo(); editor.setText(defaultSource); project.shaderSource=defaultSource
             val glsl = if (project.shaderMode == "GSL") GslCompiler.compile(defaultSource) else defaultSource
             glView.queueEvent { renderer.applyFragmentShader(glsl) }
+            requestViewportRender()
         }))
         panel.addView(actions)
         panel.addView(text(if (project.shaderMode == "GSL")
@@ -2063,6 +2070,11 @@ class MainActivity : Activity() {
                 project.effects.wireframe,project.effects.outlines)
         }
         if (::viewportInfo.isInitialized) viewportInfo.text = (selectedNode()?.name ?: "Sin selección") + "  ·  " + project.scene.nodes.size + " objetos"
+        requestViewportRender()
+    }
+
+    private fun requestViewportRender() {
+        if (::glView.isInitialized) glView.requestRender()
     }
 
     private fun openDocument() {
