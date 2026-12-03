@@ -496,6 +496,39 @@ class MainActivity : Activity() {
         hasAutosave=false
     }
 
+    /** Starts a fresh project and clears transient editor state from the previous session. */
+    private fun startNewProject() {
+        stopTasks()
+        undoHistory.clear()
+        redoHistory.clear()
+        restoringHistory = false
+
+        project = EditorProject(name = "Mi proyecto")
+        project.scene.cameras.add(CameraData())
+        selectedId = null
+        activeTab = "Scene"
+        transformMode = "MOVE"
+        transformSpace = "LOCAL"
+        snapEnabled = false
+        snapRemainders.fill(0f)
+        meshEditMode = false
+        meshSelectionMode = "VERTEX"
+        selectedBoneIndex = 0
+        weightPaintMode = false
+        selectedVertexIndex = 0
+        selectedFaceIndex = 0
+        currentTime = 0f
+        externalAssets.clear()
+        importedNodeIds.clear()
+
+        addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
+        // The default cube is part of the new project, not an undoable previous state.
+        undoHistory.clear()
+        redoHistory.clear()
+        saveAutosave()
+        openEditor("Scene")
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun newRoot() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(BG)
@@ -586,10 +619,7 @@ class MainActivity : Activity() {
         hero.addView(text("MODELADO  •  ANIMACIÓN  •  MATERIALES  •  SHADERS", 10f, ACCENT, true))
         body.addView(hero)
         val create = btn("＋   Crear nuevo proyecto", {
-            project = EditorProject(name = "Mi proyecto")
-            project.scene.cameras.add(CameraData())
-            addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
-            openEditor("Scene")
+            startNewProject()
         }, true)
         body.addView(create, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) })
         body.addView(btn("Abrir proyecto  ·  GME / GLB / GLTF / OBJ", { openDocument() }),
