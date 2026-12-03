@@ -688,6 +688,13 @@ class PhysicsWorld(
         return Vec3(value.x / length, value.y / length, value.z / length)
     }
 
+    private fun contactNormal(value: Vec3): Vec3 {
+        val lengthSquared = value.x*value.x + value.y*value.y + value.z*value.z
+        if (lengthSquared <= 0.0000001f) return Vec3(0f, 1f, 0f)
+        val inverseLength = 1f / kotlin.math.sqrt(lengthSquared)
+        return Vec3(value.x*inverseLength, value.y*inverseLength, value.z*inverseLength)
+    }
+
     private fun effectiveColliders(body: PhysicsBody): List<PhysicsCollider> {
         if (body.colliders.isNotEmpty()) return body.colliders
         // Backward compatibility for older .gme files with a single collider radius.
@@ -1193,8 +1200,8 @@ class PhysicsWorld(
         val distanceSquared = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z
         val minimum = capsule.radius + sphere.radius
         if (distanceSquared >= minimum * minimum) return null
-        val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.000001f)
-        return Contact(Vec3(delta.x/distance, delta.y/distance, delta.z/distance), minimum - distance)
+        val distance = kotlin.math.sqrt(distanceSquared)
+        return Contact(contactNormal(delta), minimum - distance)
     }
 
     private fun capsuleCapsuleContact(a: WorldCollider, b: WorldCollider): Contact? {
@@ -1203,8 +1210,8 @@ class PhysicsWorld(
         val distanceSquared = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z
         val minimum = a.radius + b.radius
         if (distanceSquared >= minimum * minimum) return null
-        val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.000001f)
-        return Contact(Vec3(delta.x/distance, delta.y/distance, delta.z/distance), minimum - distance)
+        val distance = kotlin.math.sqrt(distanceSquared)
+        return Contact(contactNormal(delta), minimum - distance)
     }
 
     private fun capsuleBoxContact(capsule: WorldCollider, box: WorldCollider): Contact? {
@@ -1280,8 +1287,8 @@ class PhysicsWorld(
             val distanceSquared = delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
             val minimum = a.radius+b.radius
             if (distanceSquared >= minimum*minimum) null else {
-                val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.000001f)
-                Contact(Vec3(delta.x/distance,delta.y/distance,delta.z/distance),minimum-distance)
+                val distance = kotlin.math.sqrt(distanceSquared)
+                Contact(contactNormal(delta),minimum-distance)
             }
         }
         a.shape == "SPHERE" && b.shape == "BOX" -> sphereBoxContact(a,b)
