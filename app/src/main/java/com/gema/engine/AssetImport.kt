@@ -281,7 +281,7 @@ object FbxAsciiSceneImporter {
                     restTransform=transform
                 )
             }
-            val rig=EditorRig(models.first { it.id==rootId }.name.ifBlank { "FBX Armature" },bones)
+            val rig=EditorRig(models.first { it.id==rootId }.name.ifBlank { "FBX Armature" },bones.toMutableList())
             val newRigIndex=asset.rigs.size
             ordered.forEach { rigIndexByModel[it]=newRigIndex }
             asset.rigs.add(rig)
@@ -772,7 +772,7 @@ object GltfSceneImporter {
                     floatArrayOf((r02+r20)/s,(r12+r21)/s,0.25f*s,(r10-r01)/s)
                 }
             }
-            val euler=quaternionToEuler(qx,qy,qz,qw)
+            val euler=RotationMath.quaternionToEuler(Vec4(qx,qy,qz,qw))
             return Transform(Vec3(m[12],m[13],m[14]),euler,Vec3(sx,sy,sz))
         }
         val translation = node.optJSONArray("translation")
@@ -783,8 +783,8 @@ object GltfSceneImporter {
         val s = if (scale != null && scale.length() >= 3)
             Vec3(scale.getDouble(0).toFloat(),scale.getDouble(1).toFloat(),scale.getDouble(2).toFloat()) else Vec3(1f,1f,1f)
         val euler = if (rotation != null && rotation.length() >= 4)
-            quaternionToEuler(rotation.getDouble(0).toFloat(),rotation.getDouble(1).toFloat(),
-                rotation.getDouble(2).toFloat(),rotation.getDouble(3).toFloat()) else Vec3()
+            RotationMath.quaternionToEuler(Vec4(rotation.getDouble(0).toFloat(),rotation.getDouble(1).toFloat(),
+                rotation.getDouble(2).toFloat(),rotation.getDouble(3).toFloat())) else Vec3()
         return Transform(position,euler,s)
     }
 
