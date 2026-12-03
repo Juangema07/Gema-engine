@@ -82,6 +82,7 @@ private class SketchCanvasView(
         layer.strokes.forEach { stroke ->
             if (stroke.points.isEmpty()) return@forEach
             paint.color = stroke.color
+            paint.alpha = (Color.alpha(stroke.color) * layer.opacity.coerceIn(0f, 1f)).toInt()
             paint.strokeWidth = stroke.width * density
             val path = Path()
             val first = stroke.points.first()
@@ -4252,6 +4253,21 @@ class MainActivity : Activity() {
         val sketch = SketchCanvasView(this, layer) { recordUndo() }.apply { setBackgroundColor(0xff555555.toInt()) }
         sketchCanvas = sketch
         panel.addView(sketch, LinearLayout.LayoutParams(-1, dp(116)))
+        val opacityLabel = text("Opacidad de capa · " + (layer.opacity.coerceIn(0f,1f)*100).toInt() + "%", 10f, MUTED)
+        panel.addView(opacityLabel)
+        panel.addView(SeekBar(this).apply {
+            max = 100
+            progress = (layer.opacity.coerceIn(0f,1f) * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s:SeekBar?,value:Int,fromUser:Boolean) {
+                    layer.opacity = value.coerceIn(0,100) / 100f
+                    opacityLabel.text = "Opacidad de capa · " + value.coerceIn(0,100) + "%"
+                    sketch.invalidate()
+                }
+                override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
+                override fun onStopTrackingTouch(s:SeekBar?) { saveAutosave() }
+            })
+        })
         val colors = LinearLayout(this)
         listOf(0xfff1f5fa.toInt(), 0xff55c7ed.toInt(), 0xffffa45b.toInt(), 0xff62d6a1.toInt(), 0xffe76f8a.toInt()).forEach { color ->
             val swatch = btn("●", { sketch.setPenColor(color) })
