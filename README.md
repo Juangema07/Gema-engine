@@ -1,4 +1,4 @@
-# Gema Engine 0.3.0-dev
+# Gema Engine V4 · 0.4.0-dev
 
 Gema Engine is an Android-first 3D editor prototype and the first stage of a broader multimedia engine. The current development target is a comfortable mobile modeling and animation workflow, with glTF/GLB as the primary interchange format.
 
@@ -69,7 +69,7 @@ Gema Engine is not currently a replacement for Prisma3D, Blender or a general-pu
 
 ## Build and release policy
 
-GitHub Actions is **manual-only** (workflow_dispatch). Pushing source changes does not start a build or publish a release. The workflow builds a debug APK, verifies it exists and uploads the `gema-engine-debug-apk` artifact. It publishes a prerelease only when manually run against `main`.
+GitHub Actions builds the `studio-3d-foundation` branch on push and through `workflow_dispatch`. It builds and verifies a debug APK, uploads the `gema-engine-v4-debug-apk` artifact, and publishes a prerelease for commits marked `[release]`. Builds do not merge changes into `main`.
 
 ### Local build (recommended)
 

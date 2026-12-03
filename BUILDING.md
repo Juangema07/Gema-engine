@@ -27,7 +27,7 @@ If you already cloned it:
 ```bash
 git fetch origin
 git switch studio-3d-foundation
-git pull --ff-only origin prisma-parity-dev
+git pull --ff-only origin studio-3d-foundation
 ```
 
 ## Build on Windows

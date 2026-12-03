@@ -1,7 +1,7 @@
 name: Gema Engine V4 · Android APK
 
-# Builds are intentionally controlled during the 0.3 development phase.
-# The project owner explicitly authorized this build from studio-3d-foundation.
+# V4 landscape studio builds are run on the development branch or on demand.
+# Tagged prereleases are generated only for commits marked [release].
 on:
   workflow_dispatch:
   push:
