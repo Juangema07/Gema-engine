@@ -56,7 +56,9 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 - Capsule primitive now uses an indexed ring mesh with a duplicated UV seam rather than duplicating each triangle corner. Current generated topology uses 223 control vertices and 416 triangles.
 - Mesh Edit Mode offers one- and two-level uniform triangle subdivision of the whole mesh, plus a selected-face operation that also splits adjacent triangles along shared geometric edges. Each fully subdivided triangle becomes four triangles; UV seams remain split and skin weights are interpolated. Multi-level subdivision is preflighted against geometry limits to avoid partially applying a refused operation.
 - Mesh Edit Mode also offers one- and three-pass Laplacian smoothing. Coincident triangle-soup vertices are grouped geometrically so UV/material seam duplicates move together.
-- Subdivision here is not Blender's full selected-edge/quad-aware Subdivide operator, Loop subdivision or Catmull-Clark modifier stack. It uniformly subdivides the current triangle representation.
+- Mesh Edit Mode includes a separate Loop subdivision pass (one or two levels) with a triangle one-ring vertex rule, boundary handling, edge repositioning, UV/tangent interpolation and up to four interpolated skin influences. This is distinct from uniform midpoint subdivision.
+- Additional face operations include Poke Face, Split Face, inset, extrude, delete and normal recalculation.
+- Loop subdivision is a triangle-mesh implementation, not Catmull-Clark and not a non-destructive modifier stack. Non-manifold/irregular input repair is still future work.
 
 ### Physics and simulation
 - Physics bodies now have independent compound BOX, SPHERE and CAPSULE colliders, with optional static triangle-MESH colliders. Each collider stores its own center, local rotation, dimensions/radius/height, enabled state and trigger flag; collider settings are saved in the native project.
@@ -148,7 +150,12 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 
 ## Verification status
 
-No Gradle task, Android build, test suite, workflow dispatch, release or APK publication was started for this branch. Static source inspection only; a compile and device test are required before merging.
+- Thirteen GitHub Actions runs were automatically started by earlier pushes while the workflow still had a push trigger for this development branch. All thirteen ended in failure at `:app:compileDebugKotlin`; the APK verification, artifact upload and prerelease steps were skipped.
+- The failure logs identified a missing comma in `PhysicsBody`, duplicate `selectedViewTarget()` declarations and editor/subdivision symbol issues. The missing comma and duplicate declaration have since been corrected in source; the subdivision preflight now uses collection `count()`.
+- These source corrections have **not** been recompiled or tested on a device. This is not a verified build and no APK was produced by those failed runs.
+- To prevent repeat builds on every source commit, `.github/workflows/android.yml` was changed to `workflow_dispatch` only. No new build is started by pushes to this branch; a manual dispatch is required and has not been used.
+
+Static source review only; compile and device testing are still required before merging.
 
 ## Phase 2 — mesh-based collision and modeling operations
 
@@ -224,4 +231,4 @@ These references inform design decisions; Gema Engine's code and data formats re
 
 ### Build automation
 
-The Android workflow now runs for pushes to both `prisma-parity-dev` and `editor-workspace-overhaul`, in addition to manual dispatch. Each branch receives a branch-specific development prerelease tag after a successful debug APK build.
+The Android workflow on this feature branch is now **manual-dispatch only**. This avoids compiling or publishing while source work is still in progress. The existing workflow retains its debug APK and prerelease steps for a future explicitly authorized dispatch.
