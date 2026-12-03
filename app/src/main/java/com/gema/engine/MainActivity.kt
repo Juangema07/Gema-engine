@@ -853,8 +853,9 @@ class MainActivity : Activity() {
         viewportTools.addView(precisionSnapButton)
 
         shadingButtons.clear()
-        listOf("WIREFRAME", "SOLID", "MATERIAL", "RENDERED").forEach { mode ->
+        listOf("VERTICES", "WIREFRAME", "SOLID", "MATERIAL", "RENDERED").forEach { mode ->
             val label = when (mode) {
+                "VERTICES" -> "Vértices"
                 "WIREFRAME" -> "Aristas"
                 "SOLID" -> "Sólido"
                 "MATERIAL" -> "Material"
@@ -1137,6 +1138,7 @@ class MainActivity : Activity() {
     private fun updateViewportBadge() {
         if (!::viewportBadge.isInitialized) return
         val mode = when (viewportShading) {
+            "VERTICES" -> "VÉRTICES"
             "WIREFRAME" -> "ARISTAS"
             "SOLID" -> "SÓLIDO"
             "MATERIAL" -> "MATERIAL"
@@ -3239,7 +3241,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         EditorLight("Studio Rim", "POINT", Vec3(-3f, 1f, -3f), Vec3(0.5f, 0.8f, 1f), 0.65f)
     )
     fun applyViewportShading(mode: String) {
-        viewportShading = mode.takeIf { it in setOf("WIREFRAME", "SOLID", "MATERIAL", "RENDERED") } ?: "MATERIAL"
+        viewportShading = mode.takeIf { it in setOf("VERTICES", "WIREFRAME", "SOLID", "MATERIAL", "RENDERED") } ?: "MATERIAL"
     }
     private var program=0
     private val projection=FloatArray(16)
@@ -3808,8 +3810,16 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             GLES20.glDisable(GLES20.GL_BLEND)
             GLES20.glDepthMask(true)
         }
+        val vertexOnly = viewportShading == "VERTICES"
         val wireOnly = viewportShading == "WIREFRAME" || item.wireframe
-        if (!wireOnly) {
+        if (vertexOnly) {
+            bindTextureDefaults()
+            setMaterialDefaults(program)
+            setVec4Color(GLES20.glGetUniformLocation(program, "uColor"), 0.42f, 0.82f, 1f, 1f)
+            setVec3(GLES20.glGetUniformLocation(program, "uEmissive"), Vec3(0.16f, 0.35f, 0.5f))
+            setFloat(GLES20.glGetUniformLocation(program, "uPointSize"), 5f)
+            if (position >= 0) GLES20.glDrawArrays(GLES20.GL_POINTS, 0, vertexCache.count)
+        } else if (!wireOnly) {
             if (viewportShading == "SOLID") {
                 bindTextureDefaults()
                 setMaterialDefaults(program)
@@ -3822,13 +3832,11 @@ private class GemaRenderer : GLSurfaceView.Renderer {
                     Vec3(item.color.x * 0.16f, item.color.y * 0.16f, item.color.z * 0.16f)
                 )
             } else {
-                // MATERIAL uses the studio preview lights and all material maps.
-                // RENDERED uses scene lights (when enabled) and project post effects.
                 setItemMaterial(item)
             }
             if (position >= 0) GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCache.count)
         }
-        if (wireOnly || (item.selected && item.outlines)) {
+        if (wireOnly || (!vertexOnly && item.selected && item.outlines)) {
             bindTextureDefaults()
             setMaterialDefaults(program)
             val lineColor = if (item.selected) Vec3(0.12f, 0.64f, 1f) else Vec3(0.48f, 0.56f, 0.66f)
@@ -4035,6 +4043,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uNormalMatrix;
+            uniform float uPointSize;
             varying vec2 vTexCoord;
             varying vec3 vNormal;
             varying vec3 vTangent;
@@ -4048,6 +4057,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
                 vTangentHandedness = aTangent.w;
                 vWorldPosition = worldPosition.xyz;
                 gl_Position = uMvp * vec4(aPosition, 1.0);
+                gl_PointSize = uPointSize;
             }
         """.trimIndent()
         val vs=compile(GLES20.GL_VERTEX_SHADER,vertex)
