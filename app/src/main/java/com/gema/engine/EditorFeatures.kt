@@ -120,6 +120,9 @@ uniform float uFogDensity;
 uniform vec3 uFogColor;
 uniform float uVignetteEnabled;
 uniform float uVignetteStrength;
+uniform float uExposure;
+uniform float uSaturation;
+uniform float uContrast;
 uniform vec2 uViewport;
 varying vec2 vTexCoord;
 varying vec3 vNormal;
@@ -210,7 +213,11 @@ void main() {
     vec2 centered=(gl_FragCoord.xy/max(uViewport,vec2(1.0)))-0.5;
     float vignette=1.0-smoothstep(0.2,0.72,length(centered));
     linearColor*=mix(1.0,vignette,uVignetteEnabled*uVignetteStrength);
+    linearColor*=exp2(uExposure);
     vec3 mapped=linearColor/(linearColor+vec3(1.0));
+    float luminance=dot(mapped,vec3(0.2126,0.7152,0.0722));
+    mapped=mix(vec3(luminance),mapped,uSaturation);
+    mapped=clamp((mapped-vec3(0.5))*uContrast+vec3(0.5),0.0,1.0);
     vec3 displayColor=pow(max(mapped,vec3(0.0)),vec3(1.0/2.2));
     gl_FragColor=vec4(displayColor,base.a);
 }"""
