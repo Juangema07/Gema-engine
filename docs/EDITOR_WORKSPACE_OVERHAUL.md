@@ -94,6 +94,10 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 
 ## External references reviewed
 
+- Godot stable physics introduction: separate collision objects, multiple collision shapes, static/rigid/character body roles, fixed physics ticks, material response and collision layers/masks:
+  https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html
+- Godot stable physics index: rigid bodies, collision shapes, joints, ragdolls, physics interpolation and SoftBody3D are distinct systems:
+  https://docs.godotengine.org/en/stable/tutorials/physics/index.html
 - Godot 4.6 editor layout: viewport in the middle, Scene and Inspector docks at the sides, bottom panels fold away when not in use:
   https://docs.godotengine.org/en/4.6/getting_started/introduction/first_look_at_the_editor.html
 - Godot Inspector dock and foldable property groups:
@@ -114,6 +118,12 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
   https://docs.godotengine.org/en/4.6/tutorials/3d/particles/creating_a_3d_particle_system.html
 - Blender Eevee uses a dedicated shadow-map/virtual-shadow-map pipeline with explicit memory and quality tradeoffs:
   https://docs.blender.org/manual/en/4.5/render/eevee/light_settings.html
+- Blender 5.3 Cloth: mesh-based fabric simulation, pinning, wind/environment interaction, caches and separate stretch, compression, shear and bending springs:
+  https://docs.blender.org/manual/en/5.3/physics/cloth/introduction.html
+- Blender 5.3 Subdivide: selected-edge behavior differs for one, two or three selected edges and for triangle, quad and n-gon faces:
+  https://docs.blender.org/manual/en/5.3/modeling/meshes/editing/edge/subdivide.html
+- Blender rigid-body collisions: primitive collision volumes are efficient, bounds-fitted options; mesh-based shapes represent geometry more closely at higher cost:
+  https://docs.blender.org/manual/en/latest/physics/rigid_body/properties/collisions.html
 - glTF 2.0 allows image resources to be external, data-URI embedded or stored in a GLB bufferView:
   https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
 
@@ -125,9 +135,9 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
   https://dev.epicgames.com/documentation/unreal-engine/physics-in-unreal-engine
 - Unreal Physics Bodies reference: compound primitive collision, box/sphere/capsule and convex elements, collision responses and optional CCD:
   https://dev.epicgames.com/documentation/unreal-engine/physics-bodies-reference-for-unreal-engine
-- Unity collider overview: collision shapes can differ from visible mesh; multiple primitive colliders form compound collision shapes:
+- Unity current Collider overview: a collision shape need not match the rendered mesh, and multiple primitive colliders can form a compound body:
   https://docs.unity3d.com/es/current/Manual/CollidersOverview.html
-- Unity Rigidbody reference: kinematic state, interpolation, collision detection modes and movement constraints:
+- Unity current Rigidbody reference: mass, gravity, damping, kinematic bodies, interpolation, constraints and continuous collision modes:
   https://docs.unity3d.com/es/current/Manual/class-Rigidbody.html
 - Blender collision shape reference: primitive shapes are efficient and fitted from bounds; mesh-based shapes are closer to source geometry:
   https://docs.blender.org/manual/en/latest/physics/rigid_body/properties/collisions.html
