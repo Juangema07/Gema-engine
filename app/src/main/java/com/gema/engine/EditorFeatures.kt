@@ -755,8 +755,87 @@ object UvEditing {
         val rangeX = (oldPositions.maxOf { it.x } - minX).coerceAtLeast(0.0001f)
         val rangeY = (oldPositions.maxOf { it.y } - minY).coerceAtLeast(0.0001f)
         val rangeZ = (oldPositions.maxOf { it.z } - minZ).coerceAtLeast(0.0001f)
+        val tolerance = (kotlin.math.sqrt(
+            rangeX * rangeX + rangeY * rangeY + rangeZ * rangeZ
+        ) * 0.00001f).coerceAtLeast(0.000001f)
 
-        val vertexMap = linkedMapOf<Pair<Int, Int>, Int>()
+        fun dominantAxis(triangle: IntArray): Int {
+            val a = oldPositions[triangle[0]]
+            val b = oldPositions[triangle[1]]
+            val c = oldPositions[triangle[2]]
+            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
+            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
+            val nx = ab.y * ac.z - ab.z * ac.y
+            val ny = ab.z * ac.x - ab.x * ac.z
+            val nz = ab.x * ac.y - ab.y * ac.x
+            return when {
+                kotlin.math.abs(nx) >= kotlin.math.abs(ny) &&
+                    kotlin.math.abs(nx) >= kotlin.math.abs(nz) -> 0
+                kotlin.math.abs(ny) >= kotlin.math.abs(nz) -> 1
+                else -> 2
+            }
+        }
+
+        val faceCount = source.size / 3
+        val faceAxes = IntArray(faceCount)
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
+            faceAxes[face] = dominantAxis(triangle)
+        }
+
+        val parent = IntArray(faceCount) { it }
+        val rank = IntArray(faceCount)
+        fun find(value: Int): Int {
+            var root = value
+            while (parent[root] != root) root = parent[root]
+            var current = value
+            while (parent[current] != current) {
+                val next = parent[current]
+                parent[current] = root
+                current = next
+            }
+            return root
+        }
+        fun union(first: Int, second: Int) {
+            var a = find(first)
+            var b = find(second)
+            if (a == b) return
+            if (rank[a] < rank[b]) {
+                val swap = a
+                a = b
+                b = swap
+            }
+            parent[b] = a
+            if (rank[a] == rank[b]) rank[a]++
+        }
+
+        val edgeFaces = linkedMapOf<GeometricEdgeKey, MutableList<Int>>()
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
+            for (corner in 0..2) {
+                val first = positionKey(oldPositions[triangle[corner]], tolerance)
+                val second = positionKey(oldPositions[triangle[(corner + 1) % 3]], tolerance)
+                if (first == second) continue
+                val ordered = if (compareValuesBy(first, second, { it.x }, { it.y }, { it.z }) <= 0)
+                    first to second else second to first
+                edgeFaces.getOrPut(GeometricEdgeKey(ordered.first, ordered.second)) { mutableListOf() }
+                    .add(face)
+            }
+        }
+        edgeFaces.values.forEach { uses ->
+            if (uses.size < 2) return@forEach
+            for (a in uses.indices) {
+                for (b in a + 1 until uses.size) {
+                    val firstFace = uses[a]
+                    val secondFace = uses[b]
+                    if (faceAxes[firstFace] == faceAxes[secondFace]) union(firstFace, secondFace)
+                }
+            }
+        }
+
+        val vertexMap = linkedMapOf<Triple<Int, Int, Int>, Int>()
         val newPositions = mutableListOf<Vec3>()
         val newUvs = mutableListOf<Vec2>()
         val newNormals = mutableListOf<Vec3>()
@@ -771,25 +850,13 @@ object UvEditing {
             else -> Vec2((point.x - minX) / rangeX, (point.y - minY) / rangeY)
         }
 
-        for (offset in source.indices step 3) {
-            val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
-            val a = oldPositions[triangle[0]]
-            val b = oldPositions[triangle[1]]
-            val c = oldPositions[triangle[2]]
-            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
-            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
-            val nx = ab.y * ac.z - ab.z * ac.y
-            val ny = ab.z * ac.x - ab.x * ac.z
-            val nz = ab.x * ac.y - ab.y * ac.x
-            val axis = when {
-                kotlin.math.abs(nx) >= kotlin.math.abs(ny) &&
-                    kotlin.math.abs(nx) >= kotlin.math.abs(nz) -> 0
-                kotlin.math.abs(ny) >= kotlin.math.abs(nz) -> 1
-                else -> 2
-            }
-
-            triangle.forEach { originalIndex ->
-                val key = originalIndex to axis
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val axis = faceAxes[face]
+            val component = find(face)
+            for (corner in 0..2) {
+                val originalIndex = source[offset + corner]
+                val key = Triple(originalIndex, axis, component)
                 val mapped = vertexMap[key] ?: run {
                     val index = newPositions.size
                     vertexMap[key] = index
@@ -824,7 +891,7 @@ object UvEditing {
         return true
     }
 
-    fun packGrid(mesh: MeshData, padding: Float = 0.025f): Boolean {
+        fun packGrid(mesh: MeshData, padding: Float = 0.025f): Boolean {
         if (mesh.texCoords0.size != mesh.positions.size) return false
         val islands = islands(mesh)
         if (islands.isEmpty()) return false
