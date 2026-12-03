@@ -138,6 +138,7 @@ data class PhysicsCollider(
     var shape: String = "BOX",
     var center: Vec3 = Vec3(),
     var size: Vec3 = Vec3(1f, 1f, 1f),
+    var rotationEuler: Vec3 = Vec3(),
     var radius: Float = 0.5f,
     var height: Float = 1.8f,
     var enabled: Boolean = true,
@@ -280,6 +281,7 @@ object GmeCodec {
                         .put("shape", collider.shape)
                         .put("center", vecToJson(collider.center))
                         .put("size", vecToJson(collider.size))
+                        .put("rotation", vecToJson(collider.rotationEuler))
                         .put("radius", collider.radius.toDouble())
                         .put("height", collider.height.toDouble())
                         .put("enabled", collider.enabled)
@@ -443,6 +445,7 @@ object GmeCodec {
                         shape = value.optString("shape", "BOX").uppercase(),
                         center = vecFromJson(value.optJSONObject("center")),
                         size = value.optJSONObject("size")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f),
+                        rotationEuler = value.optJSONObject("rotation")?.let { vecFromJson(it) } ?: Vec3(),
                         radius = value.optDouble("radius", 0.5).toFloat().coerceIn(0.01f, 1000f),
                         height = value.optDouble("height", 1.8).toFloat().coerceAtLeast(0.02f),
                         enabled = value.optBoolean("enabled", true),
@@ -745,7 +748,8 @@ class PhysicsWorld(
             "CAPSULE" -> {
                 val radius = (collider.radius * maxOf(absScale.x, absScale.z)).coerceAtLeast(0.005f)
                 val halfSegment = ((collider.height * absScale.y) * 0.5f - radius).coerceAtLeast(0f)
-                val axis = normalized(rotate(Vec3(0f, 1f, 0f), transform.rotationEuler))
+                val localAxis = rotate(Vec3(0f, 1f, 0f), collider.rotationEuler)
+                val axis = normalized(rotate(localAxis, transform.rotationEuler))
                 val offset = axis * halfSegment
                 val a = center + offset * -1f
                 val b = center + offset
@@ -804,9 +808,9 @@ class PhysicsWorld(
                 val hx = (kotlin.math.abs(collider.size.x * scale.x) * 0.5f).coerceAtLeast(0.005f)
                 val hy = (kotlin.math.abs(collider.size.y * scale.y) * 0.5f).coerceAtLeast(0.005f)
                 val hz = (kotlin.math.abs(collider.size.z * scale.z) * 0.5f).coerceAtLeast(0.005f)
-                val axisX = normalized(rotate(Vec3(1f, 0f, 0f), transform.rotationEuler))
-                val axisY = normalized(rotate(Vec3(0f, 1f, 0f), transform.rotationEuler))
-                val axisZ = normalized(rotate(Vec3(0f, 0f, 1f), transform.rotationEuler))
+                val axisX = normalized(rotate(rotate(Vec3(1f, 0f, 0f), collider.rotationEuler), transform.rotationEuler))
+                val axisY = normalized(rotate(rotate(Vec3(0f, 1f, 0f), collider.rotationEuler), transform.rotationEuler))
+                val axisZ = normalized(rotate(rotate(Vec3(0f, 0f, 1f), collider.rotationEuler), transform.rotationEuler))
                 WorldCollider(
                     collider.name, "BOX", center, Vec3(hx, hy, hz), 0f,
                     center, center, collider.isTrigger, axisX, axisY, axisZ
