@@ -410,7 +410,7 @@ private class TransformGizmoView(
                 kotlin.math.abs(normalizedRadius-1f)*minOf(radii.first,radii.second)
             }
             val closest=hits.indices.minByOrNull { hits[it] } ?: return -1
-            return if(hits[closest]<=18f*density) closest else -1
+            return if(hits[closest]<=14f*density) closest else -1
         }
         val axes = axesProvider()?.takeIf { it.size == 3 } ?: listOf(
             GizmoAxis(cx,cy,cx+length,cy),
@@ -422,13 +422,14 @@ private class TransformGizmoView(
             val vy=axis.endY-axis.startY
             val denom=(vx*vx+vy*vy).coerceAtLeast(1f)
             val t=(((x-axis.startX)*vx+(y-axis.startY)*vy)/denom).coerceIn(0f,1f)
+            if (t < 0.28f) return@map Float.MAX_VALUE
             val px=axis.startX+t*vx
             val py=axis.startY+t*vy
             val dx=x-px; val dy=y-py
             dx*dx+dy*dy
         }
         val nearest = distances.indices.minByOrNull { distances[it] } ?: return -1
-        return if (distances[nearest] <= (20f*density)*(20f*density)) nearest else -1
+        return if (distances[nearest] <= (13f*density)*(13f*density)) nearest else -1
     }
 
     private fun axisColor(axis: Int): Int = when(axis) {
@@ -751,7 +752,7 @@ class MainActivity : Activity() {
     }
 
     private fun openEditor(tab: String = activeTab) {
-        activeTab = tab
+        activeTab = if (tab == "Scene") "Transform" else tab
         if (editorOpen && ::panel.isInitialized) {
             editorTitle.text = project.name
             updateTabButtons()
@@ -827,20 +828,15 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(3), dp(4), dp(3))
         }
         modeButtons.clear()
-        listOf("SELECT", "MOVE", "ROTATE", "SCALE").forEach { mode ->
-            val label = when (mode) {
-                "SELECT" -> "↖"
-                "MOVE" -> "Mover"
-                "ROTATE" -> "Rotar"
-                else -> "Escalar"
-            }
+        listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
+            val label = when (mode) { "MOVE" -> "Mover"; "ROTATE" -> "Rotar"; else -> "Escalar" }
             val b = btn(label, {
-                if (mode != "SELECT") transformMode = mode
+                transformMode = mode
                 updateModeButtons()
                 gizmoView?.invalidate()
-            }, if (mode == transformMode || (mode == "SELECT" && transformMode == "SELECT")) true else false)
+            }, mode == transformMode)
             modeButtons[mode] = b
-            viewportTools.addView(b, LinearLayout.LayoutParams(dp(if (mode == "SELECT") 42 else 66), dp(36)))
+            viewportTools.addView(b, LinearLayout.LayoutParams(dp(66), dp(36)))
         }
 
         precisionSpaceButton = btn("LOCAL", {
@@ -868,6 +864,7 @@ class MainActivity : Activity() {
                 viewportShading = mode
                 renderer.setViewportShading(mode)
                 updateShadingButtons()
+                updateViewportBadge()
             }, mode == viewportShading)
             shadingButtons[mode] = b
             viewportTools.addView(b)
@@ -2524,7 +2521,7 @@ class MainActivity : Activity() {
         if (playing || simulating) { lastFrame=0L; handler.removeCallbacks(frameLoop); handler.post(frameLoop) }
         else handler.removeCallbacks(frameLoop)
     }
-    private fun stopTasks() { playing=false; simulating=false; handler.removeCallbacks(frameLoop) }
+    private fun stopTasks() { playing=false; simulating=false; handler.removeCallbacks(frameLoop); physicsWorld.resetClock() }
 
     private fun worldTransform(node: SceneNode, visited: MutableSet<String> = mutableSetOf()): Transform {
         if (!visited.add(node.id)) return node.transform
@@ -3225,7 +3222,7 @@ class MainActivity : Activity() {
         if(::glView.isInitialized) glView.onPause()
         stopTasks()
     }
-    override fun onResume() { super.onResume(); if(::glView.isInitialized) glView.onResume() }
+    override fun onResume() { super.onResume(); if(::glView.isInitialized && editorOpen) glView.onResume() }
 }
 
 private class GemaRenderer : GLSurfaceView.Renderer {
