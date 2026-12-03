@@ -383,7 +383,7 @@ class PhysicsWorld(
 
         // Apply friction every grounded step, not only on impact. Exponential damping
         // keeps the result stable when the simulation frame time changes.
-        val groundDamping=kotlin.math.exp(-body.friction.coerceIn(0f,1f)*3.5f*dt)
+        val groundDamping=kotlin.math.exp(-body.friction.coerceIn(0f,1f)*2.5f*dt)
         body.velocity.x*=groundDamping
         body.velocity.z*=groundDamping
     }
