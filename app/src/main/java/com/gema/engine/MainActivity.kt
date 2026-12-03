@@ -1128,6 +1128,7 @@ class MainActivity : Activity() {
             buildPanel()
             pushSceneToRenderer()
             gizmoView?.invalidate()
+            meshSelectionOverlayView?.invalidate()
             footerInfo.text = project.scene.nodes.size.toString() + " OBJ  ·  " +
                 project.rigs.sumOf { it.bones.size } + " HUESOS  ·  " + project.scene.cameras.size + " CAM"
             return
@@ -1163,21 +1164,24 @@ class MainActivity : Activity() {
                         val vertex=renderer.pickVertex(x,y,w,h)
                         if(vertex!=null) runOnUiThread {
                             selectedVertexIndex=vertex
-                            activeTab="Transform"
+                         recordMeshComponentSelection("VERTEX", vertex)
+                         activeTab="Transform"
                             openEditor("Transform")
                         }
                     } else if(meshSelectionMode=="EDGE") {
                         val edge=pickMeshEdgeAt(x,y,w,h)
                         if(edge!=null) runOnUiThread {
                             selectedEdgeIndex=edge
-                            activeTab="Transform"
+                         recordMeshComponentSelection("EDGE", edge)
+                         activeTab="Transform"
                             openEditor("Transform")
                         }
                     } else {
                         val face=renderer.pickFace(x,y,w,h)
                         if(face!=null) runOnUiThread {
                             selectedFaceIndex=face
-                            activeTab="Transform"
+                         recordMeshComponentSelection("FACE", face)
+                         activeTab="Transform"
                             openEditor("Transform")
                         }
                     }
@@ -1217,6 +1221,8 @@ class MainActivity : Activity() {
             { axis, delta -> applyGizmoDelta(axis, delta) }
         )
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
+        meshSelectionOverlayView = MeshSelectionOverlayView(this) { meshSelectionGlyphs() }
+        canvas.addView(meshSelectionOverlayView, FrameLayout.LayoutParams(-1, -1))
         val cameraBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xcc130f22.toInt())
@@ -1774,6 +1780,91 @@ class MainActivity : Activity() {
             }))
             panel.addView(topologyRow)
             panel.addView(text("Selección múltiple en viewport, movimiento por conjunto, borrado de varios vértices/caras y fusión de aristas. Bevel y cortes de bucle quedan para la siguiente fase.",10f,MUTED))
+        }
+    }
+
+    private fun clearMeshComponentSelection() {
+        meshMultiSelectEnabled = false
+        selectedVertexIndices.clear()
+        selectedEdgeIndices.clear()
+        selectedFaceIndices.clear()
+        meshSelectionOverlayView?.invalidate()
+    }
+
+    private fun recordMeshComponentSelection(mode: String, index: Int) {
+        val selection = when (mode) {
+            "VERTEX" -> selectedVertexIndices
+            "EDGE" -> selectedEdgeIndices
+            else -> selectedFaceIndices
+        }
+        if (meshMultiSelectEnabled) {
+            if (!selection.add(index)) selection.remove(index)
+        } else {
+            selection.clear()
+            selection.add(index)
+        }
+        meshSelectionOverlayView?.invalidate()
+    }
+
+    private fun meshSelectionGlyphs(): List<MeshSelectionGlyph> {
+        if (!meshEditMode || !::renderer.isInitialized || !::glView.isInitialized) return emptyList()
+        val node = selectedNode() ?: return emptyList()
+        val mesh = node.mesh ?: return emptyList()
+        val width = glView.width.toFloat()
+        val height = glView.height.toFloat()
+        if (width <= 0f || height <= 0f) return emptyList()
+
+        val matrix = transformMatrix(worldTransform(node))
+        fun projectVertex(index: Int): Pair<Float, Float>? {
+            val point = mesh.positions.getOrNull(index) ?: return null
+            val world = FloatArray(4)
+            Matrix.multiplyMV(world, 0, matrix, 0,
+                floatArrayOf(point.x, point.y, point.z, 1f), 0)
+            val w = world[3]
+            if (!w.isFinite() || kotlin.math.abs(w) < 0.00001f) return null
+            return renderer.projectPoint(
+                Transform(position = Vec3(world[0] / w, world[1] / w, world[2] / w)),
+                width, height
+            )
+        }
+
+        return when (meshSelectionMode) {
+            "VERTEX" -> {
+                val selected = if (meshMultiSelectEnabled) selectedVertexIndices
+                    else setOf(selectedVertexIndex)
+                selected.mapNotNull { index ->
+                    projectVertex(index)?.let { MeshSelectionGlyph("VERTEX", listOf(it)) }
+                }
+            }
+            "EDGE" -> {
+                val edges = MeshEditing.uniqueEdges(mesh)
+                val selected = if (meshMultiSelectEnabled) selectedEdgeIndices
+                    else setOf(selectedEdgeIndex)
+                selected.mapNotNull { index ->
+                    val edge = edges.getOrNull(index) ?: return@mapNotNull null
+                    val a = projectVertex(edge.first) ?: return@mapNotNull null
+                    val b = projectVertex(edge.second) ?: return@mapNotNull null
+                    MeshSelectionGlyph("EDGE", listOf(a, b))
+                }
+            }
+            else -> {
+                val indices = if (mesh.triangleIndices.isEmpty())
+                    mesh.positions.indices.toList() else mesh.triangleIndices
+                val faceCount = indices.size / 3
+                val selected = if (meshMultiSelectEnabled) selectedFaceIndices
+                    else setOf(selectedFaceIndex)
+                selected.mapNotNull { face ->
+                    if (face !in 0 until faceCount) return@mapNotNull null
+                    val offset = face * 3
+                    val points = listOf(
+                        projectVertex(indices[offset]),
+                        projectVertex(indices[offset + 1]),
+                        projectVertex(indices[offset + 2])
+                    )
+                    if (points.any { it == null }) null
+                    else MeshSelectionGlyph("FACE", points.filterNotNull())
+                }
+            }
         }
     }
 
@@ -2894,6 +2985,7 @@ class MainActivity : Activity() {
         }
         if (::viewportInfo.isInitialized) viewportInfo.text = (selectedNode()?.name ?: "Sin selección") + "  ·  " + project.scene.nodes.size + " objetos"
         requestViewportRender()
+        meshSelectionOverlayView?.invalidate()
     }
 
     private fun requestViewportRender() {
