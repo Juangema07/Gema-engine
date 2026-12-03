@@ -12,7 +12,12 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Move, rotate and scale gizmos with screen-space axis handles, rotation rings and scale handles.
 - Local/world transform-space control, snapping, numeric transform editing and undo/redo.
 - Touch targets and viewport panel sizing adjusted for smaller screens.
-- Primitive creation and basic vertex/face editing tools.
+- Primitive creation and mesh editing for vertices, visible edges and triangular faces.
+- Vertex and face deletion, edge welding/movement, face extrusion and inset, normal recalculation and normal flipping.
+- Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
+- Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
+- Atomic local autosave that preserves the previous valid project file if a save is interrupted; animation rotation interpolation follows the shortest angular path.
+- Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
 
 ### Rendering and materials
 - OpenGL ES rendering pipeline source with depth testing, material uniforms, scene lights and studio fallback lighting.
@@ -51,7 +56,7 @@ These are still required or need substantial validation:
 - Binary FBX support and additional interchange formats. Blender .blend files require a conversion/interchange pipeline; they are not read directly.
 - Shadows, environment maps, screen-space ambient occlusion, bloom and a fuller post-processing/render pipeline.
 - 2D/3D compositing, vector and text layers, video timeline and MP4 export.
-- Broader mesh tools, multi-object workflows, project asset management and performance profiling.
+- Bevel, loop cuts, multi-selection, non-destructive modifier stacks and broader multi-object modeling workflows.
 
 Gema Engine is not currently a replacement for Prisma3D, Blender or a general-purpose game engine. Feature presence in the source does not imply full production readiness.
 
