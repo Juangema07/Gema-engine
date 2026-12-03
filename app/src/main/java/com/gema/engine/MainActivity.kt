@@ -5898,6 +5898,9 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         setVec3(GLES20.glGetUniformLocation(shader,"uFogColor"),effects.fogColor)
         setFloat(GLES20.glGetUniformLocation(shader,"uVignetteEnabled"),if(usePostEffects && effects.vignette) 1f else 0f)
         setFloat(GLES20.glGetUniformLocation(shader,"uVignetteStrength"),effects.vignetteStrength.coerceIn(0f,1f))
+        setFloat(GLES20.glGetUniformLocation(shader,"uExposure"),if(usePostEffects) effects.exposure.coerceIn(-4f,4f) else 0f)
+        setFloat(GLES20.glGetUniformLocation(shader,"uSaturation"),if(usePostEffects) effects.saturation.coerceIn(0f,2f) else 1f)
+        setFloat(GLES20.glGetUniformLocation(shader,"uContrast"),if(usePostEffects) effects.contrast.coerceIn(0.5f,1.5f) else 1f)
         val viewport=GLES20.glGetUniformLocation(shader,"uViewport")
         if(viewport>=0) GLES20.glUniform2f(viewport,viewportWidth,viewportHeight)
     }
