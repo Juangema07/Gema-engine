@@ -3255,6 +3255,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         viewportShading = mode.takeIf { it in setOf("VERTICES", "WIREFRAME", "SOLID", "MATERIAL", "RENDERED") } ?: "MATERIAL"
     }
     private var program=0
+    @Volatile private var activeFragmentSource: String = ShaderLibrary.DEFAULT_FRAGMENT
     private val projection=FloatArray(16)
     private val view=FloatArray(16)
     private val model=FloatArray(16)
@@ -3622,7 +3623,12 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         textureMemoryBytes=0L
         fallbackTextures.clear()
         failedTextures.clear()
-        program=createProgram(ShaderLibrary.DEFAULT_FRAGMENT)
+        // Rebuild the last successfully compiled shader when Android recreates the EGL context.
+        program=createProgram(activeFragmentSource).let { compiled ->
+            if (compiled != 0) compiled else createProgram(ShaderLibrary.DEFAULT_FRAGMENT).also {
+                activeFragmentSource = ShaderLibrary.DEFAULT_FRAGMENT
+            }
+        }
         grid=makeBuffer(gridVertices())
     }
 
@@ -4039,9 +4045,12 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     }
 
     fun applyFragmentShader(source:String):String? {
+        // Compile first; preserve the currently active program/source on errors.
         val next=createProgram(source)
         if(next==0) return shaderError
-        val old=program; program=next
+        val old=program
+        program=next
+        activeFragmentSource=source
         if(old!=0) GLES20.glDeleteProgram(old)
         return null
     }
