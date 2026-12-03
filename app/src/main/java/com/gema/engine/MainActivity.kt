@@ -54,7 +54,11 @@ private const val MUTED = 0xffa6b4c5.toInt()
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
 
-private class SketchCanvasView(context: android.content.Context, val layer: Layer2D) : View(context) {
+private class SketchCanvasView(
+    context: android.content.Context,
+    val layer: Layer2D,
+    private val onStrokeStart: () -> Unit = {}
+) : View(context) {
     private val density = resources.displayMetrics.density
     private var current: DrawStroke2D? = null
     private var penColor = 0xfff1f5fa.toInt()
@@ -847,7 +851,7 @@ class MainActivity : Activity() {
                     "Focus" -> focusSelectedObject()
                     else -> renderer.setViewPreset(preset)
                 }
-                gizmoView.invalidate()
+                gizmoView?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(34), 1f))
         }
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP or Gravity.END).apply {
@@ -3036,7 +3040,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         val direction=if(length>0.0001f) Vec3(offset.x/length,offset.y/length,offset.z/length)
             else rotateEuler(Vec3(0f,0f,-1f),camera.transform.rotationEuler)
         camera.transform.rotationEuler.x=Math.toDegrees(kotlin.math.asin(direction.y.coerceIn(-1f,1f)).toDouble()).toFloat()
-        camera.transform.rotationEuler.y=Math.toDegrees(kotlin.math.atan2(-direction.x,-direction.z)).toFloat()
+        camera.transform.rotationEuler.y=Math.toDegrees(kotlin.math.atan2((-direction.x).toDouble(),(-direction.z).toDouble())).toFloat()
         camera.transform.position=Vec3(
             position.x-direction.x*desiredDistance,
             position.y-direction.y*desiredDistance,
@@ -3126,7 +3130,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     fun projectPoint(transform: Transform, width: Float, height: Float): Pair<Float,Float>? {
         if(width<=0f || height<=0f) return null
         val frame=cameraFrame()
-        val relative=transform.position-frame.eye
+        val relative=Vec3(transform.position.x-frame.eye.x,transform.position.y-frame.eye.y,transform.position.z-frame.eye.z)
         val depth=dot(relative,frame.forward)
         if(depth<=nearClip) return null
         val aspect=width/height
