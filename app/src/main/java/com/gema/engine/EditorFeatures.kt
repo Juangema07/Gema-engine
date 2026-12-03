@@ -1015,24 +1015,16 @@ object MeshEditing {
 
         val safeWidth = width.coerceIn(0.02f, 0.40f)
         val targetFaces = adjacent.map { it.faceIndex }.toSet()
+        fun sideCut(startIndex: Int, endIndex: Int): SideEdgeCut {
+            val from = meshPointKey(mesh.positions[startIndex], tolerance)
+            val to = meshPointKey(mesh.positions[endIndex], tolerance)
+            val ordered = orderedEdgeKey(from, to)
+            return SideEdgeCut(ordered.first, ordered.second, from, safeWidth)
+        }
         val cuts = adjacent.flatMap { face ->
             listOf(
-                SideEdgeCut(
-                    *orderedEdgeKey(
-                        meshPointKey(mesh.positions[face.startIndex], tolerance),
-                        meshPointKey(mesh.positions[face.thirdIndex], tolerance)
-                    ),
-                    from = meshPointKey(mesh.positions[face.startIndex], tolerance),
-                    amount = safeWidth
-                ),
-                SideEdgeCut(
-                    *orderedEdgeKey(
-                        meshPointKey(mesh.positions[face.endIndex], tolerance),
-                        meshPointKey(mesh.positions[face.thirdIndex], tolerance)
-                    ),
-                    from = meshPointKey(mesh.positions[face.endIndex], tolerance),
-                    amount = safeWidth
-                )
+                sideCut(face.startIndex, face.thirdIndex),
+                sideCut(face.endIndex, face.thirdIndex)
             )
         }
         if (cuts.map { MeshEdgeKey(it.first, it.second) }.toSet().size != 4) return false
