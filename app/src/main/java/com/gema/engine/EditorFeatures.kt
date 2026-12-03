@@ -858,6 +858,23 @@ object MeshEditing {
     )
 
     private data class MeshPointKey(val x: Long, val y: Long, val z: Long)
+    private data class MeshEdgeKey(val first: MeshPointKey, val second: MeshPointKey)
+    private data class SideEdgeCut(
+        val first: MeshPointKey,
+        val second: MeshPointKey,
+        val from: MeshPointKey,
+        val amount: Float
+    )
+
+    private fun orderedEdgeKey(
+        first: MeshPointKey,
+        second: MeshPointKey
+    ): Pair<MeshPointKey, MeshPointKey> {
+        val ordered = if (compareValuesBy(
+                first, second, { it.x }, { it.y }, { it.z }
+            ) <= 0) first to second else second to first
+        return ordered
+    }
 
     private fun meshPointKey(point: Vec3, tolerance: Float) = MeshPointKey(
         kotlin.math.round(point.x / tolerance).toLong(),
@@ -982,8 +999,7 @@ object MeshEditing {
     fun bevelEdge(mesh: MeshData, edgeIndex: Int, width: Float = 0.15f): Boolean {
         if (mesh.positions.size < 4) return false
         val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
-        val edges = uniqueEdges(mesh)
-        val edge = edges.getOrNull(edgeIndex) ?: return false
+        val edge = uniqueEdges(mesh).getOrNull(edgeIndex) ?: return false
         val source = if (mesh.triangleIndices.isEmpty())
             mesh.positions.indices.toList() else mesh.triangleIndices.toList()
         if (source.size < 6 || source.size % 3 != 0 ||
@@ -996,17 +1012,72 @@ object MeshEditing {
             meshPointKey(mesh.positions[face.startIndex], tolerance) == firstKey
         }
         if (directions[0] == directions[1]) return false
+
         val safeWidth = width.coerceIn(0.02f, 0.40f)
+        val targetFaces = adjacent.map { it.faceIndex }.toSet()
+        val cuts = adjacent.flatMap { face ->
+            listOf(
+                SideEdgeCut(
+                    *orderedEdgeKey(
+                        meshPointKey(mesh.positions[face.startIndex], tolerance),
+                        meshPointKey(mesh.positions[face.thirdIndex], tolerance)
+                    ),
+                    from = meshPointKey(mesh.positions[face.startIndex], tolerance),
+                    amount = safeWidth
+                ),
+                SideEdgeCut(
+                    *orderedEdgeKey(
+                        meshPointKey(mesh.positions[face.endIndex], tolerance),
+                        meshPointKey(mesh.positions[face.thirdIndex], tolerance)
+                    ),
+                    from = meshPointKey(mesh.positions[face.endIndex], tolerance),
+                    amount = safeWidth
+                )
+            )
+        }
+        if (cuts.map { MeshEdgeKey(it.first, it.second) }.toSet().size != 4) return false
+
+        // Every side edge must be manifold or a boundary. If it has a neighbor,
+        // split that neighboring triangle too, preventing a T-junction.
+        val neighborCuts = linkedMapOf<Int, Pair<SideEdgeCut, DirectedTriangleEdge>>()
+        for (cut in cuts) {
+            val matchingFaces = mutableListOf<DirectedTriangleEdge>()
+            for (faceIndex in 0 until source.size / 3) {
+                val offset = faceIndex * 3
+                val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
+                if (triangle.any { it !in mesh.positions.indices }) continue
+                for (corner in 0..2) {
+                    val startIndex = triangle[corner]
+                    val endIndex = triangle[(corner + 1) % 3]
+                    val startKey = meshPointKey(mesh.positions[startIndex], tolerance)
+                    val endKey = meshPointKey(mesh.positions[endIndex], tolerance)
+                    val matches = (startKey == cut.first && endKey == cut.second) ||
+                        (startKey == cut.second && endKey == cut.first)
+                    if (matches) {
+                        matchingFaces.add(
+                            DirectedTriangleEdge(
+                                faceIndex, startIndex, endIndex, triangle[(corner + 2) % 3]
+                            )
+                        )
+                        break
+                    }
+                }
+            }
+            if (matchingFaces.isEmpty() || matchingFaces.size > 2) return false
+            matchingFaces.filter { it.faceIndex !in targetFaces }.forEach { neighbor ->
+                if (neighborCuts.put(neighbor.faceIndex, cut to neighbor) != null) return false
+            }
+        }
+
         val sourceCount = mesh.positions.size
         val hasUvs = mesh.texCoords0.size == sourceCount
         val hasTangents = mesh.tangents0.size == sourceCount
         val hasJoints = mesh.joints0.size == sourceCount
         val hasWeights = mesh.weights0.size == sourceCount
-        val firstFace = adjacent[0]
-
         val innerFirst = mutableListOf<Int>()
         val innerSecond = mutableListOf<Int>()
         val outerTriangles = mutableListOf<Int>()
+
         adjacent.forEach { face ->
             val nearStart = appendInterpolatedVertex(
                 mesh, face.startIndex, face.thirdIndex, safeWidth,
@@ -1031,17 +1102,34 @@ object MeshEditing {
         if (innerFirst.size != 2 || innerSecond.size != 2) return false
 
         val remaining = mutableListOf<Int>()
-        for (face in 0 until source.size / 3) {
-            if (adjacent.any { it.faceIndex == face }) continue
-            val offset = face * 3
-            remaining.add(source[offset])
-            remaining.add(source[offset + 1])
-            remaining.add(source[offset + 2])
+        for (faceIndex in 0 until source.size / 3) {
+            if (faceIndex in targetFaces) continue
+            val offset = faceIndex * 3
+            val neighbor = neighborCuts[faceIndex]
+            if (neighbor == null) {
+                remaining.add(source[offset])
+                remaining.add(source[offset + 1])
+                remaining.add(source[offset + 2])
+                continue
+            }
+            val (cut, directed) = neighbor
+            val localStart = meshPointKey(mesh.positions[directed.startIndex], tolerance)
+            val localAmount = if (localStart == cut.from) cut.amount else 1f - cut.amount
+            val split = appendInterpolatedVertex(
+                mesh, directed.startIndex, directed.endIndex, localAmount,
+                hasUvs, hasTangents, hasJoints, hasWeights
+            )
+            remaining.add(directed.startIndex)
+            remaining.add(split)
+            remaining.add(directed.thirdIndex)
+            remaining.add(split)
+            remaining.add(directed.endIndex)
+            remaining.add(directed.thirdIndex)
         }
         remaining.addAll(outerTriangles)
 
         val firstFaceStartsAtFirst = meshPointKey(
-            mesh.positions[firstFace.startIndex], tolerance
+            mesh.positions[adjacent[0].startIndex], tolerance
         ) == firstKey
         if (firstFaceStartsAtFirst) {
             remaining.add(innerFirst[0]); remaining.add(innerFirst[1]); remaining.add(innerSecond[1])
