@@ -538,7 +538,8 @@ private class SceneHelperOverlay(
 private data class PhysicsColliderMarker(
     val transform: Transform,
     val collider: PhysicsCollider,
-    val selected: Boolean
+    val selected: Boolean,
+    val mesh: MeshData? = null
 )
 
 private class PhysicsColliderOverlay(
@@ -617,6 +618,27 @@ private class PhysicsColliderOverlay(
                     drawCircle(canvas, marker, center, collider.radius, 0)
                     drawCircle(canvas, marker, center, collider.radius, 1)
                     drawCircle(canvas, marker, center, collider.radius, 2)
+                }
+                "MESH" -> {
+                    val mesh = marker.mesh
+                    if (mesh != null) {
+                        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+                            else mesh.triangleIndices
+                        val seen = hashSetOf<Long>()
+                        for (offset in indices.indices step 3) {
+                            if (offset + 2 >= indices.size) break
+                            val face = intArrayOf(indices[offset], indices[offset + 1], indices[offset + 2])
+                            for (edge in 0..2) {
+                                val a = face[edge]
+                                val b = face[(edge + 1) % 3]
+                                if (a !in mesh.positions.indices || b !in mesh.positions.indices) continue
+                                val low = minOf(a, b)
+                                val high = maxOf(a, b)
+                                val key = (low.toLong() shl 32) xor (high.toLong() and 0xffffffffL)
+                                if (seen.add(key)) drawLine(canvas, marker, mesh.positions[a], mesh.positions[b])
+                            }
+                        }
+                    }
                 }
                 "CAPSULE" -> {
                     val radius = collider.radius
@@ -1436,7 +1458,8 @@ class MainActivity : Activity() {
                         PhysicsColliderMarker(
                             transform = worldTransform(node),
                             collider = collider,
-                            selected = node.id == selectedId
+                            selected = node.id == selectedId,
+                            mesh = node.mesh
                         )
                     }
                 }
@@ -2897,7 +2920,7 @@ class MainActivity : Activity() {
         }
         section("Física", node.name)
         panel.addView(text(
-            "El colisionador es independiente de la malla visible. Puedes generar primitivas desde sus límites y después editar cada volumen.",
+            "Primitivas: rápidas y editables. Malla exacta: usa los triángulos reales del modelo para escenarios estáticos; es más costosa y no se admite en cuerpos dinámicos.",
             8f, MUTED
         ))
         val body = node.physics
@@ -2937,6 +2960,10 @@ class MainActivity : Activity() {
         val bodyModes = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         listOf("STATIC" to "Estático", "KINEMATIC" to "Cinemático", "DYNAMIC" to "Dinámico").forEach { (mode, label) ->
             bodyModes.addView(btn(label, {
+                if (mode != "STATIC" && activeBody.colliders.any { it.shape == "MESH" }) {
+                    toast("La colisión de malla exacta está reservada a cuerpos estáticos. Usa una cápsula, esfera o caja para cuerpos dinámicos.")
+                    return@btn
+                }
                 recordUndo()
                 activeBody.bodyType = mode
                 activeBody.isStatic = mode == "STATIC"
@@ -3012,8 +3039,12 @@ class MainActivity : Activity() {
             card.addView(header)
 
             val shapeRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            listOf("BOX" to "Caja", "SPHERE" to "Esfera", "CAPSULE" to "Cápsula").forEach { (shape, label) ->
+            listOf("BOX" to "Caja", "SPHERE" to "Esfera", "CAPSULE" to "Cápsula", "MESH" to "Malla").forEach { (shape, label) ->
                 shapeRow.addView(btn(label, {
+                    if (shape == "MESH" && activeBody.bodyType != "STATIC") {
+                        toast("Cambia primero el cuerpo a Estático para usar la geometría exacta.")
+                        return@btn
+                    }
                     recordUndo()
                     collider.shape = shape
                     openEditor("Physics")
@@ -3108,8 +3139,12 @@ class MainActivity : Activity() {
             8f, MUTED
         ))
         val generationRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        listOf("BOX" to "＋ Caja", "SPHERE" to "＋ Esfera", "CAPSULE" to "＋ Cápsula").forEach { (shape, label) ->
+        listOf("BOX" to "＋ Caja", "SPHERE" to "＋ Esfera", "CAPSULE" to "＋ Cápsula", "MESH" to "＋ Malla").forEach { (shape, label) ->
             generationRow.addView(btn(label, {
+                if (shape == "MESH" && activeBody.bodyType != "STATIC") {
+                    toast("La malla exacta solo puede añadirse a un cuerpo estático.")
+                    return@btn
+                }
                 recordUndo()
                 val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
                 activeBody.colliders.add(PhysicsWorld.autoFitCollider(
