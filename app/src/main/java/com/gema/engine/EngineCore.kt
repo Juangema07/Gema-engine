@@ -805,7 +805,9 @@ class PhysicsWorld(
     }
 
     private fun collidersFor(node: SceneNode, body: PhysicsBody): List<WorldCollider> =
-        effectiveColliders(body).filter { it.enabled }.map { worldCollider(node, it) }
+        effectiveColliders(body)
+            .filter { it.enabled && (it.shape.uppercase() != "MESH" || isStatic(body)) }
+            .map { worldCollider(node, it) }
 
     private fun softBodyTopologySignature(mesh: MeshData): Int {
         val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
