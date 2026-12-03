@@ -790,7 +790,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             background = panelBackground()
         }
-        recent.addView(ProjectArtworkView(this, "MODEL"), LinearLayout.LayoutParams(dp(92), dp(92)))
+        recent.addView(ProjectArtworkView(this, if (hasAutosave && project.scene.nodes.isEmpty()) "EMPTY" else "MODEL"), LinearLayout.LayoutParams(dp(92), dp(92)))
         val recentInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         recentInfo.addView(text(if (hasAutosave) project.name else "Aún no hay proyectos", 14f, TEXT, true))
         recentInfo.addView(text(
@@ -870,7 +870,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 background = panelBackground(true)
             }
-            projectCard.addView(ProjectArtworkView(this, "MODEL"), LinearLayout.LayoutParams(dp(104), dp(112)))
+            projectCard.addView(ProjectArtworkView(this, if (project.scene.nodes.isEmpty()) "EMPTY" else "MODEL"), LinearLayout.LayoutParams(dp(104), dp(112)))
             val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             details.addView(text(project.name, 15f, TEXT, true))
             details.addView(text(
@@ -1103,10 +1103,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xcc130f22.toInt())
         }
-        listOf("Frente","Lado","Arriba","Persp.","Enfocar").forEach { preset ->
+        listOf("Frente","Lado","Arriba","Persp.","Foco").forEach { preset ->
             cameraBar.addView(btn(preset, {
                 when (preset) {
-                    "Enfocar" -> selectedNode()?.let { node ->
+                    "Foco" -> selectedNode()?.let { node ->
                         val mesh=node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
                         val localRadius=mesh.positions.maxOfOrNull { point ->
                             kotlin.math.sqrt(point.x*point.x+point.y*point.y+point.z*point.z)
