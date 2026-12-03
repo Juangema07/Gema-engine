@@ -13,7 +13,9 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Local/world transform-space control, snapping, numeric transform editing and undo/redo.
 - Touch targets and viewport panel sizing adjusted for smaller screens.
 - Primitive creation and mesh editing for vertices, visible edges and triangular faces.
-- Vertex and face deletion, edge welding/movement, face extrusion and inset, normal recalculation and normal flipping.
+- Viewport component selection overlays and multi-selection for vertices, edges and faces.
+- Batch vertex movement/deletion, batch face deletion, selected-edge merging, single-edge movement/welding, face extrusion/inset, normal recalculation and normal flipping.
+- Nested scene hierarchy display, safe parent assignment with cycle prevention and world-transform preservation when reparenting.
 - Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
 - Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
 - Atomic local autosave that preserves the previous valid project file if a save is interrupted; animation rotation interpolation follows the shortest angular path.
@@ -49,14 +51,14 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 
 These are still required or need substantial validation:
 - Build verification and testing on real Android devices, including low-memory and mid-range GPUs.
-- Complete transform-space correctness for rotation and scale, pivot/origin tools, orthographic camera and more robust selection.
+- Further transform-space verification for rotation and scale, pivot/origin tools, orthographic camera and multi-object selection.
 - Full UV editor, UV channel selection, texture painting, texture sampler/wrap metadata and broader material extensions.
 - More complete glTF behavior: additional vertex attribute sets, morph targets, advanced animation interpolation, more texture extensions and edge-case validation.
 - More complete rig editing, weight painting, IK, retargeting and GPU skinning.
 - Binary FBX support and additional interchange formats. Blender .blend files require a conversion/interchange pipeline; they are not read directly.
 - Shadows, environment maps, screen-space ambient occlusion, bloom and a fuller post-processing/render pipeline.
 - 2D/3D compositing, vector and text layers, video timeline and MP4 export.
-- Bevel, loop cuts, multi-selection, non-destructive modifier stacks and broader multi-object modeling workflows.
+- Bevel, loop cuts, non-destructive modifier stacks and broader multi-object modeling workflows.
 
 Gema Engine is not currently a replacement for Prisma3D, Blender or a general-purpose game engine. Feature presence in the source does not imply full production readiness.
 
