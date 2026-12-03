@@ -1049,7 +1049,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xcc130f22.toInt())
         }
-        listOf("Frente","Lado","Arriba","Perspectiva","Enfocar").forEach { preset ->
+        listOf("Frente","Lado","Arriba","Persp.","Enfocar").forEach { preset ->
             cameraBar.addView(btn(preset, {
                 when (preset) {
                     "Enfocar" -> selectedNode()?.let { node ->
@@ -1069,7 +1069,7 @@ class MainActivity : Activity() {
                     })
                 }
                 requestViewportRender()
-                gizmoView.invalidate()
+                gizmoView?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP or Gravity.END).apply {
@@ -1597,7 +1597,7 @@ class MainActivity : Activity() {
         val node = selectedNode() ?: run { section("Materiales", "Selecciona un objeto"); return }
         section("Materiales y texturas", node.name)
         panel.addView(text("Color base", 11f, MUTED))
-        val colors = listOf(0xffdbe5ef.toInt(),0xff55c7ed.toInt(),0xffffa45b.toInt(),0xff9b82ef.toInt(),
+        val colors = listOf(0xffdbe5ef.toInt(),ACCENT,0xffffa45b.toInt(),0xff9b82ef.toInt(),
             0xff62d6a1.toInt(),0xffe76f8a.toInt(),0xfff0d36a.toInt(),0xff596a7c.toInt())
         val swatches = LinearLayout(this)
         colors.forEach { color ->
@@ -2035,7 +2035,7 @@ class MainActivity : Activity() {
         }))
         panel.addView(layerActions)
         val colors = LinearLayout(this)
-        listOf(0xfff1f5fa.toInt(), 0xff55c7ed.toInt(), 0xffffa45b.toInt(), 0xff62d6a1.toInt(), 0xffe76f8a.toInt()).forEach { color ->
+        listOf(0xfff1f5fa.toInt(), ACCENT, 0xffffa45b.toInt(), 0xff62d6a1.toInt(), 0xffe76f8a.toInt()).forEach { color ->
             val swatch = btn("●", { sketch.setPenColor(color) })
             swatch.setTextColor(color)
             colors.addView(swatch, LinearLayout.LayoutParams(0, dp(36), 1f))
