@@ -170,6 +170,8 @@ data class SoftBodySettings(
     var damping: Float = 0.035f,
     var gravityScale: Float = 1f,
     var solverIterations: Int = 8,
+    var windDirection: Vec3 = Vec3(0f, 0f, 1f),
+    var windStrength: Float = 0f,
     val pinnedVertices: MutableList<Int> = mutableListOf(),
     val restPositions: MutableList<Vec3> = mutableListOf(),
     val previousPositions: MutableList<Vec3> = mutableListOf(),
@@ -310,6 +312,8 @@ object GmeCodec {
                     .put("damping", soft.damping.toDouble())
                     .put("gravityScale", soft.gravityScale.toDouble())
                     .put("solverIterations", soft.solverIterations)
+                    .put("windDirection", vecToJson(soft.windDirection))
+                    .put("windStrength", soft.windStrength.toDouble())
                     .put("pinnedVertices", pins)
                     .put("restPositions", restPositions))
             }
@@ -511,6 +515,8 @@ object GmeCodec {
                     damping = soft.optDouble("damping", 0.035).toFloat().coerceIn(0f, 1f),
                     gravityScale = soft.optDouble("gravityScale", 1.0).toFloat().coerceIn(-5f, 5f),
                     solverIterations = soft.optInt("solverIterations", 8).coerceIn(1, 24),
+                    windDirection = soft.optJSONObject("windDirection")?.let { vecFromJson(it) } ?: Vec3(0f,0f,1f),
+                    windStrength = soft.optDouble("windStrength", 0.0).toFloat().coerceIn(0f, 50f),
                     pinnedVertices = pins,
                     restPositions = rest,
                     previousPositions = node.mesh?.positions?.map { it.copy() }?.toMutableList() ?: mutableListOf()
@@ -825,6 +831,17 @@ class PhysicsWorld(
             val pinned = soft.pinnedVertices.filter { it in 0 until count }.toHashSet()
             val damping = soft.damping.coerceIn(0f, 1f)
             val gravityScale = soft.gravityScale.coerceIn(-5f, 5f)
+            val windStrength = soft.windStrength.coerceIn(0f, 50f)
+            val windLength = kotlin.math.sqrt(
+                soft.windDirection.x*soft.windDirection.x +
+                soft.windDirection.y*soft.windDirection.y +
+                soft.windDirection.z*soft.windDirection.z
+            ).coerceAtLeast(0.000001f)
+            val wind = Vec3(
+                soft.windDirection.x / windLength * windStrength,
+                soft.windDirection.y / windLength * windStrength,
+                soft.windDirection.z / windLength * windStrength
+            )
             val gravityStep = dt * dt
             val localScaleY = node.transform.scale.y
             val safeScaleY = if (kotlin.math.abs(localScaleY) < 0.0001f) 1f else localScaleY
@@ -841,9 +858,9 @@ class PhysicsWorld(
                 val vy = (current.y-previous.y) * (1f-damping)
                 val vz = (current.z-previous.z) * (1f-damping)
                 val next = Vec3(
-                    current.x+vx+gravity.x*gravityScale*gravityStep,
-                    current.y+vy+gravity.y*gravityScale*gravityStep,
-                    current.z+vz+gravity.z*gravityScale*gravityStep
+                    current.x+vx+(gravity.x*gravityScale+wind.x)*gravityStep,
+                    current.y+vy+(gravity.y*gravityScale+wind.y)*gravityStep,
+                    current.z+vz+(gravity.z*gravityScale+wind.z)*gravityStep
                 )
                 soft.previousPositions[index] = current.copy()
                 if (node.transform.position.y + next.y*localScaleY < floorY) {
