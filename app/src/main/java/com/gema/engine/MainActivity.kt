@@ -1911,8 +1911,8 @@ class MainActivity : Activity() {
     }
 
     private fun moveEdgeVertices(mesh:MeshData,edge:Pair<Int,Int>,amount:Float,axis:Int) {
-        val first=mesh.positions.getOrNull(edge.first) ?: return
-        val second=mesh.positions.getOrNull(edge.second) ?: return
+        val first=mesh.positions.getOrNull(edge.first)?.copy() ?: return
+        val second=mesh.positions.getOrNull(edge.second)?.copy() ?: return
         val minX=mesh.positions.minOfOrNull { it.x } ?: 0f
         val maxX=mesh.positions.maxOfOrNull { it.x } ?: 0f
         val minY=mesh.positions.minOfOrNull { it.y } ?: 0f
