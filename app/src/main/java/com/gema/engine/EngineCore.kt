@@ -719,7 +719,7 @@ object TimelineEvaluator {
                 track.rotationInterpolation=="STEP" -> before.rotation.copy()
                 before.rotationQuaternion!=null && after.rotationQuaternion!=null ->
                     RotationMath.quaternionToEuler(RotationMath.slerp(before.rotationQuaternion,after.rotationQuaternion,t))
-                else -> lerp(before.rotation,after.rotation,t)
+                else -> lerpRotationShortest(before.rotation,after.rotation,t)
             }
             node.transform.scale = interpolate(before.scale,after.scale,t,track.scaleInterpolation)
         }
@@ -727,6 +727,20 @@ object TimelineEvaluator {
 
     private fun interpolate(a:Vec3,b:Vec3,t:Float,mode:String):Vec3 =
         if(mode=="STEP") a.copy() else lerp(a,b,t)
+
+    private fun lerpRotationShortest(a: Vec3, b: Vec3, t: Float): Vec3 = Vec3(
+        lerpAngle(a.x, b.x, t),
+        lerpAngle(a.y, b.y, t),
+        lerpAngle(a.z, b.z, t)
+    )
+
+    private fun lerpAngle(from: Float, to: Float, t: Float): Float {
+        var delta = (to - from) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        val value = from + delta * t.coerceIn(0f, 1f)
+        return ((value + 180f) % 360f + 360f) % 360f - 180f
+    }
 
     private fun lerp(a: Vec3, b: Vec3, t: Float) = Vec3(
         a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t
