@@ -850,6 +850,253 @@ object MeshEditing {
         return true
     }
 
+    private data class DirectedTriangleEdge(
+        val faceIndex: Int,
+        val startIndex: Int,
+        val endIndex: Int,
+        val thirdIndex: Int
+    )
+
+    private data class MeshPointKey(val x: Long, val y: Long, val z: Long)
+
+    private fun meshPointKey(point: Vec3, tolerance: Float) = MeshPointKey(
+        kotlin.math.round(point.x / tolerance).toLong(),
+        kotlin.math.round(point.y / tolerance).toLong(),
+        kotlin.math.round(point.z / tolerance).toLong()
+    )
+
+    private fun directedFacesForEdge(
+        mesh: MeshData,
+        edge: Pair<Int, Int>,
+        indices: List<Int>
+    ): List<DirectedTriangleEdge> {
+        val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+        val firstKey = meshPointKey(mesh.positions[edge.first], tolerance)
+        val secondKey = meshPointKey(mesh.positions[edge.second], tolerance)
+        val result = mutableListOf<DirectedTriangleEdge>()
+
+        for (faceIndex in 0 until indices.size / 3) {
+            val offset = faceIndex * 3
+            val triangle = intArrayOf(indices[offset], indices[offset + 1], indices[offset + 2])
+            if (triangle.any { it !in mesh.positions.indices }) continue
+            for (corner in 0..2) {
+                val start = triangle[corner]
+                val end = triangle[(corner + 1) % 3]
+                val startKey = meshPointKey(mesh.positions[start], tolerance)
+                val endKey = meshPointKey(mesh.positions[end], tolerance)
+                val matches = (startKey == firstKey && endKey == secondKey) ||
+                    (startKey == secondKey && endKey == firstKey)
+                if (matches) {
+                    val third = triangle[(corner + 2) % 3]
+                    result.add(DirectedTriangleEdge(faceIndex, start, end, third))
+                    break
+                }
+            }
+        }
+        return result
+    }
+
+    private fun appendInterpolatedVertex(
+        mesh: MeshData,
+        first: Int,
+        second: Int,
+        amount: Float,
+        hasUvs: Boolean,
+        hasTangents: Boolean,
+        hasJoints: Boolean,
+        hasWeights: Boolean
+    ): Int {
+        val t = amount.coerceIn(0f, 1f)
+        val a = mesh.positions[first]
+        val b = mesh.positions[second]
+        val index = mesh.positions.size
+        mesh.positions.add(Vec3(
+            a.x + (b.x - a.x) * t,
+            a.y + (b.y - a.y) * t,
+            a.z + (b.z - a.z) * t
+        ))
+
+        if (hasUvs) {
+            val ua = mesh.texCoords0[first]
+            val ub = mesh.texCoords0[second]
+            mesh.texCoords0.add(Vec2(
+                ua.x + (ub.x - ua.x) * t,
+                ua.y + (ub.y - ua.y) * t
+            ))
+        }
+        if (hasTangents) {
+            val ta = mesh.tangents0[first]
+            val tb = mesh.tangents0[second]
+            val x = ta.x + (tb.x - ta.x) * t
+            val y = ta.y + (tb.y - ta.y) * t
+            val z = ta.z + (tb.z - ta.z) * t
+            val length = kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(0.000001f)
+            mesh.tangents0.add(Vec4(
+                x / length, y / length, z / length,
+                if (t < 0.5f) ta.w else tb.w
+            ))
+        }
+        if (hasJoints && hasWeights) {
+            val influences = linkedMapOf<Int, Float>()
+            fun add(vertex: Int, factor: Float) {
+                val joints = mesh.joints0[vertex]
+                val weights = mesh.weights0[vertex]
+                val values = floatArrayOf(weights.x, weights.y, weights.z, weights.w)
+                for (slot in 0 until minOf(4, joints.size)) {
+                    if (values[slot] > 0f) {
+                        influences[joints[slot]] =
+                            (influences[joints[slot]] ?: 0f) + values[slot] * factor
+                    }
+                }
+            }
+            add(first, 1f - t)
+            add(second, t)
+            val strongest = influences.entries.sortedByDescending { it.value }.take(4)
+            val total = strongest.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(0.000001f)
+            val joints = IntArray(4)
+            val weights = FloatArray(4)
+            strongest.forEachIndexed { slot, influence ->
+                joints[slot] = influence.key
+                weights[slot] = influence.value / total
+            }
+            mesh.joints0.add(joints)
+            mesh.weights0.add(Vec4(weights[0], weights[1], weights[2], weights[3]))
+        }
+
+        if (mesh.texCoords0.isNotEmpty() && mesh.texCoords0.size != mesh.positions.size) mesh.texCoords0.clear()
+        if (mesh.tangents0.isNotEmpty() && mesh.tangents0.size != mesh.positions.size) mesh.tangents0.clear()
+        if (mesh.joints0.size != mesh.positions.size || mesh.weights0.size != mesh.positions.size) {
+            if (mesh.joints0.isNotEmpty() || mesh.weights0.isNotEmpty()) {
+                mesh.joints0.clear()
+                mesh.weights0.clear()
+            }
+        }
+        return index
+    }
+
+    /**
+     * Chamfers one interior manifold edge by replacing its two triangles with
+     * two inset outer triangles and a narrow two-triangle bevel strip.
+     * Width is a fraction of each adjacent triangle side toward its third vertex.
+     */
+    fun bevelEdge(mesh: MeshData, edgeIndex: Int, width: Float = 0.15f): Boolean {
+        if (mesh.positions.size < 4) return false
+        val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+        val edges = uniqueEdges(mesh)
+        val edge = edges.getOrNull(edgeIndex) ?: return false
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (source.size < 6 || source.size % 3 != 0 ||
+            source.any { it !in mesh.positions.indices }) return false
+
+        val adjacent = directedFacesForEdge(mesh, edge, source)
+        if (adjacent.size != 2 || adjacent[0].faceIndex == adjacent[1].faceIndex) return false
+        val safeWidth = width.coerceIn(0.02f, 0.40f)
+        val sourceCount = mesh.positions.size
+        val hasUvs = mesh.texCoords0.size == sourceCount
+        val hasTangents = mesh.tangents0.size == sourceCount
+        val hasJoints = mesh.joints0.size == sourceCount
+        val hasWeights = mesh.weights0.size == sourceCount
+        val firstKey = meshPointKey(mesh.positions[edge.first], tolerance)
+        val firstFace = adjacent[0]
+
+        val innerFirst = mutableListOf<Int>()
+        val innerSecond = mutableListOf<Int>()
+        val outerTriangles = mutableListOf<Int>()
+        adjacent.forEach { face ->
+            val nearStart = appendInterpolatedVertex(
+                mesh, face.startIndex, face.thirdIndex, safeWidth,
+                hasUvs, hasTangents, hasJoints, hasWeights
+            )
+            val nearEnd = appendInterpolatedVertex(
+                mesh, face.endIndex, face.thirdIndex, safeWidth,
+                hasUvs, hasTangents, hasJoints, hasWeights
+            )
+            val startKey = meshPointKey(mesh.positions[face.startIndex], tolerance)
+            if (startKey == firstKey) {
+                innerFirst.add(nearStart)
+                innerSecond.add(nearEnd)
+            } else {
+                innerFirst.add(nearEnd)
+                innerSecond.add(nearStart)
+            }
+            outerTriangles.add(face.thirdIndex)
+            outerTriangles.add(nearStart)
+            outerTriangles.add(nearEnd)
+        }
+        if (innerFirst.size != 2 || innerSecond.size != 2) return false
+
+        val remaining = mutableListOf<Int>()
+        for (face in 0 until source.size / 3) {
+            if (adjacent.any { it.faceIndex == face }) continue
+            val offset = face * 3
+            remaining.add(source[offset])
+            remaining.add(source[offset + 1])
+            remaining.add(source[offset + 2])
+        }
+        remaining.addAll(outerTriangles)
+
+        val firstFaceStartsAtFirst = meshPointKey(
+            mesh.positions[firstFace.startIndex], tolerance
+        ) == firstKey
+        if (firstFaceStartsAtFirst) {
+            remaining.add(innerFirst[0]); remaining.add(innerFirst[1]); remaining.add(innerSecond[1])
+            remaining.add(innerFirst[0]); remaining.add(innerSecond[1]); remaining.add(innerSecond[0])
+        } else {
+            remaining.add(innerFirst[0]); remaining.add(innerSecond[0]); remaining.add(innerSecond[1])
+            remaining.add(innerFirst[0]); remaining.add(innerSecond[1]); remaining.add(innerFirst[1])
+        }
+
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(remaining)
+        recalculateNormals(mesh)
+        return true
+    }
+
+    /**
+     * Splits one visible boundary or manifold edge at a proportional point.
+     * This is an edge split for triangular meshes, not a quad-based loop cut.
+     */
+    fun splitEdge(mesh: MeshData, edgeIndex: Int, amount: Float = 0.5f): Boolean {
+        if (mesh.positions.size < 3) return false
+        val edges = uniqueEdges(mesh)
+        val edge = edges.getOrNull(edgeIndex) ?: return false
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (source.size < 3 || source.size % 3 != 0 ||
+            source.any { it !in mesh.positions.indices }) return false
+
+        val adjacent = directedFacesForEdge(mesh, edge, source)
+        if (adjacent.isEmpty() || adjacent.size > 2) return false
+        val sourceCount = mesh.positions.size
+        val hasUvs = mesh.texCoords0.size == sourceCount
+        val hasTangents = mesh.tangents0.size == sourceCount
+        val hasJoints = mesh.joints0.size == sourceCount
+        val hasWeights = mesh.weights0.size == sourceCount
+        val midpoint = appendInterpolatedVertex(
+            mesh, edge.first, edge.second, amount.coerceIn(0.1f, 0.9f),
+            hasUvs, hasTangents, hasJoints, hasWeights
+        )
+        val affected = adjacent.map { it.faceIndex }.toSet()
+        val next = mutableListOf<Int>()
+        for (face in 0 until source.size / 3) {
+            val offset = face * 3
+            if (face !in affected) {
+                next.add(source[offset])
+                next.add(source[offset + 1])
+                next.add(source[offset + 2])
+                continue
+            }
+            val hit = adjacent.first { it.faceIndex == face }
+            next.add(hit.startIndex); next.add(midpoint); next.add(hit.thirdIndex)
+            next.add(midpoint); next.add(hit.endIndex); next.add(hit.thirdIndex)
+        }
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(next)
+        recalculateNormals(mesh)
+        return true
+    }
+
     fun insetTriangle(mesh:MeshData,faceIndex:Int,factor:Float=0.65f):Boolean {
         val indices=if(mesh.triangleIndices.isEmpty()) mesh.positions.indices.toMutableList() else mesh.triangleIndices.toMutableList()
         val offset=faceIndex*3
