@@ -17,6 +17,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Batch vertex movement/deletion, batch face deletion, selected-edge merging, single-edge movement/welding, face extrusion/inset, normal recalculation and normal flipping.
 - Single interior manifold-edge beveling with adjacent-face orientation checks, interpolated UV/tangent/skin attributes and a transactional UI undo path.
 - Boundary/manifold triangular edge splitting with per-face midpoint attributes; this is an edge split, not a quad-based loop cut.
+- Basic UV0 editor with planar projection generation and direct UV-vertex dragging; it currently exposes only TEXCOORD_0.
 - Nested scene hierarchy display, cycle-safe parent assignment and local transform recalculation when reparenting.
 - Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
 - Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
@@ -54,7 +55,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 These are still required or need substantial validation:
 - Build verification and testing on real Android devices, including low-memory and mid-range GPUs.
 - Further transform-space verification for rotation and scale, pivot/origin tools, orthographic camera and multi-object selection.
-- Full UV editor, UV channel selection, texture painting, texture sampler/wrap metadata and broader material extensions.
+- UV island selection/seams/packing, multiple UV channels, texture painting, texture sampler/wrap metadata and broader material extensions.
 - More complete glTF behavior: additional vertex attribute sets, morph targets, advanced animation interpolation, more texture extensions and edge-case validation.
 - More complete rig editing, weight painting, IK, retargeting and GPU skinning.
 - Binary FBX support and additional interchange formats. Blender .blend files require a conversion/interchange pipeline; they are not read directly.
