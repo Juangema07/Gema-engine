@@ -750,6 +750,7 @@ class MainActivity : Activity() {
             restoringHistory = true
             project = ProjectCodec.decode(undoHistory.removeLast())
             restoringHistory = false
+            clearMeshComponentSelection()
             selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
                 ?: project.scene.nodes.firstOrNull()?.id
             pushSceneToRenderer()
@@ -768,6 +769,7 @@ class MainActivity : Activity() {
             restoringHistory = true
             project = ProjectCodec.decode(redoHistory.removeLast())
             restoringHistory = false
+            clearMeshComponentSelection()
             selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
                 ?: project.scene.nodes.firstOrNull()?.id
             pushSceneToRenderer()
@@ -1163,25 +1165,25 @@ class MainActivity : Activity() {
                     if(meshSelectionMode=="VERTEX") {
                         val vertex=renderer.pickVertex(x,y,w,h)
                         if(vertex!=null) runOnUiThread {
-                            selectedVertexIndex=vertex
-                         recordMeshComponentSelection("VERTEX", vertex)
-                         activeTab="Transform"
+                               selectedVertexIndex=vertex
+                            recordMeshComponentSelection("VERTEX", vertex)
+                            activeTab="Transform"
                             openEditor("Transform")
                         }
                     } else if(meshSelectionMode=="EDGE") {
                         val edge=pickMeshEdgeAt(x,y,w,h)
                         if(edge!=null) runOnUiThread {
-                            selectedEdgeIndex=edge
-                         recordMeshComponentSelection("EDGE", edge)
-                         activeTab="Transform"
+                               selectedEdgeIndex=edge
+                            recordMeshComponentSelection("EDGE", edge)
+                            activeTab="Transform"
                             openEditor("Transform")
                         }
                     } else {
                         val face=renderer.pickFace(x,y,w,h)
                         if(face!=null) runOnUiThread {
-                            selectedFaceIndex=face
-                         recordMeshComponentSelection("FACE", face)
-                         activeTab="Transform"
+                               selectedFaceIndex=face
+                            recordMeshComponentSelection("FACE", face)
+                            activeTab="Transform"
                             openEditor("Transform")
                         }
                     }
@@ -1653,6 +1655,7 @@ class MainActivity : Activity() {
                     navigation.addView(btn("Fusionar",{
                         recordUndo()
                         if(MeshEditing.mergeEdgeVertices(mesh,selectedEdgeIndex)) {
+                            clearMeshComponentSelection()
                             selectedEdgeIndex=0
                             pushSceneToRenderer()
                             toast("Vértices fusionados")
@@ -1697,6 +1700,7 @@ class MainActivity : Activity() {
                     faceRow.addView(btn("Extruir", {
                         recordUndo()
                         if(MeshEditing.extrudeTriangle(mesh,selectedFaceIndex,0.25f)) {
+                            clearMeshComponentSelection()
                             selectedFaceIndex=faceCount
                             pushSceneToRenderer()
                             toast("Cara extruida")
@@ -1706,6 +1710,7 @@ class MainActivity : Activity() {
                     faceRow.addView(btn("Inset", {
                         recordUndo()
                         if(MeshEditing.insetTriangle(mesh,selectedFaceIndex)) {
+                            clearMeshComponentSelection()
                             selectedFaceIndex=faceCount
                             pushSceneToRenderer()
                             toast("Inset aplicado")
@@ -1715,6 +1720,7 @@ class MainActivity : Activity() {
                     faceRow.addView(btn("Eliminar", {
                         recordUndo()
                         if(MeshEditing.deleteTriangle(mesh,selectedFaceIndex)) {
+                            clearMeshComponentSelection()
                             selectedFaceIndex=(selectedFaceIndex-1).coerceAtLeast(0)
                             pushSceneToRenderer()
                             toast("Cara eliminada")
@@ -1746,6 +1752,7 @@ class MainActivity : Activity() {
             topologyRow.addView(btn("Subdividir · uniforme", {
                 recordUndo()
                 if (MeshEditing.subdivide(mesh, 1)) {
+                    clearMeshComponentSelection()
                     selectedVertexIndex = 0
                     selectedEdgeIndex = 0
                     selectedFaceIndex = 0
@@ -1762,6 +1769,7 @@ class MainActivity : Activity() {
                 } else {
                     recordUndo()
                     if (LoopSubdivision.apply(mesh, 1, 90_000)) {
+                        clearMeshComponentSelection()
                         selectedVertexIndex = 0
                         selectedFaceIndex = 0
                         pushSceneToRenderer()
