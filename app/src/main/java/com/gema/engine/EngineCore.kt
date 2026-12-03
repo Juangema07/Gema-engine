@@ -132,15 +132,36 @@ data class CameraData(
     var farClip: Float = 1000f
 )
 
+data class PhysicsCollider(
+    var name: String = "Collider",
+    var shape: String = "BOX",
+    var center: Vec3 = Vec3(),
+    var size: Vec3 = Vec3(1f, 1f, 1f),
+    var radius: Float = 0.5f,
+    var height: Float = 1.8f,
+    var enabled: Boolean = true,
+    var isTrigger: Boolean = false
+)
+
 data class PhysicsBody(
     var mass: Float = 1f,
     var useGravity: Boolean = true,
     var isStatic: Boolean = false,
     var velocity: Vec3 = Vec3(),
     var restitution: Float = 0.15f,
-    var collisionShape: String = "SPHERE",
+    var collisionShape: String = "BOX",
     var colliderRadius: Float = 0.5f,
-    var friction: Float = 0.45f
+    var friction: Float = 0.45f,
+    var bodyType: String = "DYNAMIC",
+    var colliders: MutableList<PhysicsCollider> = mutableListOf(),
+    var colliderCenter: Vec3 = Vec3(),
+    var colliderSize: Vec3 = Vec3(1f, 1f, 1f),
+    var colliderHeight: Float = 1.8f,
+    var angularVelocity: Vec3 = Vec3(),
+    var linearDamping: Float = 0.02f,
+    var angularDamping: Float = 0.08f,
+    var collisionLayer: Int = 1,
+    var collisionMask: Int = -1
 )
 
 data class SceneNode(
@@ -216,15 +237,37 @@ object GmeCodec {
                     .put("baseColorAlpha", node.material.baseColorAlpha.toDouble()))
                 .put("parentId", node.parentId)
             node.physics?.let { body ->
+                val colliders = JSONArray()
+                body.colliders.forEach { collider ->
+                    colliders.put(JSONObject()
+                        .put("name", collider.name)
+                        .put("shape", collider.shape)
+                        .put("center", vecToJson(collider.center))
+                        .put("size", vecToJson(collider.size))
+                        .put("radius", collider.radius.toDouble())
+                        .put("height", collider.height.toDouble())
+                        .put("enabled", collider.enabled)
+                        .put("trigger", collider.isTrigger))
+                }
                 item.put("physics", JSONObject()
                     .put("mass", body.mass.toDouble())
                     .put("gravity", body.useGravity)
                     .put("static", body.isStatic)
                     .put("velocity", vecToJson(body.velocity))
                     .put("restitution", body.restitution.toDouble())
-                    .put("collisionShape",body.collisionShape)
-                    .put("colliderRadius",body.colliderRadius.toDouble())
-                    .put("friction",body.friction.toDouble()))
+                    .put("collisionShape", body.collisionShape)
+                    .put("colliderRadius", body.colliderRadius.toDouble())
+                    .put("friction", body.friction.toDouble())
+                    .put("bodyType", body.bodyType)
+                    .put("colliders", colliders)
+                    .put("colliderCenter", vecToJson(body.colliderCenter))
+                    .put("colliderSize", vecToJson(body.colliderSize))
+                    .put("colliderHeight", body.colliderHeight.toDouble())
+                    .put("angularVelocity", vecToJson(body.angularVelocity))
+                    .put("linearDamping", body.linearDamping.toDouble())
+                    .put("angularDamping", body.angularDamping.toDouble())
+                    .put("collisionLayer", body.collisionLayer)
+                    .put("collisionMask", body.collisionMask))
             }
             node.mesh?.let { mesh ->
                 val vertices = JSONArray()
@@ -322,15 +365,40 @@ object GmeCodec {
                 )
             }
             item.optJSONObject("physics")?.let { p ->
+                val collidersJson = p.optJSONArray("colliders") ?: JSONArray()
+                val colliders = mutableListOf<PhysicsCollider>()
+                for (colliderIndex in 0 until collidersJson.length()) {
+                    val value = collidersJson.optJSONObject(colliderIndex) ?: continue
+                    colliders.add(PhysicsCollider(
+                        name = value.optString("name", "Collider " + (colliderIndex + 1)),
+                        shape = value.optString("shape", "BOX").uppercase(),
+                        center = vecFromJson(value.optJSONObject("center")),
+                        size = value.optJSONObject("size")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f),
+                        radius = value.optDouble("radius", 0.5).toFloat().coerceIn(0.01f, 1000f),
+                        height = value.optDouble("height", 1.8).toFloat().coerceAtLeast(0.02f),
+                        enabled = value.optBoolean("enabled", true),
+                        isTrigger = value.optBoolean("trigger", false)
+                    ))
+                }
                 node.physics = PhysicsBody(
                     mass = max(0.001f, p.optDouble("mass", 1.0).toFloat()),
                     useGravity = p.optBoolean("gravity", true),
                     isStatic = p.optBoolean("static", false),
                     velocity = vecFromJson(p.optJSONObject("velocity")),
                     restitution = p.optDouble("restitution", 0.15).toFloat().coerceIn(0f, 1f),
-                    collisionShape = p.optString("collisionShape","SPHERE"),
-                    colliderRadius = p.optDouble("colliderRadius",0.5).toFloat().coerceIn(0.01f,1000f),
-                    friction = p.optDouble("friction",0.45).toFloat().coerceIn(0f,1f)
+                    collisionShape = p.optString("collisionShape", "BOX").uppercase(),
+                    colliderRadius = p.optDouble("colliderRadius", 0.5).toFloat().coerceIn(0.01f, 1000f),
+                    friction = p.optDouble("friction", 0.45).toFloat().coerceIn(0f, 1f),
+                    bodyType = p.optString("bodyType", if (p.optBoolean("static", false)) "STATIC" else "DYNAMIC").uppercase(),
+                    colliders = colliders,
+                    colliderCenter = p.optJSONObject("colliderCenter")?.let { vecFromJson(it) } ?: Vec3(),
+                    colliderSize = p.optJSONObject("colliderSize")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f),
+                    colliderHeight = p.optDouble("colliderHeight", 1.8).toFloat().coerceAtLeast(0.02f),
+                    angularVelocity = vecFromJson(p.optJSONObject("angularVelocity")),
+                    linearDamping = p.optDouble("linearDamping", 0.02).toFloat().coerceAtLeast(0f),
+                    angularDamping = p.optDouble("angularDamping", 0.08).toFloat().coerceAtLeast(0f),
+                    collisionLayer = p.optInt("collisionLayer", 1),
+                    collisionMask = p.optInt("collisionMask", -1)
                 )
             }
             item.optJSONObject("mesh")?.let { m ->
