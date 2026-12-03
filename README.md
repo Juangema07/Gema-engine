@@ -19,7 +19,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Boundary/manifold triangular edge splitting with per-face midpoint attributes; this is an edge split, not a quad-based loop cut.
 - Basic UV0 editor with planar projection, UV-island detection from geometric edge continuity and matching UV endpoints, island selection and dragging, uniform scaling/rotation and simple grid packing; it currently exposes only TEXCOORD_0.
 - Per-object non-destructive modifier stacks persisted in .gme, previewed in the viewport and included in selected-mesh and full-scene exports; currently supports uniform subdivision, Loop subdivision and Laplacian smoothing.
-- Modifier stacks support enable/disable, reordering, bounded iteration/strength controls, undoable destructive application and vertex-budget checks.
+- Modifier stacks support enable/disable, reordering, bounded iteration/strength controls, cached preview evaluation by geometry/stack signature, undoable destructive application and vertex-budget checks.
 - Nested scene hierarchy display, cycle-safe parent assignment and local transform recalculation when reparenting.
 - Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
 - Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
@@ -63,7 +63,7 @@ These are still required or need substantial validation:
 - Binary FBX support and additional interchange formats. Blender .blend files require a conversion/interchange pipeline; they are not read directly.
 - Shadows, environment maps, screen-space ambient occlusion, bloom and a fuller post-processing/render pipeline.
 - 2D/3D compositing, vector and text layers, video timeline and MP4 export.
-- Quad-based loop cuts, bevel/solidify and other advanced modifier types, cached evaluation, UV seam authoring and broader multi-object modeling workflows.
+- Quad-based loop cuts, bevel/solidify and other advanced modifier types, UV seam authoring and broader multi-object modeling workflows.
 
 Gema Engine is not currently a replacement for Prisma3D, Blender or a general-purpose game engine. Feature presence in the source does not imply full production readiness.
 
