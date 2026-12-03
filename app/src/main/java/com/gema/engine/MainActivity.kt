@@ -2192,77 +2192,142 @@ class MainActivity : Activity() {
     }
 
     private fun materialsPanel() {
-        val node = selectedNode() ?: run { section("Materiales", "Selecciona un objeto"); return }
-        section("Materiales y texturas", node.name)
-        panel.addView(text("Color base", 11f, MUTED))
-        val colors = listOf(0xffdbe5ef.toInt(),0xff55c7ed.toInt(),0xffffa45b.toInt(),0xff9b82ef.toInt(),
-            0xff62d6a1.toInt(),0xffe76f8a.toInt(),0xfff0d36a.toInt(),0xff596a7c.toInt())
+        val node = selectedNode() ?: run {
+            section("Material", "Selecciona una malla en el visor o en la escena")
+            return
+        }
+        section("Material", node.name)
+
+        panel.addView(text("COLOR Y TEXTURA PRINCIPAL", 8f, MUTED, true))
+        val colors = listOf(
+            0xffd8d8d8.toInt(), 0xffe7a34c.toInt(), 0xff65a7d8.toInt(),
+            0xff75b88b.toInt(), 0xffc77c91.toInt(), 0xff9985c9.toInt(),
+            0xfff0d36a.toInt(), 0xff454545.toInt()
+        )
         val swatches = LinearLayout(this)
         colors.forEach { color ->
             val b = btn("●", {
                 recordUndo()
-                node.material.baseColor = Vec3(Color.red(color)/255f,Color.green(color)/255f,Color.blue(color)/255f)
+                node.material.baseColor = Vec3(
+                    Color.red(color) / 255f,
+                    Color.green(color) / 255f,
+                    Color.blue(color) / 255f
+                )
                 pushSceneToRenderer()
             })
-            b.setTextColor(color); swatches.addView(b, LinearLayout.LayoutParams(0,dp(40),1f))
+            b.setTextColor(color)
+            swatches.addView(b, LinearLayout.LayoutParams(0, dp(30), 1f))
         }
         panel.addView(swatches)
-        panel.addView(text("Rugosidad  %.2f".format(node.material.roughness), 11f, MUTED))
-        panel.addView(SeekBar(this).apply {
-            max=100; progress=(node.material.roughness*100).toInt()
-            setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { node.material.roughness=v/100f }
-                override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
-            })
-        })
-        panel.addView(text("Metallicidad  %.2f".format(node.material.metallic), 11f, MUTED))
-        panel.addView(SeekBar(this).apply {
-            max=100; progress=(node.material.metallic*100).toInt()
-            setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { node.material.metallic=v/100f }
-                override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
-            })
-        })
-        panel.addView(text("Intensidad de oclusión  %.2f".format(node.material.occlusionStrength),11f,MUTED))
-        panel.addView(SeekBar(this).apply {
-            max=100;progress=(node.material.occlusionStrength*100).toInt()
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { node.material.occlusionStrength=v/100f }
-                override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
-            })
-        })
-        panel.addView(text("Opacidad  %.2f".format(node.material.baseColorAlpha),11f,MUTED))
-        panel.addView(SeekBar(this).apply {
-            max=100; progress=(node.material.baseColorAlpha*100).toInt()
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { node.material.baseColorAlpha=v/100f }
-                override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
-            })
-        })
-        panel.addView(btn("Modo alpha: " + node.material.alphaMode, {
-            recordUndo()
-            node.material.alphaMode=when(node.material.alphaMode) { "OPAQUE" -> "BLEND"; "BLEND" -> "MASK"; else -> "OPAQUE" }
-            openEditor("Materials")
-        }))
-        val textureButtons=LinearLayout(this)
-        listOf("BASE_COLOR" to "Albedo","NORMAL" to "Normal","METALLIC_ROUGHNESS" to "Metal/Rough",
-            "OCCLUSION" to "AO","EMISSIVE" to "Emisión").forEach { slot ->
-            textureButtons.addView(btn("+ " + slot.second, { openTexturePicker(slot.first) }),
-                LinearLayout.LayoutParams(0,dp(40),1f))
+
+        panel.addView(btn("Elegir textura de color…", {
+            openTexturePicker("BASE_COLOR")
+        }, true))
+        val baseTexture = node.material.baseColorTextureUri ?: project.textureUris[node.id]
+        panel.addView(text(
+            if (baseTexture.isNullOrBlank()) "Sin textura principal" else "Textura principal aplicada",
+            8f, MUTED
+        ))
+        if (!baseTexture.isNullOrBlank()) {
+            panel.addView(btn("Quitar textura principal", {
+                recordUndo()
+                node.material.baseColorTextureUri = null
+                project.textureUris.remove(node.id)
+                pushSceneToRenderer()
+                openEditor("Materials")
+            }))
         }
-        panel.addView(textureButtons)
-        val status=buildList {
-            if(node.material.baseColorTextureUri!=null || project.textureUris[node.id]!=null) add("Albedo")
-            if(node.material.normalTextureUri!=null) add("Normal")
-            if(node.material.metallicRoughnessTextureUri!=null) add("Metal/Rough")
-            if(node.material.occlusionTextureUri!=null) add("AO")
-            if(node.material.emissiveTextureUri!=null) add("Emisión")
-        }.joinToString(" · ")
-        panel.addView(text(if(status.isBlank()) "Sin mapas de textura asignados." else "Mapas: " + status,10f,MUTED))
+
+        panel.addView(btn(
+            if (materialAdvanced) "▾ Ocultar opciones avanzadas" else "▸ Opciones avanzadas",
+            {
+                materialAdvanced = !materialAdvanced
+                openEditor("Materials")
+            },
+            materialAdvanced
+        ))
+
+        if (!materialAdvanced) {
+            panel.addView(text(
+                "Flujo sencillo: elige un color o asigna una imagen como textura del material. Los mapas adicionales se encuentran en Opciones avanzadas.",
+                8f, MUTED
+            ))
+            return
+        }
+
+        panel.addView(text("SUPERFICIE PBR", 8f, MUTED, true))
+        fun addMaterialSlider(
+            label: String,
+            initial: Float,
+            setter: (Float) -> Unit
+        ) {
+            val valueLabel = text("$label  %.2f".format(initial), 8.5f, MUTED)
+            panel.addView(valueLabel)
+            panel.addView(SeekBar(this).apply {
+                max = 100
+                progress = (initial.coerceIn(0f, 1f) * 100).toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val normalized = value / 100f
+                        setter(normalized)
+                        valueLabel.text = "$label  %.2f".format(normalized)
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { pushSceneToRenderer() }
+                })
+            })
+        }
+        addMaterialSlider("Rugosidad", node.material.roughness) { node.material.roughness = it }
+        addMaterialSlider("Metallicidad", node.material.metallic) { node.material.metallic = it }
+        addMaterialSlider("Oclusión", node.material.occlusionStrength) { node.material.occlusionStrength = it }
+        addMaterialSlider("Opacidad", node.material.baseColorAlpha) { node.material.baseColorAlpha = it }
+
+        panel.addView(btn("Modo alfa: " + node.material.alphaMode, {
+            recordUndo()
+            node.material.alphaMode = when (node.material.alphaMode) {
+                "OPAQUE" -> "MASK"
+                "MASK" -> "BLEND"
+                else -> "OPAQUE"
+            }
+            openEditor("Materials")
+        }, node.material.alphaMode != "OPAQUE"))
+
+        panel.addView(text("MAPAS AVANZADOS", 8f, MUTED, true))
+        val slots = listOf(
+            "NORMAL" to "Normal",
+            "METALLIC_ROUGHNESS" to "Metal / Rough",
+            "OCCLUSION" to "AO",
+            "EMISSIVE" to "Emisión"
+        )
+        slots.forEach { (slot, label) ->
+            val current = when (slot) {
+                "NORMAL" -> node.material.normalTextureUri
+                "METALLIC_ROUGHNESS" -> node.material.metallicRoughnessTextureUri
+                "OCCLUSION" -> node.material.occlusionTextureUri
+                else -> node.material.emissiveTextureUri
+            }
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(text(label + if (current.isNullOrBlank()) "  ·  Sin mapa" else "  ·  Asignado",
+                8f, MUTED), LinearLayout.LayoutParams(0, dp(32), 1f))
+            row.addView(btn("Cargar…", { openTexturePicker(slot) }))
+            row.addView(btn("×", {
+                recordUndo()
+                when (slot) {
+                    "NORMAL" -> node.material.normalTextureUri = null
+                    "METALLIC_ROUGHNESS" -> node.material.metallicRoughnessTextureUri = null
+                    "OCCLUSION" -> node.material.occlusionTextureUri = null
+                    else -> node.material.emissiveTextureUri = null
+                }
+                pushSceneToRenderer()
+                openEditor("Materials")
+            }, !current.isNullOrBlank()))
+            panel.addView(row)
+        }
+        panel.addView(text(
+            "Las imágenes se cargan desde Archivos y se incrustan en los mapas del material. Para exportar escenas con texturas vinculadas, usa Exportar escena OBJ + MTL o GLB.",
+            8f, MUTED
+        ))
     }
 
     private fun animationPanel() {
