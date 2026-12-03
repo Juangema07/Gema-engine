@@ -2711,6 +2711,145 @@ class MainActivity : Activity() {
         panel.addView(text("Interpolación LINEAR y STEP por canal. Las curvas CUBICSPLINE importadas se aproximan por LINEAR; el editor de curvas todavía está pendiente.",10f,MUTED))
     }
 
+    private fun softBodyPanel(node: SceneNode) {
+        val mesh = node.mesh
+        panel.addView(text("TELA Y SUPERFICIES FLEXIBLES", 8f, MUTED, true))
+        if (mesh == null || mesh.positions.size < 3) {
+            panel.addView(text("Este objeto no contiene una malla que pueda simularse.", 8f, MUTED))
+            return
+        }
+        val current = node.softBody
+        panel.addView(btn(
+            if (current == null) "＋ Activar simulación de tela" else if (current.enabled) "Tela · Simulación activa" else "Tela · Simulación pausada",
+            {
+                recordUndo()
+                if (node.softBody == null) {
+                    node.softBody = SoftBodySettings(
+                        restPositions = mesh.positions.map { it.copy() }.toMutableList()
+                    )
+                } else {
+                    node.softBody!!.enabled = !node.softBody!!.enabled
+                }
+                pushSceneToRenderer()
+                openEditor("Physics")
+            },
+            current?.enabled == true || current == null
+        ))
+        val soft = node.softBody ?: return
+
+        fun addSoftSlider(
+            label: String,
+            value: Float,
+            maxValue: Float,
+            formatter: (Float) -> String,
+            setter: (Float) -> Unit
+        ) {
+            val valueLabel = text(formatter(value), 8f, MUTED)
+            panel.addView(valueLabel)
+            panel.addView(SeekBar(this).apply {
+                max = 100
+                progress = (value.coerceIn(0f, maxValue) / maxValue.coerceAtLeast(0.001f) * 100f).toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val result = maxValue * progress / 100f
+                        setter(result)
+                        valueLabel.text = formatter(result)
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
+                })
+            })
+        }
+
+        addSoftSlider(
+            "Rigidez estructural  %.2f".format(soft.stiffness),
+            soft.stiffness, 1f,
+            { "Rigidez estructural  %.2f".format(it) }
+        ) { soft.stiffness = it }
+        addSoftSlider(
+            "Amortiguación  %.3f".format(soft.damping),
+            soft.damping, 0.5f,
+            { "Amortiguación  %.3f".format(it) }
+        ) { soft.damping = it }
+        addSoftSlider(
+            "Escala de gravedad  %.2f".format(soft.gravityScale),
+            soft.gravityScale.coerceIn(0f, 2f), 2f,
+            { "Escala de gravedad  %.2f".format(it) }
+        ) { soft.gravityScale = it }
+
+        panel.addView(text(
+            "Iteraciones del solver: " + soft.solverIterations,
+            8f, MUTED
+        ))
+        val iterations = LinearLayout(this)
+        listOf(4, 8, 12, 16, 24).forEach { value ->
+            iterations.addView(btn(value.toString(), {
+                recordUndo()
+                soft.solverIterations = value
+                openEditor("Physics")
+            }, soft.solverIterations == value), LinearLayout.LayoutParams(0, dp(28), 1f))
+        }
+        panel.addView(iterations)
+
+        val anchors = LinearLayout(this)
+        anchors.addView(btn("Anclar borde superior", {
+            recordUndo()
+            if (soft.restPositions.size != mesh.positions.size) {
+                soft.restPositions.clear()
+                soft.restPositions.addAll(mesh.positions.map { it.copy() })
+            }
+            val highest = soft.restPositions.maxOfOrNull { it.y }
+            if (highest != null) {
+                val threshold = 0.0001f
+                val pins = soft.restPositions.indices.filter {
+                    highest - soft.restPositions[it].y <= threshold
+                }
+                soft.pinnedVertices.clear()
+                soft.pinnedVertices.addAll(pins)
+                soft.previousPositions.clear()
+                soft.previousPositions.addAll(mesh.positions.map { it.copy() })
+                toast(pins.size.toString() + " vértices anclados.")
+            }
+            openEditor("Physics")
+        }))
+        anchors.addView(btn("Anclar vértice", {
+            if (selectedVertexIndex !in mesh.positions.indices) {
+                toast("Selecciona un vértice en modo edición primero.")
+            } else {
+                recordUndo()
+                if (selectedVertexIndex !in soft.pinnedVertices) soft.pinnedVertices.add(selectedVertexIndex)
+                openEditor("Physics")
+            }
+        }))
+        panel.addView(anchors)
+        val anchorActions = LinearLayout(this)
+        anchorActions.addView(btn("Soltar anclajes", {
+            recordUndo()
+            soft.pinnedVertices.clear()
+            openEditor("Physics")
+        }))
+        anchorActions.addView(btn("Restablecer forma", {
+            recordUndo()
+            if (soft.restPositions.size == mesh.positions.size) {
+                mesh.positions.indices.forEach { index ->
+                    mesh.positions[index] = soft.restPositions[index].copy()
+                }
+                soft.previousPositions.clear()
+                soft.previousPositions.addAll(mesh.positions.map { it.copy() })
+                pushSceneToRenderer()
+                toast("Forma inicial restaurada.")
+            } else {
+                toast("La topología cambió; vuelve a generar la forma inicial.")
+            }
+        }))
+        panel.addView(anchorActions)
+        panel.addView(text(
+            "Solver ligero de masas y resortes en aristas. Incluye gravedad, amortiguación, anclajes y suelo plano. No incluye autocolisión, colisión de tela con otros cuerpos, viento ni resortes de flexión; no equivale todavía al sistema Cloth/XPBD de Blender.",
+            8f, MUTED
+        ))
+    }
+
     private fun physicsPanel() {
         val node = selectedNode() ?: run {
             section("Física", "Selecciona un objeto de la escena")
@@ -2740,6 +2879,7 @@ class MainActivity : Activity() {
             },
             true
         ))
+        softBodyPanel(node)
         val activeBody = node.physics ?: return
         if (activeBody.colliders.isEmpty()) {
             activeBody.colliders.add(
