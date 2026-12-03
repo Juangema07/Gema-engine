@@ -3,6 +3,9 @@ name: Android APK
 # Android builds are deliberately manual on this development branch.
 # This prevents source edits from silently starting Gradle builds or releases.
 on:
+  push:
+    branches:
+      - editor-workspace-overhaul
   workflow_dispatch:
 
 permissions:
