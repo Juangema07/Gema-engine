@@ -15,6 +15,8 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Primitive creation and mesh editing for vertices, visible edges and triangular faces.
 - Viewport component selection overlays and multi-selection for vertices, edges and faces.
 - Batch vertex movement/deletion, batch face deletion, selected-edge merging, single-edge movement/welding, face extrusion/inset, normal recalculation and normal flipping.
+- Single interior manifold-edge beveling with adjacent-face orientation checks, interpolated UV/tangent/skin attributes and a transactional UI undo path.
+- Boundary/manifold triangular edge splitting with per-face midpoint attributes; this is an edge split, not a quad-based loop cut.
 - Nested scene hierarchy display, cycle-safe parent assignment and local transform recalculation when reparenting.
 - Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
 - Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
@@ -58,7 +60,7 @@ These are still required or need substantial validation:
 - Binary FBX support and additional interchange formats. Blender .blend files require a conversion/interchange pipeline; they are not read directly.
 - Shadows, environment maps, screen-space ambient occlusion, bloom and a fuller post-processing/render pipeline.
 - 2D/3D compositing, vector and text layers, video timeline and MP4 export.
-- Bevel, loop cuts, non-destructive modifier stacks and broader multi-object modeling workflows.
+- Quad-based loop cuts, non-destructive modifier stacks and broader multi-object modeling workflows.
 
 Gema Engine is not currently a replacement for Prisma3D, Blender or a general-purpose game engine. Feature presence in the source does not imply full production readiness.
 
