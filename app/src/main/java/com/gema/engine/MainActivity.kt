@@ -2605,7 +2605,7 @@ class MainActivity : Activity() {
         ), LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(6) })
 
         if (node.modifiers.isEmpty()) {
-            panel.addView(text("Todavía no hay modificadores. Añade subdivisión o suavizado para generar una vista previa no destructiva.",
+            panel.addView(text("Todavía no hay modificadores. Añade subdivisión, suavizado o espejo para generar una vista previa no destructiva.",
                 11f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             return
         }
@@ -2663,6 +2663,10 @@ class MainActivity : Activity() {
                     modifier.mergeCenter
                 ), LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(7) })
                 card.addView(mirrorSettings)
+                card.addView(text(
+                    "Pensado para modelar desde media geometría. La soldadura une los vértices que estén cerca del plano elegido.",
+                    9f, MUTED
+                ))
             } else {
                 val settings = LinearLayout(this)
                 settings.addView(btn("Iteraciones −", {
@@ -2733,7 +2737,7 @@ class MainActivity : Activity() {
         }
 
         panel.addView(text(
-            "La vista previa evalúa la pila en orden. Subdivisión, Loop y Suavizado están disponibles; cada operación tiene límites para proteger la memoria del móvil.",
+            "La vista previa evalúa la pila en orden: Subdivisión, Loop, Suavizado y Espejo. Cada operación tiene límites para proteger la memoria del móvil.",
             9f, MUTED
         ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         panel.addView(btn("Aplicar pila a la malla · destructivo", {
