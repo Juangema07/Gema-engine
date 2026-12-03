@@ -2733,6 +2733,12 @@ class MainActivity : Activity() {
             refreshIslandLabel(selectedUvIslandIndex)
         } else refreshSelectionLabel(selectedUvIndex)
         panel.addView(selectionLabel, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(6) })
+        if (uvSelectionMode == "ISLAND" && selectedUvIsland?.sharedVertexIndices?.isNotEmpty() == true) {
+            panel.addView(text(
+                "Esta isla comparte índices de vértices con otra. Se bloquean sus transformaciones para evitar modificar ambas islas a la vez.",
+                9f, 0xffffc477.toInt()
+            ), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
 
         panel.addView(UvMapEditorView(
             this,
@@ -2813,7 +2819,7 @@ class MainActivity : Activity() {
                     .setMessage("Coloca las islas en celdas dentro del espacio 0–1. El empaquetado es uniforme y sencillo; no optimiza la densidad de texeles.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Empaquetar") { _, _ ->
-                        applyUvOperation("Islas empaquetadas en la cuadrícula 0–1.", "No se pudieron empaquetar las islas.") {
+                        applyUvOperation("Islas empaquetadas en la cuadrícula 0–1.", "No se pudieron empaquetar: hay islas que comparten índices de vértices.") {
                             UvEditing.packGrid(mesh, 0.025f)
                         }
                     }
