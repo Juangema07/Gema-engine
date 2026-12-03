@@ -1821,9 +1821,22 @@ class MainActivity : Activity() {
             when (transformMode) {
                 "MOVE" -> {
                     val amount = snapDelta(axis, delta * 1.6f, 0.25f)
-                    helper.position.x += axisDirection.x * amount
-                    helper.position.y += axisDirection.y * amount
-                    helper.position.z += axisDirection.z * amount
+                    when (id.substringBefore(":")) {
+                        "CAMERA" -> {
+                            helper.position.x += axisDirection.x * amount
+                            helper.position.y += axisDirection.y * amount
+                            helper.position.z += axisDirection.z * amount
+                        }
+                        "LIGHT" -> {
+                            val index = id.substringAfter(":").toIntOrNull() ?: -1
+                            project.lights.getOrNull(index)?.let { light ->
+                                light.position.x += axisDirection.x * amount
+                                light.position.y += axisDirection.y * amount
+                                light.position.z += axisDirection.z * amount
+                                normalizeLightDirection(light)
+                            }
+                        }
+                    }
                 }
                 "ROTATE" -> {
                     val amount = snapDelta(axis, delta * 90f, 15f)
