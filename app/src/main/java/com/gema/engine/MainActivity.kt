@@ -978,6 +978,46 @@ class MainActivity : Activity() {
         }
         body.addView(templateRow)
 
+        body.addView(text("Biblioteca de plantillas", 16f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(16) })
+        body.addView(text("Más puntos de partida se activarán cuando sus flujos de trabajo estén implementados.",
+            10f, MUTED))
+        val futureTemplates = listOf(
+            Triple("Personaje 3D", "Rig y malla de inicio", "CHARACTER"),
+            Triple("Entorno 3D", "Escena y elementos de entorno", "FOREST"),
+            Triple("Vehículo", "Modelo y jerarquía inicial", "CAR"),
+            Triple("Mundo Sci-Fi", "Escenario futurista", "SPACE")
+        )
+        for (index in futureTemplates.indices step 2) {
+            val row = LinearLayout(this).apply { gravity = Gravity.TOP }
+            for (offset in 0..1) {
+                val itemIndex = index + offset
+                if (itemIndex >= futureTemplates.size) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f)
+                        .apply { leftMargin = dp(9) })
+                    continue
+                }
+                val item = futureTemplates[itemIndex]
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(9), dp(9), dp(9), dp(9))
+                    background = panelBackground()
+                    alpha = 0.68f
+                }
+                card.addView(ProjectArtworkView(this, item.third),
+                    LinearLayout.LayoutParams(-1, dp(92)))
+                card.addView(text(item.first, 12f, TEXT, true),
+                    LinearLayout.LayoutParams(-1, dp(28)).apply { topMargin = dp(4) })
+                card.addView(text(item.second, 9f, MUTED))
+                card.addView(text("PRÓXIMAMENTE", 8f, ACCENT, true),
+                    LinearLayout.LayoutParams(-1, dp(20)).apply { topMargin = dp(3) })
+                row.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (offset > 0) leftMargin = dp(9)
+                })
+            }
+            body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+
         val technicalInfo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(12), dp(13), dp(12))
