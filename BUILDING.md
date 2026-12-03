@@ -1,4 +1,4 @@
-# Building Gema Engine 0.3.0-dev for Android
+# Building Gema Engine V4 0.4.0-dev for Android
 
 This guide builds the **debug APK** from the checked-out source. It does not publish a GitHub release.
 
@@ -17,16 +17,16 @@ The project currently has no Gradle Wrapper files, so use an installed Gradle 8.
 In a terminal:
 
 ```bash
-git clone https://github.com/juangemapro/Gema-engine.git
+git clone https://github.com/Juangema07/Gema-engine.git
 cd Gema-engine
-git switch prisma-parity-dev
+git switch studio-3d-foundation
 ```
 
 If you already cloned it:
 
 ```bash
 git fetch origin
-git switch prisma-parity-dev
+git switch studio-3d-foundation
 git pull --ff-only origin prisma-parity-dev
 ```
 

@@ -4393,7 +4393,7 @@ class MainActivity : Activity() {
         if (track==null) { track=AnimationTrack(node.id); clip.tracks.add(track) }
         track.keys.removeAll { kotlin.math.abs(it.time-currentTime)<0.001f }
         track.keys.add(TransformKeyframe(currentTime,node.transform.position.copy(),node.transform.rotationEuler.copy(),node.transform.scale.copy()))
-        track.keys.sortBy { it.time }; updateTimelineUi(); toast("Keyframe añadido")
+        track.keys.sortBy { it.time }; updateTimelineUi(); updateWideTimelineTracks(); toast("Keyframe añadido")
     }
     private fun updateTimelineUi() {
         val duration = activeClip().duration.coerceAtLeast(0.01f)
@@ -4403,7 +4403,6 @@ class MainActivity : Activity() {
         wideTimelineLabel?.text = "%.2f s / %.1f s".format(currentTime, duration)
         wideTimelineSeek?.progress = ((currentTime / duration) * 1000).toInt().coerceIn(0, 1000)
         timelinePlayButton?.text = if (playing) "Ⅱ" else "▶"
-        updateWideTimelineTracks()
     }
     private fun togglePlayback() { playing=!playing; updateLoop(); if(activeTab=="Animation") openEditor("Animation") }
     private fun togglePhysics() { simulating=!simulating; updateLoop(); if(activeTab=="Physics") openEditor("Physics") }

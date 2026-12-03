@@ -103,3 +103,16 @@ The result is a debug APK, not a signed production release. Compilation still ne
 3. Combine 2D and 3D creation and compositing.
 4. Expand into a local multimedia development environment with scripting and shader tools.
 5. Add an AI assistant that can operate and extend the engine through explicit, safe tools.
+
+
+## V4 interface rebuild
+
+- Landscape-first Android workspace with immersive status/navigation bars hidden during editor use.
+- Compact top command bar for editor modes, undo/redo, save and dock visibility.
+- Dedicated left tool rail, independent scene hierarchy, central 3D viewport and right inspector.
+- Collapsible hierarchy, inspector, timeline and console; viewport-maximize mode.
+- Bottom animation timeline with transport, time scrubbing and visible keyframe lanes, plus a console dock.
+- Redesigned home, project library and new-project flow to use a desktop-style horizontal shell.
+- Keyboard shortcuts when a hardware keyboard is connected: G move, R rotate, S scale, Space playback, Ctrl+S save, Ctrl+Z undo and Ctrl+Y redo.
+
+V4 remains an early development build. The game runtime, debugger, build pipeline and several advanced editor panels are not yet implemented; their navigation entries are informational and do not represent completed functionality.
