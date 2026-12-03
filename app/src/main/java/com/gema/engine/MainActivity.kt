@@ -2448,6 +2448,22 @@ class MainActivity : Activity() {
                     toast("La malla superaría el límite seguro de geometría.")
                 }
             }))
+            topologyRow.addView(btn("Suavizar", {
+                recordUndo()
+                if (MeshEditing.smooth(mesh, 1, 0.35f)) {
+                    pushSceneToRenderer()
+                    toast("Suavizado de malla aplicado.")
+                    openEditor("Transform")
+                } else toast("La malla no tiene suficiente geometría para suavizar.")
+            }))
+            topologyRow.addView(btn("Suavizar ×3", {
+                recordUndo()
+                if (MeshEditing.smooth(mesh, 3, 0.35f)) {
+                    pushSceneToRenderer()
+                    toast("Tres pasadas de suavizado aplicadas.")
+                    openEditor("Transform")
+                } else toast("La malla no tiene suficiente geometría para suavizar.")
+            }))
             topologyRow.addView(btn("Recalcular normales", {
                 recordUndo(); MeshEditing.recalculateNormals(mesh); pushSceneToRenderer(); toast("Normales recalculadas")
             }))
