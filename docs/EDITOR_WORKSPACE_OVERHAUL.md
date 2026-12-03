@@ -61,7 +61,7 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 ### Physics and simulation
 - Physics bodies now have independent compound BOX, SPHERE and CAPSULE colliders, with optional static triangle-MESH colliders. Each collider stores its own center, local rotation, dimensions/radius/height, enabled state and trigger flag; collider settings are saved in the native project.
 - Primitive colliders can be auto-fitted from mesh bounds and then edited independently. Static MESH colliders use the model's source triangles (capped at 20,000 triangles for mobile cost); a viewport debug overlay shows the active collider volumes and mesh wireframe.
-- Rigid bodies expose Static, Kinematic and Dynamic modes, gravity, mass, restitution, friction, linear/angular damping, collision layers and masks.
+- Rigid bodies expose Static, Kinematic and Dynamic modes, world gravity plus per-body gravity scale, mass, restitution, friction, linear/angular damping, collision layers and masks.
 - The solver uses a 120 Hz fixed-step accumulator with bounded substeps. It supports sphere/sphere, sphere/oriented-box, oriented-box/oriented-box (15-axis SAT), capsule/sphere, capsule/capsule and capsule/box contacts, and static triangle-mesh contacts against spheres, capsules and boxes, plus a ground plane.
 - Compound body contacts support trigger overlap collection. Trigger overlaps are currently available inside the physics world; they are not yet delivered to a visual event graph or scripting callbacks.
 - Saved body-to-body constraints include Point (coincident anchors), Distance and Spring joints. Springs expose rest length, stiffness and damping.
@@ -158,9 +158,11 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - The Physics inspector exposes `Malla` alongside Box, Sphere and Capsule. It only allows this shape on static bodies; dynamic/kinematic bodies are directed to primitive colliders.
 - The custom solver now resolves static triangle-mesh contacts against sphere, capsule and oriented-box colliders, including trigger overlap handling through the existing contact pipeline.
 - Mesh queries have an object bounds rejection and per-triangle bounds rejection before closest-point testing. The current implementation caps generated collision triangles at 20,000.
+- Compound collider pairs now pass through a world-AABB broad phase before their shape-specific narrow-phase test, reducing unnecessary triangle/shape tests for separated bodies.
 - Mesh collision uses the actual model geometry rather than a generated bounding box. It is intentionally a static-world option; dynamic concave mesh simulation is not supported.
 - Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
 - Added Split Face: duplicates the selected triangle's corner vertices and all available per-vertex attributes, disconnecting that face from adjacent triangles without changing its visible shape.
+- The Physics inspector exposes per-body gravity scale (0× to 5×), persisted in the native scene format; older files default to 1×.
 - Existing face tools include triangle extrude, inset, delete, selected-face subdivision, global triangle subdivision, smoothing and normal recalculation.
 - The cloth panel exposes a bending-strength control. Bending links are derived from opposite vertices across shared triangle edges and are rebuilt when mesh topology changes.
 - Physics world gravity and solver iteration quality are now project settings saved in the native project file; older projects default to Earth gravity and eight solver iterations.
