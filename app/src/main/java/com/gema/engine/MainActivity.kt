@@ -1,6 +1,7 @@
 package com.gema.engine
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
@@ -781,6 +782,11 @@ class MainActivity : Activity() {
     private var textureTarget: String? = null
     private var textureSlotTarget: String = "BASE_COLOR"
     private var editorOpen = false
+    private var wideEditorLayout = false
+    private var wideHierarchyPanel: LinearLayout? = null
+    private var precisionSpaceButton: Button? = null
+    private var precisionSnapButton: Button? = null
+    private var timelinePlayButton: Button? = null
     private lateinit var editorTitle: TextView
     private lateinit var footerInfo: TextView
     private lateinit var tabStrip: LinearLayout
@@ -1392,12 +1398,16 @@ class MainActivity : Activity() {
     }
 
     private fun openEditor(tab: String = activeTab) {
-        activeTab = tab
+        wideEditorLayout = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        activeTab = if (wideEditorLayout && tab == "Scene") "Transform" else tab
         if (editorOpen && ::panel.isInitialized) {
             editorTitle.text = project.name
             updateTabButtons()
             updateModeButtons()
             buildPanel()
+            buildWideHierarchyPanel()
+            updateModeButtons()
+            updatePrecisionButtons()
             pushSceneToRenderer()
             gizmoView?.invalidate()
             meshSelectionOverlayView?.invalidate()
@@ -1407,6 +1417,7 @@ class MainActivity : Activity() {
         }
         editorOpen = true
         root = newRoot()
+        if (wideEditorLayout) root.setPadding(0, 0, 0, 0)
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(btn("‹", { showHome() }), LinearLayout.LayoutParams(dp(46), dp(44)))
         val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1417,7 +1428,7 @@ class MainActivity : Activity() {
         titleBox.addView(text("ESTUDIO 3D  •  " + project.scene.nodes.size + " objetos", 9f, MUTED))
         top.addView(titleBox, LinearLayout.LayoutParams(0, dp(48), 1f))
         top.addView(btn("Guardar", { saveGme() }, true))
-        root.addView(top)
+        if (!wideEditorLayout) root.addView(top)
 
         val canvas = FrameLayout(this)
         glView = OrbitGLView(this, { dx, dy -> renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate() },
@@ -1525,53 +1536,233 @@ class MainActivity : Activity() {
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP or Gravity.END).apply {
             setMargins(dp(120), dp(4), dp(4), 0)
         })
-        root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
         modeButtons.clear()
-        listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
-            val modeButton = btn(if (transformMode == mode) "● " + modeLabel(mode) else modeLabel(mode), {
-                transformMode = mode
-                updateModeButtons()
-                gizmoView?.invalidate()
-            }, transformMode == mode)
-            modeButtons[mode] = modeButton
-            tools.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        root.addView(tools)
-        val precisionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        precisionRow.addView(btn("Espacio: " + transformSpace, {
-            transformSpace = if (transformSpace == "LOCAL") "WORLD" else "LOCAL"
-            gizmoView?.invalidate()
-            updatePrecisionButtons()
-        }))
-        precisionRow.addView(btn(if (snapEnabled) "Imán: ON" else "Imán: OFF", {
-            snapEnabled = !snapEnabled
-            snapRemainders.fill(0f)
-            updatePrecisionButtons()
-        }))
-        root.addView(precisionRow)
-
-        val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "Materials", "UV", "Modifiers", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
-            val label = editorTabLabel(name)
-            val tabButton = btn(if (activeTab == name) "● " + label else label, { openEditor(name) }, activeTab == name)
-            tabButtons[name] = tabButton
-            tabStrip.addView(tabButton)
-        }
-        tabsScroll.addView(tabStrip)
-        root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
+        precisionSpaceButton = null
+        precisionSnapButton = null
+        wideHierarchyPanel = null
+        timelinePlayButton = null
 
-        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(SURFACE) }
-        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(12)) }
-        scroll.addView(panel)
-        val panelHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.28f).toInt().coerceIn(176, 280)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
-        buildPanel()
-        val footer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        footer.addView(text("GME 0.3 DEV", 9f, MUTED), LinearLayout.LayoutParams(0, dp(24), 1f))
+        if (wideEditorLayout) {
+            val topBar = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                setBackgroundColor(0xff0d0b17.toInt())
+            }
+            topBar.addView(GemaLogoView(this), LinearLayout.LayoutParams(dp(34), dp(34)))
+            val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            brand.addView(text("GEMA ENGINE", 13f, TEXT, true))
+            brand.addView(text(project.name + " · ESTUDIO 3D", 9f, MUTED))
+            topBar.addView(brand, LinearLayout.LayoutParams(dp(138), -1).apply { leftMargin = dp(8) })
+
+            val workspaceNavScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+            }
+            val workspaceNav = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            workspaceNav.addView(btn("Editor", { openEditor("Transform") }, true),
+                LinearLayout.LayoutParams(dp(66), dp(48)).apply { rightMargin = dp(4) })
+            workspaceNav.addView(btn("Escena", {
+                buildWideHierarchyPanel()
+                toast("Jerarquía de escena disponible a la derecha.")
+            }), LinearLayout.LayoutParams(dp(66), dp(48)).apply { rightMargin = dp(4) })
+            workspaceNav.addView(btn("Juego", {
+                toast("El modo Juego sigue planificado y todavía no está habilitado.")
+            }), LinearLayout.LayoutParams(dp(62), dp(48)).apply { rightMargin = dp(4) })
+            workspaceNav.addView(btn("Compilar", {
+                toast("La compilación de juegos llegará con el modo Juego. Para modelos usa Exportar.")
+            }), LinearLayout.LayoutParams(dp(74), dp(48)))
+            workspaceNavScroll.addView(workspaceNav)
+            topBar.addView(workspaceNavScroll, LinearLayout.LayoutParams(0, -1, 1f))
+
+            val topActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            topActions.addView(btn("↶", { undoProject() }), LinearLayout.LayoutParams(dp(42), dp(48)))
+            topActions.addView(btn("↷", { redoProject() }), LinearLayout.LayoutParams(dp(42), dp(48)))
+            topActions.addView(btn("Guardar", { saveGme() }, true), LinearLayout.LayoutParams(dp(70), dp(48)))
+            topBar.addView(topActions)
+            root.addView(topBar, LinearLayout.LayoutParams(-1, dp(56)))
+
+            val workspace = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
+
+            val leftScroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                setBackgroundColor(SURFACE)
+            }
+            val leftRail = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.TOP
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+            }
+            leftScroll.addView(leftRail)
+            workspace.addView(leftScroll, LinearLayout.LayoutParams(dp(74), -1))
+
+            leftRail.addView(btn("⌖\nSeleccionar", {
+                meshEditMode = false
+                weightPaintMode = false
+                clearMeshComponentSelection()
+                gizmoView?.invalidate()
+                meshSelectionOverlayView?.invalidate()
+            }), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(4) })
+
+            listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
+                val modeButton = btn(
+                    (if (transformMode == mode) "● " else "") + modeLabel(mode),
+                    {
+                        transformMode = mode
+                        updateModeButtons()
+                        gizmoView?.invalidate()
+                    },
+                    transformMode == mode
+                )
+                modeButtons[mode] = modeButton
+                leftRail.addView(modeButton, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(3) })
+            }
+            leftRail.addView(text("TRANSFORMAR", 8f, MUTED, true).apply {
+                setPadding(dp(4), dp(8), dp(4), dp(3))
+            })
+            precisionSpaceButton = btn("LOCAL", {
+                transformSpace = if (transformSpace == "LOCAL") "WORLD" else "LOCAL"
+                gizmoView?.invalidate()
+                updatePrecisionButtons()
+            })
+            leftRail.addView(precisionSpaceButton, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(3) })
+            precisionSnapButton = btn(if (snapEnabled) "Imán ON" else "Imán OFF", {
+                snapEnabled = !snapEnabled
+                snapRemainders.fill(0f)
+                updatePrecisionButtons()
+            }, snapEnabled)
+            leftRail.addView(precisionSnapButton, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+
+            leftRail.addView(text("HERRAMIENTAS", 8f, MUTED, true).apply {
+                setPadding(dp(4), dp(6), dp(4), dp(3))
+            })
+            val shortcuts = listOf(
+                "＋ Añadir" to "Add",
+                "Modelado" to "Transform",
+                "Materiales" to "Materials",
+                "Rigging" to "Rig",
+                "Animación" to "Animation",
+                "Efectos" to "Effects",
+                "Recursos" to "Assets"
+            )
+            shortcuts.forEach { (label, tab) ->
+                leftRail.addView(btn(label, { openEditor(tab) }),
+                    LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(3) })
+            }
+
+            workspace.addView(canvas, LinearLayout.LayoutParams(0, -1, 1f))
+
+            val inspectorDock = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(6), dp(5), dp(6), dp(5))
+                setBackgroundColor(0xff100d1b.toInt())
+            }
+            val dockWidth = (resources.configuration.screenWidthDp * 0.25f).toInt().coerceIn(178, 300)
+            workspace.addView(inspectorDock, LinearLayout.LayoutParams(dp(dockWidth), -1))
+
+            val hierarchySection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            hierarchySection.addView(text("JERARQUÍA", 12f, TEXT, true),
+                LinearLayout.LayoutParams(-1, dp(28)))
+            val hierarchyScroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = true
+                setBackgroundColor(0xff151122.toInt())
+            }
+            val hierarchyContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }
+            hierarchyScroll.addView(hierarchyContent)
+            wideHierarchyPanel = hierarchyContent
+            hierarchySection.addView(hierarchyScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            inspectorDock.addView(hierarchySection, LinearLayout.LayoutParams(-1, 0, 0.42f))
+
+            val inspectorSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            inspectorSection.addView(text("INSPECTOR", 12f, TEXT, true),
+                LinearLayout.LayoutParams(-1, dp(28)))
+            val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("Transform", "Materials", "UV", "Modifiers", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+                val tabButton = btn(
+                    if (activeTab == name) "● " + editorTabLabel(name) else editorTabLabel(name),
+                    { openEditor(name) },
+                    activeTab == name
+                )
+                tabButtons[name] = tabButton
+                tabStrip.addView(tabButton, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(3) })
+            }
+            tabsScroll.addView(tabStrip)
+            inspectorSection.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(50)))
+
+            val inspectorScroll = ScrollView(this).apply {
+                isFillViewport = true
+                setBackgroundColor(SURFACE)
+            }
+            panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(10))
+            }
+            inspectorScroll.addView(panel)
+            inspectorSection.addView(inspectorScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            inspectorDock.addView(inspectorSection, LinearLayout.LayoutParams(-1, 0, 0.58f))
+
+            buildWideHierarchyPanel()
+            buildPanel()
+            buildWideTimeline()
+        } else {
+            root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+
+            val tools = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
+            listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
+                val modeButton = btn(if (transformMode == mode) "● " + modeLabel(mode) else modeLabel(mode), {
+                    transformMode = mode
+                    updateModeButtons()
+                    gizmoView?.invalidate()
+                }, transformMode == mode)
+                modeButtons[mode] = modeButton
+                tools.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+            }
+            root.addView(tools)
+            val precisionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            precisionSpaceButton = btn("Espacio: " + transformSpace, {
+                transformSpace = if (transformSpace == "LOCAL") "WORLD" else "LOCAL"
+                gizmoView?.invalidate()
+                updatePrecisionButtons()
+            })
+            precisionRow.addView(precisionSpaceButton)
+            precisionSnapButton = btn(if (snapEnabled) "Imán: ON" else "Imán: OFF", {
+                snapEnabled = !snapEnabled
+                snapRemainders.fill(0f)
+                updatePrecisionButtons()
+            })
+            precisionRow.addView(precisionSnapButton)
+            root.addView(precisionRow)
+
+            val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("Scene", "Add", "Transform", "Materials", "UV", "Modifiers", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+                val label = editorTabLabel(name)
+                val tabButton = btn(if (activeTab == name) "● " + label else label, { openEditor(name) }, activeTab == name)
+                tabButtons[name] = tabButton
+                tabStrip.addView(tabButton)
+            }
+            tabsScroll.addView(tabStrip)
+            root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
+
+            val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(SURFACE) }
+            panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(12)) }
+            scroll.addView(panel)
+            val panelHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.28f).toInt().coerceIn(176, 280)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
+            buildPanel()
+        }
+
+        val footer = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+            setBackgroundColor(0xff0d0b17.toInt())
+        }
+        footer.addView(text("GEMA ENGINE · STUDIO 3D", 9f, MUTED, true),
+            LinearLayout.LayoutParams(0, dp(24), 1f))
         footerInfo = text(project.scene.nodes.size.toString() + " OBJ  ·  " +
             project.rigs.sumOf { it.bones.size } + " HUESOS  ·  " + project.scene.cameras.size + " CAM", 9f, MUTED)
         footer.addView(footerInfo)
@@ -1591,16 +1782,17 @@ class MainActivity : Activity() {
 
     private fun updatePrecisionButtons() {
         if (!editorOpen) return
-        val row = root.getChildAt(3) as? LinearLayout ?: return
-        if (row.childCount >= 2) {
-            (row.getChildAt(0) as? Button)?.let { button ->
-                button.text = "Espacio: " + transformSpace
-                applyButtonStyle(button, transformSpace == "WORLD")
+        precisionSpaceButton?.let { button ->
+            button.text = if (wideEditorLayout) transformSpace else "Espacio: " + transformSpace
+            applyButtonStyle(button, transformSpace == "WORLD")
+        }
+        precisionSnapButton?.let { button ->
+            button.text = if (wideEditorLayout) {
+                if (snapEnabled) "Imán ON" else "Imán OFF"
+            } else {
+                if (snapEnabled) "Imán: ON" else "Imán: OFF"
             }
-            (row.getChildAt(1) as? Button)?.let { button ->
-                button.text = if (snapEnabled) "Imán: ON" else "Imán: OFF"
-                applyButtonStyle(button, snapEnabled)
-            }
+            applyButtonStyle(button, snapEnabled)
         }
     }
 
@@ -1693,6 +1885,95 @@ class MainActivity : Activity() {
             "Shaders" -> shadersPanel()
             "Export" -> exportPanel()
         }
+    }
+
+    private fun buildWideHierarchyPanel() {
+        val target = wideHierarchyPanel ?: return
+        target.removeAllViews()
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        actions.addView(btn("+ Añadir", { openEditor("Add") }, true),
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(btn("⋯", {
+            selectedNode()?.let { objectActions(it) } ?: toast("Selecciona un objeto.")
+        }), LinearLayout.LayoutParams(dp(48), dp(48)))
+        target.addView(actions)
+
+        hierarchyOrderedNodes().forEach { node ->
+            val depth = hierarchyDepth(node)
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4 + depth * 9), 0, dp(2), 0)
+            }
+            val glyph = if (node.id == selectedId) "◆ " else if (depth == 0) "◇ " else "└ "
+            row.addView(text(glyph + node.name, 11f,
+                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId),
+                LinearLayout.LayoutParams(0, dp(44), 1f))
+            row.addView(btn("⋯", { objectActions(node) }),
+                LinearLayout.LayoutParams(dp(48), dp(48)))
+            row.setOnClickListener {
+                if (selectedId != node.id) {
+                    meshEditMode = false
+                    clearMeshComponentSelection()
+                }
+                selectedId = node.id
+                pushSceneToRenderer()
+                openEditor("Transform")
+            }
+            row.setBackgroundColor(if (node.id == selectedId) 0xff291c40.toInt() else Color.TRANSPARENT)
+            target.addView(row, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        target.addView(text(
+            project.scene.nodes.size.toString() + " objetos · " +
+                project.scene.cameras.size + " cámaras · " + project.lights.size + " luces",
+            9f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(26)))
+    }
+
+    private fun buildWideTimeline() {
+        val clip = activeClip()
+        val timeline = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(2))
+            setBackgroundColor(0xff100d1b.toInt())
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("ANIMACIÓN", 10f, TEXT, true),
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        timelineLabel = text("Tiempo %.2f s / %.1f s".format(currentTime, clip.duration), 10f, ACCENT, true)
+        header.addView(timelineLabel, LinearLayout.LayoutParams(0, dp(48), 1.3f))
+        timelinePlayButton = btn(if (playing) "Ⅱ Pausa" else "▶ Reproducir", {
+            togglePlayback()
+            timelinePlayButton?.text = if (playing) "Ⅱ Pausa" else "▶ Reproducir"
+        }, true)
+        header.addView(timelinePlayButton, LinearLayout.LayoutParams(dp(112), dp(48)))
+        header.addView(btn("+ Keyframe", { addKeyframe() }),
+            LinearLayout.LayoutParams(dp(112), dp(48)).apply { leftMargin = dp(4) })
+        timeline.addView(header)
+
+        timelineSeek = SeekBar(this).apply {
+            max = 1000
+            progress = ((currentTime / clip.duration.coerceAtLeast(0.01f)) * 1000).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        currentTime = clip.duration * value / 1000f
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        timeline.addView(timelineSeek, LinearLayout.LayoutParams(-1, dp(30)))
+        val keyCount = clip.tracks.sumOf { it.keys.size }
+        timeline.addView(text(
+            clip.name + "   ·   " + clip.tracks.size + " pistas   ·   " + keyCount + " keyframes" +
+                (selectedNode()?.let { "   ·   " + it.name } ?: ""),
+            9f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(20)))
+        root.addView(timeline, LinearLayout.LayoutParams(-1, dp(108)))
     }
 
     private fun scenePanel() {
