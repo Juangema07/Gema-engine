@@ -834,9 +834,6 @@ class MainActivity : Activity() {
     private lateinit var timelineToggleButton: Button
     private lateinit var transportPlayButton: Button
     private lateinit var transportPhysicsButton: Button
-    private lateinit var sceneDock: LinearLayout
-    private lateinit var inspectorDock: LinearLayout
-    private lateinit var workspaceFrame: FrameLayout
     private lateinit var timelineDock: LinearLayout
     private lateinit var precisionSpaceButton: Button
     private lateinit var precisionSnapButton: Button
