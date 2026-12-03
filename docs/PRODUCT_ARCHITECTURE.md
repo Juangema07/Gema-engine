@@ -11,7 +11,7 @@ Los modos comparten un proyecto y sus recursos, pero cada modo tiene su propia s
 Es el foco actual y el modo de entrada por defecto.
 
 - Escena, jerarquía, primitivas y edición de malla.
-- Transformaciones, pivotes, selección, herramientas de modelado y una pila no destructiva inicial por objeto (subdivisión, Loop y suavizado).
+- Transformaciones, pivotes, selección, herramientas de modelado y una pila no destructiva inicial por objeto (subdivisión, Loop, suavizado y espejo por eje).
 - UV0, detección y transformación de islas, proyección planar/cúbica y empaquetado básico; materiales PBR, texturas, luces y previsualización.
 - Rigging y animación.
 - Importación y exportación con glTF/GLB, OBJ, STL y PLY.
