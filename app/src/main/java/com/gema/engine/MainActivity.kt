@@ -407,6 +407,78 @@ private class TransformGizmoView(
     }
 }
 
+private data class MeshSelectionGlyph(
+    val kind: String,
+    val points: List<Pair<Float, Float>>
+)
+
+/** Non-interactive overlay that makes selected mesh components visible in the viewport. */
+private class MeshSelectionOverlayView(
+    context: android.content.Context,
+    private val glyphProvider: () -> List<MeshSelectionGlyph>
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        glyphProvider().forEach { glyph ->
+            when (glyph.kind) {
+                "VERTEX" -> {
+                    val point = glyph.points.firstOrNull() ?: return@forEach
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xee100a1d.toInt()
+                    canvas.drawCircle(point.first, point.second, 8f * density, paint)
+                    paint.color = 0xffd7a5ff.toInt()
+                    canvas.drawCircle(point.first, point.second, 5f * density, paint)
+                    paint.color = 0xffffffff.toInt()
+                    canvas.drawCircle(point.first, point.second, 1.8f * density, paint)
+                }
+                "EDGE" -> {
+                    if (glyph.points.size < 2) return@forEach
+                    val a = glyph.points[0]
+                    val b = glyph.points[1]
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 5f * density
+                    paint.color = 0xdd160a29.toInt()
+                    canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                    paint.strokeWidth = 2.7f * density
+                    paint.color = 0xffc88cff.toInt()
+                    canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xffffffff.toInt()
+                    canvas.drawCircle(a.first, a.second, 3f * density, paint)
+                    canvas.drawCircle(b.first, b.second, 3f * density, paint)
+                }
+                "FACE" -> {
+                    if (glyph.points.size < 3) return@forEach
+                    val path = Path().apply {
+                        moveTo(glyph.points[0].first, glyph.points[0].second)
+                        lineTo(glyph.points[1].first, glyph.points[1].second)
+                        lineTo(glyph.points[2].first, glyph.points[2].second)
+                        close()
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0x447c35dd
+                    canvas.drawPath(path, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f * density
+                    paint.color = 0xffc88cff.toInt()
+                    canvas.drawPath(path, paint)
+                }
+            }
+        }
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
 class MainActivity : Activity() {
     private var project = EditorProject()
     private val autosaveFileName = "gema_autosave.gme"
