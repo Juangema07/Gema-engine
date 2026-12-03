@@ -479,6 +479,160 @@ private class MeshSelectionOverlayView(
     }
 }
 
+private class UvMapEditorView(
+    context: android.content.Context,
+    private val meshProvider: () -> MeshData?,
+    private val selectedProvider: () -> Int,
+    private val onStartEdit: () -> Unit,
+    private val onSelectVertex: (Int) -> Unit,
+    private val onMoveUv: (Int, Float, Float) -> Unit,
+    private val onFinishEdit: () -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var activeIndex = -1
+    private var left = 0f
+    private var top = 0f
+    private var side = 0f
+
+    private fun updateBounds() {
+        val margin = 18f * density
+        side = (minOf(width.toFloat(), height.toFloat()) - margin * 2f).coerceAtLeast(1f)
+        left = (width - side) * 0.5f
+        top = (height - side) * 0.5f
+    }
+
+    private fun uvToScreen(uv: Vec2): Pair<Float, Float> =
+        Pair(left + uv.x * side, top + (1f - uv.y) * side)
+
+    private fun screenToUv(x: Float, y: Float): Pair<Float, Float> =
+        Pair(
+            ((x - left) / side).coerceIn(0f, 1f),
+            (1f - (y - top) / side).coerceIn(0f, 1f)
+        )
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        updateBounds()
+        val mesh = meshProvider() ?: return
+        if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) return
+
+        paint.style = Paint.Style.FILL
+        paint.color = 0xff100c1c.toInt()
+        canvas.drawRoundRect(left, top, left + side, top + side, 10f * density, 10f * density, paint)
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f * density
+        for (step in 0..10) {
+            val offset = side * step / 10f
+            paint.color = if (step == 0 || step == 10) 0xff8062a7.toInt() else 0x334e3a70
+            canvas.drawLine(left + offset, top, left + offset, top + side, paint)
+            canvas.drawLine(left, top + offset, left + side, top + offset, paint)
+        }
+        paint.color = 0xffb98aff.toInt()
+        paint.strokeWidth = 1.5f * density
+        canvas.drawRect(left, top, left + side, top + side, paint)
+
+        canvas.save()
+        canvas.clipRect(left, top, left + side, top + side)
+        val indices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices
+        val triangleLimit = minOf(indices.size / 3, 20_000)
+        paint.color = 0xff9b75d4.toInt()
+        paint.strokeWidth = 1.1f * density
+        for (face in 0 until triangleLimit) {
+            val offset = face * 3
+            val a = mesh.texCoords0.getOrNull(indices[offset]) ?: continue
+            val b = mesh.texCoords0.getOrNull(indices[offset + 1]) ?: continue
+            val c = mesh.texCoords0.getOrNull(indices[offset + 2]) ?: continue
+            val pa = uvToScreen(a)
+            val pb = uvToScreen(b)
+            val pc = uvToScreen(c)
+            canvas.drawLine(pa.first, pa.second, pb.first, pb.second, paint)
+            canvas.drawLine(pb.first, pb.second, pc.first, pc.second, paint)
+            canvas.drawLine(pc.first, pc.second, pa.first, pa.second, paint)
+        }
+
+        val selected = selectedProvider()
+        val pointLimit = minOf(mesh.texCoords0.size, 12_000)
+        for (index in 0 until pointLimit) {
+            val point = uvToScreen(mesh.texCoords0[index])
+            val isSelected = index == selected
+            paint.style = Paint.Style.FILL
+            paint.color = if (isSelected) 0xfff5eaff.toInt() else 0xffa978ef.toInt()
+            canvas.drawCircle(
+                point.first, point.second,
+                (if (isSelected) 5.5f else 2.8f) * density, paint
+            )
+            if (isSelected) {
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xff9b4dff.toInt()
+                paint.strokeWidth = 2f * density
+                canvas.drawCircle(point.first, point.second, 9f * density, paint)
+            }
+        }
+        canvas.restore()
+
+        if (mesh.texCoords0.size > pointLimit || indices.size / 3 > triangleLimit) {
+            paint.style = Paint.Style.FILL
+            paint.color = MUTED
+            paint.textSize = 9f * density
+            canvas.drawText("Vista simplificada para mallas grandes", left, top + side + 14f * density, paint)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val mesh = meshProvider() ?: return false
+        if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) return false
+        updateBounds()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                var best = -1
+                var bestDistance = (28f * density) * (28f * density)
+                val pointLimit = minOf(mesh.texCoords0.size, 25_000)
+                for (index in 0 until pointLimit) {
+                    val point = uvToScreen(mesh.texCoords0[index])
+                    val dx = point.first - event.x
+                    val dy = point.second - event.y
+                    val distance = dx * dx + dy * dy
+                    if (distance <= bestDistance) {
+                        best = index
+                        bestDistance = distance
+                    }
+                }
+                if (best < 0) return false
+                activeIndex = best
+                onStartEdit()
+                onSelectVertex(best)
+                parent?.requestDisallowInterceptTouchEvent(true)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (activeIndex !in mesh.texCoords0.indices) return false
+                val uv = screenToUv(event.x, event.y)
+                onMoveUv(activeIndex, uv.first, uv.second)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (activeIndex >= 0) onFinishEdit()
+                activeIndex = -1
+                parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+                performClick()
+                return true
+            }
+        }
+        return activeIndex >= 0
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
 class MainActivity : Activity() {
     private var project = EditorProject()
     private val autosaveFileName = "gema_autosave.gme"
