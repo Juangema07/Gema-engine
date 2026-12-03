@@ -84,13 +84,13 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 - The renderer still has no real shadow-map pipeline, cascaded shadows, SSAO, bloom/exposure, HDRI cubemap loading, animated sky shaders, volumetric clouds/fog volumes, rain or GPU particle system.
 - The existing fog is a simple shader fog, not volumetric fog. The background toggle is a clear-color toggle.
 - MP4 encoding, video editing/timeline tracks for media and render queues are not implemented.
-- Rigid-body contacts are still a lightweight custom solver: no angular impulses/inertia tensors, friction cones, sleeping, CCD, broad-phase acceleration structure or contact manifold stabilization. Static triangle meshes are one-sided/triangle-tested against sphere, capsule and box bodies; dynamic triangle meshes, convex hull generation and mesh-to-mesh contact are not implemented. The static mesh path is capped at 20,000 triangles. Capsule/box and some degenerate contacts remain approximate. It is not a replacement for Godot Jolt, Unity PhysX or Unreal Chaos.
+- Rigid-body contacts are still a lightweight custom solver: it now has a sweep-and-prune body broad phase, but still lacks angular impulses/inertia tensors, friction cones, sleeping, CCD and contact-manifold stabilization. Static triangle meshes are triangle-tested against sphere, capsule and box bodies; the triangle path still lacks a BVH acceleration structure. Dynamic triangle meshes, convex-hull generation and mesh-to-mesh contact are not implemented. The static mesh path is capped at 20,000 triangles. Capsule/box and some degenerate contacts remain approximate. It is not a replacement for Godot Jolt, Unity PhysX or Unreal Chaos.
 - Point and distance joints constrain anchor separation only; they do not lock relative rotation. Spring joints are axial springs. Hinge/slider joints, angular limits, motors, break forces and ragdoll joint chains are not implemented.
 - Cloth/soft-body is a simple edge-spring surface solver with pins, a floor plane, uniform directional acceleration wind and approximate opposite-vertex bending-distance constraints. It has no self-collision, collisions with other rigid bodies, aerodynamic drag/pressure, dihedral-angle bending, turbulence, volume preservation, tear model, cache baking or simulation interpolation. It is not Blender's full Cloth/Soft Body or XPBD system.
 - Trigger overlaps are collected during the current physics step but are not yet exposed through a node/event/script API.
 - Soft-body transient velocity history is not persisted; reloading a native project starts from the saved current mesh with its stored rest shape and pins.
 - Laplacian smoothing can shrink geometry and is intended as a basic utility, not a feature-preserving sculpt or remeshing tool.
-- Mesh subdivision is uniform triangle subdivision; bevel, edge-loop cuts, Catmull-Clark/Loop, quad-aware edge selection and a non-destructive modifier stack are future work.
+- Mesh subdivision includes uniform triangle subdivision and triangle Loop subdivision; bevel, edge-loop cuts, Catmull-Clark, quad-aware edge selection and a non-destructive modifier stack are future work.
 - Dock resizing/drag-repositioning, full touch gesture shortcuts and advanced object-mode/edit-mode parity remain future work.
 - The mobile GLES renderer has a more limited feature/performance budget than desktop Blender's Eevee/Cycles or Godot's Forward+ renderer. Renderer features must be tiered by device capability rather than copied as desktop toggles.
 
@@ -165,7 +165,7 @@ Static source review only; compile and device testing are still required before 
 - The Physics inspector exposes `Malla` alongside Box, Sphere and Capsule. It only allows this shape on static bodies; dynamic/kinematic bodies are directed to primitive colliders.
 - The custom solver now resolves static triangle-mesh contacts against sphere, capsule and oriented-box colliders, including trigger overlap handling through the existing contact pipeline.
 - Mesh queries have an object bounds rejection and per-triangle bounds rejection before closest-point testing. The current implementation caps generated collision triangles at 20,000.
-- Compound collider pairs now pass through a world-AABB broad phase before their shape-specific narrow-phase test, reducing unnecessary triangle/shape tests for separated bodies.
+- Body pairs now pass through a sweep-and-prune broad phase sorted on world X, followed by Y/Z AABB rejection, collision-layer/mask filtering and shape-specific narrow-phase tests. Compound collider pairs also pass through world-AABB rejection, reducing unnecessary tests for separated bodies.
 - Mesh collision uses the actual model geometry rather than a generated bounding box. It is intentionally a static-world option; dynamic concave mesh simulation is not supported.
 - Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
 - Added Split Face: duplicates the selected triangle's corner vertices and all available per-vertex attributes, disconnecting that face from adjacent triangles without changing its visible shape.
@@ -232,3 +232,32 @@ These references inform design decisions; Gema Engine's code and data formats re
 ### Build automation
 
 The Android workflow on this feature branch is now **manual-dispatch only**. This avoids compiling or publishing while source work is still in progress. The existing workflow retains its debug APK and prerelease steps for a future explicitly authorized dispatch.
+
+
+## Phase 3 — Android performance and editor usability (December 2, 2026)
+
+### Implemented in source; not compiled or device-tested
+- The rigid-body world now builds a per-solver-pass sweep-and-prune list sorted by each body's aggregate world-space minimum X. Candidate pairs are rejected on X, Y and Z bounds before collision masks and shape-specific contact tests.
+- The broad-phase candidate list is conservative for each solver pass. Candidate colliders are refreshed before narrow-phase contact resolution so positional corrections from earlier contacts in that pass are reflected. The sweep-and-prune stage is a body-level broad phase; static triangle meshes still need a separate triangle BVH.
+- The GLES renderer now caches attribute and uniform locations per GL program. The cache is cleared after shader replacement and EGL surface/context creation, so stale program locations are not reused.
+- Per-frame lighting arrays are reused rather than allocated every frame. Opaque and transparent draw lists are also reused; transparent objects remain depth-sorted before drawing.
+- The viewport now uses `GLSurfaceView.RENDERMODE_WHEN_DIRTY`. Camera gestures, scene updates, shading changes, viewport toggles, shader changes and activity resume request a new frame. The existing playback/physics loop continues to push scene changes at its capped 30 Hz update cadence.
+- The Android UI uses rounded ripple buttons with larger minimum touch targets, clearer Spanish inspector labels, taller tab controls, and a larger scrollable shader editor. The timeline drawer starts collapsed to preserve viewport space on phone-sized screens and can still be opened from its existing control.
+- The Android workflow remains `workflow_dispatch` only on this branch. No build, compile, workflow dispatch, release or APK publication was started for this phase, in accordance with the development instruction.
+
+### Android-oriented architecture rules
+- Keep the render path capability-aware. Do not expose expensive desktop effects as if they were active when the GLES backend has no corresponding render pass.
+- Separate CPU-side simulation/cooking from GL-thread resource creation. Cache derived data by mesh/topology revision, not by recomputing it on every frame.
+- Use a reduced preview quality budget on phones and reserve expensive full-quality work for an explicit render/export action.
+- Keep the viewport interactive at rest without continuously burning GPU time; active animation and simulation are allowed to request regular frames.
+
+### Remaining gaps and prioritized next systems
+1. **Collision acceleration and reliability:** add cached BVH acceleration for static triangle meshes, robust mesh preprocessing, proper convex-hull generation/decomposition, then improve solver contact manifolds, angular inertia, sleeping and continuous collision detection. Preserve the current independent collider authoring workflow.
+2. **A real modifier stack:** move destructive mesh operations behind an ordered, editable stack with enable/disable, reorder, parameter editing and non-destructive preview. Add bevel and quad-aware/Catmull-Clark workflows without breaking UV seams or skin influences.
+3. **Materials and rendering:** grow the shader/material system around mobile-compatible shader variants, reusable material nodes/presets and clear compile diagnostics. Add shadow maps, bloom, SSAO and HDR environment lighting only with the required framebuffer/render passes and quality tiers; do not label placeholder toggles as implemented effects.
+4. **Simulation:** improve cloth constraints and collider interaction, then add particles with collision and cached playback. Fluid simulation and destruction need separate subsystems rather than being approximated by the current rigid-body solver.
+5. **Animation and multimedia workflow:** strengthen keyframe editing (select, move, scale, interpolation curves), IK/rig controls, audio/video timeline tracks and render/export queues. Keep the main viewport and inspector usable on touch screens.
+
+### Reference comparison note
+- Prisma3D's public Google Play listing describes its user-facing feature families as mesh creation, sculpting, materials/textures, timeline/keyframe animation, rigging/skinning, VFX and 3D import/export. This is a product feature inventory, not an engine API or technical implementation manual: https://play.google.com/store/apps/details?id=com.prisma3D.prisma3D
+- Gema Engine uses these references as feature/workflow targets, not as a claim of implementation parity. Rendering backends, solver maturity, available hardware APIs and device memory/bandwidth are materially different across desktop engines and Android phones.
