@@ -744,6 +744,9 @@ class MainActivity : Activity() {
     private var hasAutosave = false
     private var selectedId: String? = null
     private var activeTab = "Scene"
+    private var activeWorkspaceId = "layout"
+    private val workspaceButtons = linkedMapOf<String, Button>()
+    private var modeMenuButton: Button? = null
     private var transformMode = "MOVE"
     private var transformSpace = "LOCAL"
     private var snapEnabled = false
@@ -1541,7 +1544,9 @@ class MainActivity : Activity() {
         if (editorOpen && ::panel.isInitialized) {
             editorTitle.text = project.name
             updateTabButtons()
+            updateWorkspaceButtons()
             updateModeButtons()
+            updateModeMenuButton()
             buildPanel()
             buildWideHierarchyPanel()
             updateModeButtons()
@@ -1676,6 +1681,8 @@ class MainActivity : Activity() {
         })
         modeButtons.clear()
         tabButtons.clear()
+        workspaceButtons.clear()
+        modeMenuButton = null
         wideDockButtons.clear()
         wideToolRail = null
         wideHierarchyDock = null
@@ -1703,26 +1710,39 @@ class MainActivity : Activity() {
         brand.addView(text(project.name, 8f, MUTED))
         topBar.addView(brand, LinearLayout.LayoutParams(dp(104), -1).apply { leftMargin = dp(5) })
 
+        val workspaceNavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
         val workspaceNav = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        workspaceNav.addView(compactBtn("EDITOR", { openEditor("Transform") }, true, 54),
-            LinearLayout.LayoutParams(dp(60), dp(34)).apply { rightMargin = dp(3) })
-        workspaceNav.addView(compactBtn("ESCENA", {
-            wideHierarchyVisible = true
-            refreshWideDockVisibility()
-            buildWideHierarchyPanel()
-        }, false, 54), LinearLayout.LayoutParams(dp(60), dp(34)).apply { rightMargin = dp(3) })
-        workspaceNav.addView(compactBtn("JUEGO", {
-            toast("El espacio Juego se incorporará después de cerrar el núcleo del editor 3D.")
-        }, false, 48), LinearLayout.LayoutParams(dp(54), dp(34)).apply { rightMargin = dp(3) })
-        workspaceNav.addView(compactBtn("DEPURAR", {
-            wideConsoleVisible = true
-            refreshWideDockVisibility()
-            toast("Consola del editor abierta.")
-        }, false, 52), LinearLayout.LayoutParams(dp(58), dp(34)).apply { rightMargin = dp(3) })
-        workspaceNav.addView(compactBtn("COMPILAR", {
-            toast("La compilación de juegos aún no está implementada. Para modelos usa Exportar.")
-        }, false, 58), LinearLayout.LayoutParams(dp(64), dp(34)))
-        topBar.addView(workspaceNav)
+        EditorWorkspaceRegistry.topBar.forEach { preset ->
+            val isActive = activeWorkspaceId == preset.id
+            val button = compactBtn(
+                preset.label.uppercase(),
+                { switchEditorWorkspace(preset.id) },
+                isActive,
+                48
+            ).apply {
+                textSize = 8f
+                alpha = if (preset.stage == EditorWorkspaceStage.PLANNED) 0.48f else 1f
+                contentDescription = preset.description +
+                    if (preset.stage == EditorWorkspaceStage.PLANNED) " · Próximamente" else ""
+            }
+            workspaceButtons[preset.id] = button
+            workspaceNav.addView(button, LinearLayout.LayoutParams(-2, dp(34)).apply {
+                rightMargin = dp(3)
+            })
+        }
+        workspaceNavScroll.addView(workspaceNav)
+        topBar.addView(workspaceNavScroll, LinearLayout.LayoutParams(0, -1, 1f))
+
+        modeMenuButton = compactBtn(editorModeLabel(), { showEditorModeMenu() }, false, 55).apply {
+            textSize = 8f
+            contentDescription = "Cambiar modo de interacción"
+        }
+        topBar.addView(modeMenuButton, LinearLayout.LayoutParams(dp(70), dp(34)).apply {
+            leftMargin = dp(4); rightMargin = dp(4)
+        })
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -1763,6 +1783,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(dp(60), dp(34)).apply { leftMargin = dp(3) })
         topBar.addView(actions)
         root.addView(topBar, LinearLayout.LayoutParams(-1, dp(42)))
+        updateWorkspaceButtons()
+        updateModeMenuButton()
 
         val workspace = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1912,6 +1934,131 @@ class MainActivity : Activity() {
         glView.onResume()
     }
 
+    private fun switchEditorWorkspace(workspaceId: String) {
+        val preset = EditorWorkspaceRegistry.find(workspaceId) ?: return
+        if (preset.stage == EditorWorkspaceStage.PLANNED) {
+            toast("${preset.label}: ${preset.description} Esta área todavía no está implementada.")
+            return
+        }
+        activeWorkspaceId = preset.id
+        activeTab = preset.inspectorTab
+        when (preset.id) {
+            "layout" -> {
+                meshEditMode = false
+                weightPaintMode = false
+                clearMeshComponentSelection()
+            }
+            "modeling" -> {
+                weightPaintMode = false
+            }
+            "uv-editing" -> {
+                meshEditMode = false
+                weightPaintMode = false
+            }
+            "shading" -> {
+                meshEditMode = false
+                weightPaintMode = false
+            }
+            "animation" -> {
+                meshEditMode = false
+                weightPaintMode = false
+                wideTimelineVisible = true
+            }
+            "rigging" -> {
+                meshEditMode = false
+            }
+            "2d-animation" -> {
+                meshEditMode = false
+                weightPaintMode = false
+            }
+        }
+        if (editorOpen) {
+            updateWorkspaceButtons()
+            openEditor(activeTab)
+        } else {
+            openEditor(activeTab)
+        }
+        refreshWideDockVisibility()
+    }
+
+    private fun updateWorkspaceButtons() {
+        workspaceButtons.forEach { (id, button) ->
+            val preset = EditorWorkspaceRegistry.find(id) ?: return@forEach
+            val active = activeWorkspaceId == id
+            button.text = preset.label.uppercase()
+            applyButtonStyle(button, active)
+            button.alpha = if (preset.stage == EditorWorkspaceStage.PLANNED) 0.48f else 1f
+        }
+    }
+
+    private fun editorModeLabel(): String = when {
+        weightPaintMode -> "PESOS"
+        meshEditMode -> "EDIT"
+        else -> "OBJETO"
+    }
+
+    private fun updateModeMenuButton() {
+        modeMenuButton?.let { button ->
+            button.text = editorModeLabel()
+            applyButtonStyle(button, meshEditMode || weightPaintMode)
+        }
+    }
+
+    private fun showEditorModeMenu() {
+        val options = arrayOf(
+            "Modo Objeto",
+            "Modo Edición",
+            "Pintura de pesos",
+            "Esculpir · próximamente",
+            "Pintura de vértices · próximamente",
+            "Pintura de texturas · próximamente"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Modo de interacción")
+            .setItems(options) { _, index ->
+                when (index) {
+                    0 -> {
+                        meshEditMode = false
+                        weightPaintMode = false
+                        clearMeshComponentSelection()
+                        openEditor(activeTab)
+                    }
+                    1 -> {
+                        val node = selectedNode()
+                        if (node == null) {
+                            toast("Selecciona una malla en la jerarquía.")
+                        } else if (node.modifiers.any { it.enabled }) {
+                            toast("Aplica o desactiva la pila de modificadores antes de editar la malla.")
+                        } else {
+                            if (node.mesh == null) {
+                                node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+                            }
+                            meshEditMode = true
+                            weightPaintMode = false
+                            clearMeshComponentSelection()
+                            activeTab = "Transform"
+                            activeWorkspaceId = "modeling"
+                            openEditor(activeTab)
+                        }
+                    }
+                    2 -> {
+                        val node = selectedNode()
+                        if (node == null || node.mesh == null || project.rigs.isEmpty()) {
+                            toast("La pintura de pesos necesita una malla y un armature.")
+                        } else {
+                            meshEditMode = false
+                            weightPaintMode = true
+                            activeTab = "Rig"
+                            activeWorkspaceId = "rigging"
+                            openEditor(activeTab)
+                        }
+                    }
+                    else -> toast("Este modo forma parte de la hoja de ruta Blender-like, pero todavía no está construido.")
+                }
+            }
+            .show()
+    }
+
     private fun updateTabButtons() {
         tabButtons.forEach { (name, button) ->
             val label = when (name) {
@@ -1951,6 +2098,7 @@ class MainActivity : Activity() {
             button.contentDescription = modeLabel(name)
             applyButtonStyle(button, transformMode == name)
         }
+        updateModeMenuButton()
     }
 
     private fun snapDelta(axis: Int, value: Float, step: Float): Float {
