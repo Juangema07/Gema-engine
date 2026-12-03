@@ -160,6 +160,7 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - Mesh queries have an object bounds rejection and per-triangle bounds rejection before closest-point testing. The current implementation caps generated collision triangles at 20,000.
 - Mesh collision uses the actual model geometry rather than a generated bounding box. It is intentionally a static-world option; dynamic concave mesh simulation is not supported.
 - Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
+- Added Split Face: duplicates the selected triangle's corner vertices and all available per-vertex attributes, disconnecting that face from adjacent triangles without changing its visible shape.
 - Existing face tools include triangle extrude, inset, delete, selected-face subdivision, global triangle subdivision, smoothing and normal recalculation.
 - The cloth panel exposes a bending-strength control. Bending links are derived from opposite vertices across shared triangle edges and are rebuilt when mesh topology changes.
 - Physics world gravity and solver iteration quality are now project settings saved in the native project file; older projects default to Earth gravity and eight solver iterations.
