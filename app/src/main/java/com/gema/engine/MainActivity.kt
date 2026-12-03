@@ -571,10 +571,12 @@ private class PhysicsColliderOverlay(
 
     private fun world(marker: PhysicsColliderMarker, local: Vec3): Vec3 {
         val t = marker.transform
+        val offset = if (marker.collider.shape.equals("MESH", true))
+            local + marker.collider.center else local
         val scaled = Vec3(
-            local.x * t.scale.x,
-            local.y * t.scale.y,
-            local.z * t.scale.z
+            offset.x * t.scale.x,
+            offset.y * t.scale.y,
+            offset.z * t.scale.z
         )
         return t.position + rotate(scaled, t.rotationEuler)
     }
