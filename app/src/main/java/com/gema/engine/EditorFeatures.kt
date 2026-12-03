@@ -336,9 +336,13 @@ varying float vTangentHandedness;
 varying vec3 vWorldPosition;"""
     private val allowedNames = setOf(
         "uColor", "uTime", "uViewport", "uCameraPosition",
-        "vTexCoord", "vWorldPosition", "vNormal",
-        "vec2", "vec3", "vec4", "float", "floor", "ceil", "abs",
-        "min", "max", "clamp", "mix", "sin", "cos", "pow", "sqrt", "step", "smoothstep",
+        "vTexCoord", "vWorldPosition", "vNormal", "vTangent", "vTangentHandedness",
+        "vec2", "vec3", "vec4", "float",
+        "floor", "ceil", "fract", "mod", "abs", "sign",
+        "min", "max", "clamp", "mix", "step", "smoothstep",
+        "sin", "cos", "tan", "asin", "acos", "atan",
+        "pow", "exp", "log", "sqrt", "inversesqrt",
+        "length", "distance", "dot", "cross", "normalize", "reflect", "refract",
         "r", "g", "b", "a", "x", "y", "z", "w", "xy", "xyz", "rgb", "rgba"
     )
 
