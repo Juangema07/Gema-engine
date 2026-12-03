@@ -1243,18 +1243,22 @@ class PhysicsWorld(
         if (colliders.isEmpty()) return
         val lowest = colliders.minOfOrNull { minWorldY(it) } ?: return
         val penetration = floorY - lowest
-        if (penetration <= 0f) return
-        node.transform.position.y += penetration
+        // A small tolerance keeps resting objects in contact with the floor between steps.
+        if (penetration < -0.001f) return
+        if (penetration > 0f) node.transform.position.y += penetration
+
         if (body.velocity.y < 0f) {
             val impact = -body.velocity.y
             body.velocity.y = if (impact < 0.25f) 0f else impact * body.restitution.coerceIn(0f, 1f)
-            val friction = body.friction.coerceIn(0f, 1f)
-            val damping = kotlin.math.exp(-friction * 12f * fixedStep)
-            body.velocity.x *= damping
-            body.velocity.z *= damping
-            if (kotlin.math.abs(body.velocity.x) < 0.012f) body.velocity.x = 0f
-            if (kotlin.math.abs(body.velocity.z) < 0.012f) body.velocity.z = 0f
         }
+
+        // Ground friction acts continuously while touching the floor, including while resting.
+        val friction = body.friction.coerceIn(0f, 1f)
+        val damping = kotlin.math.exp(-friction * 12f * fixedStep)
+        body.velocity.x *= damping
+        body.velocity.z *= damping
+        if (kotlin.math.abs(body.velocity.x) < 0.012f) body.velocity.x = 0f
+        if (kotlin.math.abs(body.velocity.z) < 0.012f) body.velocity.z = 0f
     }
 
     private fun dot(a: Vec3, b: Vec3): Float = a.x*b.x + a.y*b.y + a.z*b.z
