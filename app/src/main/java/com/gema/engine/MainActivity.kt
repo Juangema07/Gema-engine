@@ -745,6 +745,8 @@ class MainActivity : Activity() {
     private var selectedId: String? = null
     private var activeTab = "Scene"
     private var activeWorkspaceId = "layout"
+    private var activeAnimationIndex = 0
+    private var wideToolRailContent: LinearLayout? = null
     private val workspaceButtons = linkedMapOf<String, Button>()
     private var modeMenuButton: Button? = null
     private var transformMode = "MOVE"
@@ -905,6 +907,50 @@ class MainActivity : Activity() {
                     KeyEvent.KEYCODE_R -> { setTransformTool("ROTATE"); return true }
                     KeyEvent.KEYCODE_S -> { setTransformTool("SCALE"); return true }
                     KeyEvent.KEYCODE_SPACE -> { togglePlayback(); return true }
+                    KeyEvent.KEYCODE_TAB -> {
+                        val node = selectedNode()
+                        if (meshEditMode) {
+                            meshEditMode = false
+                            clearMeshComponentSelection()
+                            openEditor("Transform")
+                        } else if (node != null) {
+                            if (node.locked) toast("Desbloquea el objeto para entrar en Edit Mode.")
+                            else if (node.modifiers.any { it.enabled }) {
+                                toast("Aplica o desactiva los modificadores antes de entrar en Edit Mode.")
+                            } else {
+                                if (node.mesh == null) {
+                                    node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+                                }
+                                meshEditMode = true
+                                activeWorkspaceId = "modeling"
+                                clearMeshComponentSelection()
+                                openEditor("Transform")
+                            }
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_A -> {
+                        val mesh = selectedNode()?.mesh
+                        if (meshEditMode && mesh != null) {
+                            selectAllMeshComponents(mesh)
+                            return true
+                        }
+                    }
+                    KeyEvent.KEYCODE_H -> {
+                        val node = selectedNode()
+                        if (event.isAltPressed) revealAllSceneNodes()
+                        else if (node != null) setNodeVisibility(node, !node.visible)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_1 -> {
+                        if (meshEditMode) { setMeshSelectionMode("VERTEX"); return true }
+                    }
+                    KeyEvent.KEYCODE_2 -> {
+                        if (meshEditMode) { setMeshSelectionMode("EDGE"); return true }
+                    }
+                    KeyEvent.KEYCODE_3 -> {
+                        if (meshEditMode) { setMeshSelectionMode("FACE"); return true }
+                    }
                 }
             }
         }
@@ -1552,6 +1598,8 @@ class MainActivity : Activity() {
             buildWideHierarchyPanel()
             updateModeButtons()
             updatePrecisionButtons()
+            updateTimelineUi()
+            updateWideTimelineTracks()
             pushSceneToRenderer()
             gizmoView?.invalidate()
             meshSelectionOverlayView?.invalidate()
@@ -1641,7 +1689,7 @@ class MainActivity : Activity() {
         })
         gizmoView = TransformGizmoView(this,
             { transformMode },
-            { selectedNode() != null && !meshEditMode },
+            { selectedNode()?.let { it.visible && !it.locked && !meshEditMode } == true },
             { selectedNode()?.let { renderer.projectPoint(worldTransform(it), glView.width.toFloat(), glView.height.toFloat()) } },
             { selectedNode()?.let { renderer.projectAxes(worldTransform(it), glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
             { recordUndo() },
@@ -1800,6 +1848,7 @@ class MainActivity : Activity() {
         }
         toolScroll.addView(toolRail)
         wideToolRail = toolScroll
+        wideToolRailContent = toolRail
         workspace.addView(toolScroll, LinearLayout.LayoutParams(dp(48), -1))
 
         fun addTool(glyph: String, label: String, primary: Boolean = false, action: () -> Unit): Button {
@@ -1812,33 +1861,7 @@ class MainActivity : Activity() {
             })
             return button
         }
-        addTool("↖", "Seleccionar", true) {
-            meshEditMode = false
-            weightPaintMode = false
-            clearMeshComponentSelection()
-            gizmoView?.invalidate()
-            meshSelectionOverlayView?.invalidate()
-        }
-        fun addModeTool(mode: String, glyph: String) {
-            val button = addTool(glyph, modeLabel(mode), transformMode == mode) {
-                setTransformTool(mode)
-            }
-            modeButtons[mode] = button
-        }
-        addModeTool("MOVE", "✥")
-        addModeTool("ROTATE", "⟳")
-        addModeTool("SCALE", "⤢")
-        toolRail.addView(View(this), LinearLayout.LayoutParams(-1, dp(1)).apply {
-            topMargin = dp(4); bottomMargin = dp(4)
-        })
-        addTool("＋", "Añadir objeto") { openEditor("Add") }
-        addTool("◇", "Malla / edición") { openEditor("Transform") }
-        addTool("◉", "Materiales") { openEditor("Materials") }
-        addTool("♙", "Rigging") { openEditor("Rig") }
-        addTool("▶", "Animación") { openEditor("Animation") }
-        addTool("▣", "Cámara") { openEditor("Camera") }
-        addTool("✧", "Efectos") { openEditor("Effects") }
-        addTool("⇧", "Exportar") { openEditor("Export") }
+        buildWorkspaceToolRail(toolRail)
 
         val hierarchyWidth = (resources.configuration.screenWidthDp * 0.175f).toInt().coerceIn(146, 188)
         val hierarchyDock = LinearLayout(this).apply {
@@ -1938,47 +1961,78 @@ class MainActivity : Activity() {
     private fun switchEditorWorkspace(workspaceId: String) {
         val preset = EditorWorkspaceRegistry.find(workspaceId) ?: return
         if (preset.stage == EditorWorkspaceStage.PLANNED) {
-            toast("${preset.label}: ${preset.description} Esta área todavía no está implementada.")
+            toast(preset.label + ": " + preset.description + " Esta área todavía no está implementada.")
             return
         }
         activeWorkspaceId = preset.id
-        activeTab = preset.inspectorTab
+        wideViewportMaximized = false
         when (preset.id) {
             "layout" -> {
+                activeTab = "Transform"
                 meshEditMode = false
                 weightPaintMode = false
                 clearMeshComponentSelection()
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
+                wideTimelineVisible = true
+                wideConsoleVisible = false
             }
             "modeling" -> {
+                activeTab = "Transform"
                 weightPaintMode = false
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
+                wideTimelineVisible = false
+                wideConsoleVisible = false
             }
             "uv-editing" -> {
+                activeTab = "UV"
                 meshEditMode = false
                 weightPaintMode = false
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
+                wideTimelineVisible = false
+                wideConsoleVisible = false
             }
             "shading" -> {
+                activeTab = "Materials"
                 meshEditMode = false
                 weightPaintMode = false
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
+                wideTimelineVisible = false
+                wideConsoleVisible = false
             }
             "animation" -> {
+                activeTab = "Animation"
                 meshEditMode = false
                 weightPaintMode = false
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
                 wideTimelineVisible = true
+                wideConsoleVisible = false
             }
             "rigging" -> {
+                activeTab = "Rig"
                 meshEditMode = false
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
+                wideTimelineVisible = true
+                wideConsoleVisible = false
             }
             "2d-animation" -> {
+                activeTab = "2D"
                 meshEditMode = false
                 weightPaintMode = false
+                wideHierarchyVisible = true
+                wideInspectorVisible = true
+                wideTimelineVisible = true
+                wideConsoleVisible = false
             }
         }
-        if (editorOpen) {
-            updateWorkspaceButtons()
-            openEditor(activeTab)
-        } else {
-            openEditor(activeTab)
-        }
+        buildWorkspaceToolRail(wideToolRailContent ?: return)
+        updateWorkspaceButtons()
+        openEditor(activeTab)
         refreshWideDockVisibility()
     }
 
@@ -2113,6 +2167,7 @@ class MainActivity : Activity() {
 
     private fun applyGizmoDelta(axis: Int, delta: Float) {
         val node = selectedNode() ?: return
+        if (node.locked || !node.visible) return
         when (transformMode) {
             "MOVE" -> {
                 val amount = snapDelta(axis, delta * 1.6f, 0.25f)
@@ -2227,14 +2282,26 @@ class MainActivity : Activity() {
                 setPadding(dp(3 + depth * 8), 0, dp(1), 0)
             }
             val glyph = if (node.id == selectedId) "◆ " else if (depth == 0) "◇ " else "└ "
-            row.addView(text(glyph + node.name, 10f,
-                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId),
-                LinearLayout.LayoutParams(0, dp(32), 1f))
-            row.addView(compactBtn("⋯", { objectActions(node) }, false, 28),
-                LinearLayout.LayoutParams(dp(30), dp(30)))
+            row.addView(text(glyph + node.name, 9f,
+                if (node.id == selectedId) ACCENT else if (node.visible) TEXT else MUTED,
+                node.id == selectedId), LinearLayout.LayoutParams(0, dp(32), 1f))
+            row.addView(compactBtn(if (node.visible) "◉" else "○", {
+                setNodeVisibility(node, !node.visible)
+            }, node.visible, 26).apply {
+                contentDescription = if (node.visible) "Ocultar objeto" else "Mostrar objeto"
+            }, LinearLayout.LayoutParams(dp(28), dp(30)))
+            row.addView(compactBtn(if (node.locked) "🔒" else "◇", {
+                setNodeLocked(node, !node.locked)
+            }, node.locked, 26).apply {
+                contentDescription = if (node.locked) "Desbloquear transformaciones" else "Bloquear transformaciones"
+                textSize = 10f
+            }, LinearLayout.LayoutParams(dp(28), dp(30)))
+            row.addView(compactBtn("⋯", { objectActions(node) }, false, 26),
+                LinearLayout.LayoutParams(dp(28), dp(30)))
             row.setOnClickListener {
                 if (selectedId != node.id) {
                     meshEditMode = false
+                    weightPaintMode = false
                     clearMeshComponentSelection()
                 }
                 selectedId = node.id
@@ -2252,6 +2319,307 @@ class MainActivity : Activity() {
                 project.scene.cameras.size + " cámaras · " + project.lights.size + " luces",
             9f, MUTED
         ), LinearLayout.LayoutParams(-1, dp(24)))
+    }
+
+    private fun setNodeVisibility(node: SceneNode, visible: Boolean) {
+        if (node.visible == visible) return
+        recordUndo()
+        node.visible = visible
+        if (!visible && selectedId == node.id) {
+            meshEditMode = false
+            weightPaintMode = false
+            clearMeshComponentSelection()
+        }
+        pushSceneToRenderer()
+        saveAutosave()
+        if (editorOpen) {
+            buildWideHierarchyPanel()
+            buildPanel()
+        }
+        gizmoView?.invalidate()
+        toast(if (visible) "Objeto visible." else "Objeto oculto en el viewport.")
+    }
+
+    private fun setNodeLocked(node: SceneNode, locked: Boolean) {
+        if (node.locked == locked) return
+        recordUndo()
+        node.locked = locked
+        if (locked && selectedId == node.id) {
+            meshEditMode = false
+            weightPaintMode = false
+            clearMeshComponentSelection()
+        }
+        buildWideHierarchyPanel()
+        if (selectedId == node.id) buildPanel()
+        gizmoView?.invalidate()
+        saveAutosave()
+        toast(if (locked) "Transformaciones bloqueadas." else "Transformaciones desbloqueadas.")
+    }
+
+    private fun revealAllSceneNodes() {
+        val hidden = project.scene.nodes.filterNot { it.visible }
+        if (hidden.isEmpty()) {
+            toast("No hay objetos ocultos.")
+            return
+        }
+        recordUndo()
+        hidden.forEach { it.visible = true }
+        pushSceneToRenderer()
+        saveAutosave()
+        buildWideHierarchyPanel()
+        toast(hidden.size.toString() + " objetos revelados.")
+    }
+
+    private fun setMeshSelectionMode(mode: String) {
+        val node = selectedNode() ?: run {
+            toast("Selecciona primero una malla.")
+            return
+        }
+        if (node.locked) {
+            toast("Desbloquea el objeto antes de editar su malla.")
+            return
+        }
+        if (!meshEditMode) {
+            if (node.modifiers.any { it.enabled }) {
+                toast("Aplica o desactiva los modificadores antes de entrar en Edit Mode.")
+                return
+            }
+            if (node.mesh == null) node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            meshEditMode = true
+        }
+        weightPaintMode = false
+        meshSelectionMode = mode
+        clearMeshComponentSelection()
+        when (mode) {
+            "VERTEX" -> selectedVertexIndex = 0
+            "EDGE" -> selectedEdgeIndex = 0
+            "FACE" -> selectedFaceIndex = 0
+        }
+        openEditor("Transform")
+    }
+
+    private fun meshComponentCount(mesh: MeshData): Int = when (meshSelectionMode) {
+        "VERTEX" -> mesh.positions.size
+        "EDGE" -> MeshEditing.uniqueEdges(mesh).size
+        else -> {
+            val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+                else mesh.triangleIndices
+            indices.size / 3
+        }
+    }
+
+    private fun selectAllMeshComponents(mesh: MeshData) {
+        val count = meshComponentCount(mesh)
+        if (count <= 0) {
+            toast("No hay componentes que seleccionar.")
+            return
+        }
+        if (count > 10_000) {
+            toast("Selección masiva limitada a 10 000 componentes para proteger el rendimiento móvil.")
+            return
+        }
+        meshMultiSelectEnabled = true
+        selectedVertexIndices.clear()
+        selectedEdgeIndices.clear()
+        selectedFaceIndices.clear()
+        when (meshSelectionMode) {
+            "VERTEX" -> {
+                selectedVertexIndices.addAll(mesh.positions.indices.toList())
+                selectedVertexIndex = 0
+            }
+            "EDGE" -> {
+                selectedEdgeIndices.addAll(MeshEditing.uniqueEdges(mesh).indices.toList())
+                selectedEdgeIndex = 0
+            }
+            else -> {
+                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+                    else mesh.triangleIndices
+                selectedFaceIndices.addAll(0 until indices.size / 3)
+                selectedFaceIndex = 0
+            }
+        }
+        meshSelectionOverlayView?.invalidate()
+        openEditor("Transform")
+    }
+
+    private fun invertMeshComponentSelection(mesh: MeshData) {
+        val count = meshComponentCount(mesh)
+        if (count > 10_000) {
+            toast("Invertir selección está limitado a 10 000 componentes en esta versión.")
+            return
+        }
+        val active = when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndices
+            "EDGE" -> selectedEdgeIndices
+            else -> selectedFaceIndices
+        }
+        val current = if (meshMultiSelectEnabled) active.toSet() else {
+            when (meshSelectionMode) {
+                "VERTEX" -> setOf(selectedVertexIndex)
+                "EDGE" -> setOf(selectedEdgeIndex)
+                else -> setOf(selectedFaceIndex)
+            }
+        }
+        val inverse = (0 until count).filterNot { it in current }
+        selectedVertexIndices.clear()
+        selectedEdgeIndices.clear()
+        selectedFaceIndices.clear()
+        when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndices.addAll(inverse)
+            "EDGE" -> selectedEdgeIndices.addAll(inverse)
+            else -> selectedFaceIndices.addAll(inverse)
+        }
+        meshMultiSelectEnabled = true
+        when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndex = inverse.firstOrNull() ?: 0
+            "EDGE" -> selectedEdgeIndex = inverse.firstOrNull() ?: 0
+            else -> selectedFaceIndex = inverse.firstOrNull() ?: 0
+        }
+        meshSelectionOverlayView?.invalidate()
+        openEditor("Transform")
+    }
+
+    private fun buildWorkspaceToolRail(target: LinearLayout) {
+        target.removeAllViews()
+        modeButtons.clear()
+        fun addTool(glyph: String, label: String, primary: Boolean = false, action: () -> Unit) {
+            val button = compactBtn(glyph, action, primary, 38).apply {
+                textSize = 17f
+                contentDescription = label
+            }
+            target.addView(button, LinearLayout.LayoutParams(-1, dp(39)).apply {
+                bottomMargin = dp(3)
+            })
+        }
+        addTool("↖", "Seleccionar", true) {
+            if (meshEditMode) {
+                meshEditMode = false
+                clearMeshComponentSelection()
+                openEditor("Transform")
+            }
+        }
+        fun addMode(mode: String, glyph: String) {
+            val button = compactBtn(glyph, { setTransformTool(mode) }, transformMode == mode, 38).apply {
+                textSize = 17f
+                contentDescription = modeLabel(mode)
+            }
+            modeButtons[mode] = button
+            target.addView(button, LinearLayout.LayoutParams(-1, dp(39)).apply {
+                bottomMargin = dp(3)
+            })
+        }
+        addMode("MOVE", "✥")
+        addMode("ROTATE", "⟳")
+        addMode("SCALE", "⤢")
+        target.addView(View(this), LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(4)
+        })
+        when (activeWorkspaceId) {
+            "modeling" -> {
+                addTool("1", "Selección de vértices") { setMeshSelectionMode("VERTEX") }
+                addTool("2", "Selección de aristas") { setMeshSelectionMode("EDGE") }
+                addTool("3", "Selección de caras") { setMeshSelectionMode("FACE") }
+                addTool("↥", "Extruir cara") {
+                    val node = selectedNode()
+                    val mesh = node?.mesh
+                    if (mesh == null || !meshEditMode || meshSelectionMode != "FACE") {
+                        toast("Activa Edit Mode y selecciona una cara.")
+                    } else applyMeshTopologyEdit("Cara extruida.", "No se pudo extruir la cara seleccionada.") {
+                        MeshEditing.extrudeTriangle(mesh, selectedFaceIndex, 0.25f)
+                    }
+                }
+                addTool("▱", "Inset de cara") {
+                    val mesh = selectedNode()?.mesh
+                    if (mesh == null || !meshEditMode || meshSelectionMode != "FACE") {
+                        toast("Activa Edit Mode y selecciona una cara.")
+                    } else applyMeshTopologyEdit("Inset aplicado.", "No se pudo aplicar Inset.") {
+                        MeshEditing.insetTriangle(mesh, selectedFaceIndex)
+                    }
+                }
+                addTool("⌑", "Bisel de arista") {
+                    val mesh = selectedNode()?.mesh
+                    if (mesh == null || !meshEditMode || meshSelectionMode != "EDGE") {
+                        toast("Activa Edit Mode y selecciona una arista.")
+                    } else applyMeshTopologyEdit("Bisel aplicado.", "El bisel requiere una arista manifold interior.") {
+                        MeshEditing.bevelEdge(mesh, selectedEdgeIndex, meshBevelWidth)
+                    }
+                }
+                addTool("▦", "Subdividir malla") {
+                    val mesh = selectedNode()?.mesh
+                    if (mesh == null || !meshEditMode) toast("Activa Edit Mode primero.")
+                    else applyMeshTopologyEdit("Subdivisión aplicada.", "No se pudo subdividir la malla.") {
+                        MeshEditing.subdivide(mesh, 1)
+                    }
+                }
+                addTool("＋", "Añadir objeto") { openEditor("Add") }
+                addTool("MOD", "Modificadores") { openEditor("Modifiers") }
+            }
+            "uv-editing" -> {
+                addTool("▧", "Editor UV") { openEditor("UV") }
+                addTool("□", "Proyección UV") { openEditor("UV") }
+                addTool("⇲", "Empaquetar islas") {
+                    val mesh = selectedNode()?.mesh
+                    if (mesh == null) toast("Selecciona una malla.")
+                    else applyUvOperation("Islas UV empaquetadas.", "No se pudieron empaquetar las islas UV.") {
+                        UvEditing.packGrid(mesh, 0.025f)
+                    }
+                }
+                addTool("↻", "Transformar UV") { openEditor("UV") }
+            }
+            "shading" -> {
+                addTool("◉", "Materiales PBR") { openEditor("Materials") }
+                addTool("◇", "Shader Editor") { openEditor("Shaders") }
+                addTool("▧", "Texturas") { openEditor("Assets") }
+                addTool("☼", "Luces y cámara") { openEditor("Camera") }
+            }
+            "animation" -> {
+                addTool("▶", "Reproducir / pausar") { togglePlayback() }
+                addTool("◆", "Insertar keyframe") { addKeyframe() }
+                addTool("＋", "Crear clip") {
+                    recordUndo()
+                    project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
+                    activeAnimationIndex = project.scene.animations.lastIndex
+                    openEditor("Animation")
+                }
+                addTool("⌁", "Timeline") {
+                    wideTimelineVisible = true
+                    refreshWideDockVisibility()
+                    openEditor("Animation")
+                }
+            }
+            "rigging" -> {
+                addTool("♙", "Añadir hueso") { addBone(); openEditor("Rig") }
+                addTool("♧", "Pintura de pesos") {
+                    weightPaintMode = true
+                    meshEditMode = false
+                    openEditor("Rig")
+                }
+                addTool("⛓", "Vincular armature") { openEditor("Rig") }
+                addTool("▤", "Timeline") { wideTimelineVisible = true; refreshWideDockVisibility() }
+            }
+            "2d-animation" -> {
+                addTool("✎", "Lienzo y capas") { openEditor("2D") }
+                addTool("＋", "Nueva capa") {
+                    recordUndo()
+                    project.layers2D.add(Layer2D("Layer " + (project.layers2D.size + 1)))
+                    active2DLayerIndex = project.layers2D.lastIndex
+                    saveAutosave()
+                    openEditor("2D")
+                }
+                addTool("▶", "Animación") { openEditor("Animation") }
+            }
+            else -> {
+                addTool("＋", "Añadir objeto") { openEditor("Add") }
+                addTool("◇", "Modelado") { switchEditorWorkspace("modeling") }
+                addTool("◉", "Materiales") { switchEditorWorkspace("shading") }
+                addTool("♙", "Rigging") { switchEditorWorkspace("rigging") }
+                addTool("▶", "Animación") { switchEditorWorkspace("animation") }
+                addTool("▣", "Cámara y luz") { openEditor("Camera") }
+                addTool("⇧", "Exportar") { openEditor("Export") }
+            }
+        }
+        updateModeButtons()
     }
 
     private fun updateWideTimelineTracks() {
@@ -2632,6 +3000,15 @@ class MainActivity : Activity() {
     private fun transformPanel() {
         val node = selectedNode() ?: run { section("Transformación", "Selecciona un objeto"); return }
         section("Transformación", node.name)
+        if (node.locked) {
+            panel.addView(text("Este objeto está bloqueado en el Outliner. Sus transformaciones están protegidas.", 10f, MUTED))
+            panel.addView(btn("Desbloquear objeto", { setNodeLocked(node, false) }, true))
+            return
+        }
+        if (!node.visible) {
+            panel.addView(text("Este objeto está oculto en la escena.", 10f, MUTED))
+            panel.addView(btn("Mostrar objeto", { setNodeVisibility(node, true) }, true))
+        }
         val p = node.transform.position; val r = node.transform.rotationEuler; val s = node.transform.scale
         panel.addView(text("Posición  X %.2f  Y %.2f  Z %.2f".format(p.x,p.y,p.z), 12f))
         axisButtons("Mover") { axis, value -> when(axis) { 0 -> p.x += value; 1 -> p.y += value; else -> p.z += value } }
@@ -2690,10 +3067,17 @@ class MainActivity : Activity() {
                 },
                 meshMultiSelectEnabled
             ))
-            multiRow.addView(btn("Limpiar selección", {
+            multiRow.addView(btn("Seleccionar todo", {
+                selectAllMeshComponents(mesh)
+            }, true))
+            multiRow.addView(btn("Invertir", {
+                invertMeshComponentSelection(mesh)
+            }))
+            multiRow.addView(btn("Limpiar", {
                 selectedVertexIndices.clear()
                 selectedEdgeIndices.clear()
                 selectedFaceIndices.clear()
+                meshMultiSelectEnabled = false
                 meshSelectionOverlayView?.invalidate()
                 openEditor("Transform")
             }))
@@ -2957,7 +3341,7 @@ class MainActivity : Activity() {
                 recordUndo(); MeshEditing.flipNormals(mesh); pushSceneToRenderer(); toast("Normales invertidas")
             }))
             panel.addView(topologyRow)
-            panel.addView(text("Selección múltiple en viewport, movimiento por conjunto, borrado de varios vértices/caras y fusión de aristas. Bevel y cortes de bucle quedan para la siguiente fase.",10f,MUTED))
+            panel.addView(text("Edit Mode · selección individual/múltiple, Vértices/Aristas/Caras, extrusión, inset, bisel, división, fusión, subdivisión y normales. Knife y Loop Cut por anillo siguen pendientes.",10f,MUTED))
         }
     }
 
@@ -4675,7 +5059,8 @@ class MainActivity : Activity() {
     }
     private fun activeClip(): AnimationClip {
         if (project.scene.animations.isEmpty()) project.scene.animations.add(AnimationClip())
-        return project.scene.animations.first()
+        activeAnimationIndex = activeAnimationIndex.coerceIn(0, project.scene.animations.lastIndex)
+        return project.scene.animations[activeAnimationIndex]
     }
     private fun addKeyframe() {
         val node=selectedNode() ?: run { toast("Selecciona un objeto primero"); return }
@@ -4879,7 +5264,7 @@ class MainActivity : Activity() {
         renderer.effects=project.effects.copy()
         val activeNodeIds = project.scene.nodes.map { it.id }.toSet()
         modifierPreviewCache.keys.retainAll(activeNodeIds)
-        renderer.items=project.scene.nodes.map { node ->
+        renderer.items=project.scene.nodes.filter { it.visible }.map { node ->
             val baseMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
                 else MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
             val sourceMesh = meshWithModifierPreview(node, baseMesh).first

@@ -85,7 +85,9 @@ data class SceneNode(
     var material: MaterialData = MaterialData(),
     var physics: PhysicsBody? = null,
     var parentId: String? = null,
-    val modifiers: MutableList<MeshModifier> = mutableListOf()
+    val modifiers: MutableList<MeshModifier> = mutableListOf(),
+    var visible: Boolean = true,
+    var locked: Boolean = false
 )
 
 data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3)
@@ -122,6 +124,8 @@ object GmeCodec {
             val item = JSONObject()
                 .put("id", node.id)
                 .put("name", node.name)
+                .put("visible", node.visible)
+                .put("locked", node.locked)
                 .put("parentId", node.parentId)
                 .put("transform", transformToJson(node.transform))
                 .put("material", JSONObject()
@@ -232,7 +236,9 @@ object GmeCodec {
                 id = item.optString("id", "node-$i"),
                 name = item.optString("name", "Object $i"),
                 transform = transformFromJson(item.optJSONObject("transform") ?: JSONObject()),
-                parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" }
+                parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" },
+                visible = item.optBoolean("visible", true),
+                locked = item.optBoolean("locked", false)
             )
             item.optJSONObject("material")?.let { m ->
                 node.material = MaterialData(
