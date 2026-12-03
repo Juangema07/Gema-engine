@@ -792,6 +792,7 @@ class MainActivity : Activity() {
         project.scene.cameras.add(CameraData())
         selectedId = null
         activeTab = "Scene"
+        meshSelectionMode = "VERTEX"
         transformMode = "MOVE"
         transformSpace = "LOCAL"
         snapEnabled = false
@@ -817,6 +818,9 @@ class MainActivity : Activity() {
 
     private fun showHome() {
         stopTasks()
+        meshEditMode = false
+        weightPaintMode = false
+        clearMeshComponentSelection()
         editorOpen = false
         if (::glView.isInitialized) glView.onPause()
 
@@ -3334,6 +3338,10 @@ class MainActivity : Activity() {
             val name=displayName(uri)
             val bytes=readUriBytes(uri,128*1024*1024)
             if (name.substringAfterLast('.',"asset").equals("gme", true)) {
+                stopTasks()
+                meshEditMode = false
+                weightPaintMode = false
+                clearMeshComponentSelection()
                 recordUndo()
                 project=ProjectCodec.decode(String(bytes,Charsets.UTF_8))
                 selectedId=project.scene.nodes.firstOrNull()?.id
@@ -3343,6 +3351,9 @@ class MainActivity : Activity() {
             }
             val imported = AssetImporter.import(name, bytes, ::resolveExternalAsset)
             require(imported.parts.isNotEmpty()) { "El archivo no contiene mallas importables." }
+            meshEditMode = false
+            weightPaintMode = false
+            clearMeshComponentSelection()
             recordUndo()
             val nodeIdsBySource = mutableMapOf<Int,String>()
             val addedNodes = mutableListOf<Pair<ImportedPart,SceneNode>>()
