@@ -732,6 +732,98 @@ object UvEditing {
      * Basic grid packing: each island is scaled uniformly into its own cell.
      * This is predictable and overlap-free, but does not optimize texel density.
      */
+    /**
+     * Creates a box-projected UV0 layout. Vertices are split by projection axis,
+     * so adjacent faces with different orientations become separate UV islands.
+     */
+    fun generateBoxProjection(mesh: MeshData): Boolean {
+        if (mesh.positions.size < 3 || mesh.positions.size > 120_000) return false
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (source.isEmpty() || source.size % 3 != 0 ||
+            source.any { it !in mesh.positions.indices }) return false
+
+        val oldPositions = mesh.positions.map { it.copy() }
+        val oldNormals = if (mesh.normals.size == oldPositions.size) mesh.normals.map { it.copy() } else emptyList()
+        val oldTangents = if (mesh.tangents0.size == oldPositions.size) mesh.tangents0.map { it.copy() } else emptyList()
+        val oldJoints = if (mesh.joints0.size == oldPositions.size) mesh.joints0.map { it.copyOf() } else emptyList()
+        val oldWeights = if (mesh.weights0.size == oldPositions.size) mesh.weights0.map { it.copy() } else emptyList()
+
+        val minX = oldPositions.minOf { it.x }
+        val minY = oldPositions.minOf { it.y }
+        val minZ = oldPositions.minOf { it.z }
+        val rangeX = (oldPositions.maxOf { it.x } - minX).coerceAtLeast(0.0001f)
+        val rangeY = (oldPositions.maxOf { it.y } - minY).coerceAtLeast(0.0001f)
+        val rangeZ = (oldPositions.maxOf { it.z } - minZ).coerceAtLeast(0.0001f)
+
+        val vertexMap = linkedMapOf<Pair<Int, Int>, Int>()
+        val newPositions = mutableListOf<Vec3>()
+        val newUvs = mutableListOf<Vec2>()
+        val newNormals = mutableListOf<Vec3>()
+        val newTangents = mutableListOf<Vec4>()
+        val newJoints = mutableListOf<IntArray>()
+        val newWeights = mutableListOf<Vec4>()
+        val newIndices = mutableListOf<Int>()
+
+        fun projected(point: Vec3, axis: Int): Vec2 = when (axis) {
+            0 -> Vec2((point.z - minZ) / rangeZ, (point.y - minY) / rangeY)
+            1 -> Vec2((point.x - minX) / rangeX, (point.z - minZ) / rangeZ)
+            else -> Vec2((point.x - minX) / rangeX, (point.y - minY) / rangeY)
+        }
+
+        for (offset in source.indices step 3) {
+            val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
+            val a = oldPositions[triangle[0]]
+            val b = oldPositions[triangle[1]]
+            val c = oldPositions[triangle[2]]
+            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
+            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
+            val nx = ab.y * ac.z - ab.z * ac.y
+            val ny = ab.z * ac.x - ab.x * ac.z
+            val nz = ab.x * ac.y - ab.y * ac.x
+            val axis = when {
+                kotlin.math.abs(nx) >= kotlin.math.abs(ny) &&
+                    kotlin.math.abs(nx) >= kotlin.math.abs(nz) -> 0
+                kotlin.math.abs(ny) >= kotlin.math.abs(nz) -> 1
+                else -> 2
+            }
+
+            triangle.forEach { originalIndex ->
+                val key = originalIndex to axis
+                val mapped = vertexMap[key] ?: run {
+                    val index = newPositions.size
+                    vertexMap[key] = index
+                    val point = oldPositions[originalIndex]
+                    newPositions.add(point.copy())
+                    newUvs.add(projected(point, axis))
+                    if (oldNormals.isNotEmpty()) newNormals.add(oldNormals[originalIndex].copy())
+                    if (oldTangents.isNotEmpty()) newTangents.add(oldTangents[originalIndex].copy())
+                    if (oldJoints.isNotEmpty()) newJoints.add(oldJoints[originalIndex].copyOf())
+                    if (oldWeights.isNotEmpty()) newWeights.add(oldWeights[originalIndex].copy())
+                    index
+                }
+                newIndices.add(mapped)
+            }
+        }
+
+        if (newIndices.isEmpty() || newIndices.size % 3 != 0) return false
+        mesh.positions.clear()
+        mesh.positions.addAll(newPositions)
+        mesh.texCoords0.clear()
+        mesh.texCoords0.addAll(newUvs)
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(newIndices)
+        mesh.normals.clear()
+        mesh.normals.addAll(newNormals)
+        mesh.tangents0.clear()
+        mesh.tangents0.addAll(newTangents)
+        mesh.joints0.clear()
+        mesh.joints0.addAll(newJoints)
+        mesh.weights0.clear()
+        mesh.weights0.addAll(newWeights)
+        return true
+    }
+
     fun packGrid(mesh: MeshData, padding: Float = 0.025f): Boolean {
         if (mesh.texCoords0.size != mesh.positions.size) return false
         val islands = islands(mesh)
