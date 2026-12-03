@@ -630,6 +630,7 @@ class PhysicsWorld(
 
     data class TriggerOverlap(val firstNodeId: String, val secondNodeId: String, val firstCollider: String, val secondCollider: String)
     private val triggerPairs = linkedSetOf<TriggerOverlap>()
+    private val staticMeshColliderCache = mutableMapOf<String, List<WorldCollider>>()
     val lastTriggerOverlaps: List<TriggerOverlap> get() = triggerPairs.toList()
 
     private data class WorldCollider(
@@ -804,10 +805,16 @@ class PhysicsWorld(
         }
     }
 
-    private fun collidersFor(node: SceneNode, body: PhysicsBody): List<WorldCollider> =
-        effectiveColliders(body)
+    private fun collidersFor(node: SceneNode, body: PhysicsBody): List<WorldCollider> {
+        val enabled = effectiveColliders(body)
             .filter { it.enabled && (it.shape.uppercase() != "MESH" || isStatic(body)) }
-            .map { worldCollider(node, it) }
+        if (isStatic(body) && enabled.any { it.shape.equals("MESH", true) }) {
+            return staticMeshColliderCache.getOrPut(node.id) {
+                enabled.map { worldCollider(node, it) }
+            }
+        }
+        return enabled.map { worldCollider(node, it) }
+    }
 
     private fun softBodyTopologySignature(mesh: MeshData): Int {
         val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
@@ -970,6 +977,7 @@ class PhysicsWorld(
         joints: List<PhysicsJoint>
     ) {
         triggerPairs.clear()
+        staticMeshColliderCache.clear()
         simulateSoftBodies(nodes, dt, floorY)
         nodes.forEach { node ->
             val body = node.physics ?: return@forEach
