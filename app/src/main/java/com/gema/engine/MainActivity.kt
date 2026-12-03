@@ -2618,10 +2618,21 @@ class MainActivity : Activity() {
         val changed = try {
             operation()
         } catch (error: Exception) {
+            try {
+                project = ProjectCodec.decode(snapshot)
+                pushSceneToRenderer()
+            } catch (_: Exception) { }
             toast("La edición UV falló: " + (error.message ?: "error desconocido"))
             return
         }
         if (!changed) {
+            try {
+                project = ProjectCodec.decode(snapshot)
+                pushSceneToRenderer()
+            } catch (error: Exception) {
+                toast("No se pudo restaurar el modelo: " + error.message)
+                return
+            }
             toast(failureMessage)
             return
         }
@@ -2677,6 +2688,14 @@ class MainActivity : Activity() {
                 },
                 true
             ), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+            panel.addView(btn("Generar UV por proyección cúbica", {
+                applyUvOperation(
+                    "Proyección cúbica generada y empaquetada.",
+                    "No se pudo generar o empaquetar la proyección cúbica."
+                ) {
+                    UvEditing.generateBoxProjection(mesh) && UvEditing.packGrid(mesh, 0.025f)
+                }
+            }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
             return
         }
 
@@ -2806,6 +2825,21 @@ class MainActivity : Activity() {
                 9f, MUTED
             ))
         }
+        panel.addView(btn("Generar UV por proyección cúbica", {
+            AlertDialog.Builder(this)
+                .setTitle("Proyección cúbica")
+                .setMessage("Crea islas por orientación de las caras, separa vértices cuando hace falta y las organiza en una cuadrícula 0–1. Reemplazará el UV0 actual.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Generar") { _, _ ->
+                    applyUvOperation(
+                        "Proyección cúbica generada y empaquetada.",
+                        "No se pudo generar o empaquetar la proyección cúbica."
+                    ) {
+                        UvEditing.generateBoxProjection(mesh) && UvEditing.packGrid(mesh, 0.025f)
+                    }
+                }
+                .show()
+        }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
         panel.addView(btn("Generar nueva proyección planar", {
             AlertDialog.Builder(this)
                 .setTitle("Regenerar UV0")
