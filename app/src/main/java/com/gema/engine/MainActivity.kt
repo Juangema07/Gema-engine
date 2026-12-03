@@ -816,6 +816,7 @@ class MainActivity : Activity() {
     private lateinit var tabStrip: LinearLayout
     private val tabButtons = linkedMapOf<String,Button>()
     private val modeButtons = linkedMapOf<String,Button>()
+    private var shaderPreviewButton: Button? = null
     private var assetsTreeUri: Uri? = null
     private var pendingImportUri: Uri? = null
     private var exportFolderUri: Uri? = null
@@ -4164,17 +4165,19 @@ class MainActivity : Activity() {
             setPadding(dp(12),dp(10),dp(12),dp(10))
         }
         panel.addView(editor,LinearLayout.LayoutParams(-1,dp(200)))
-        lateinit var previewTimeButton: Button
-        previewTimeButton = btn(
+        val previewTimeButton = btn(
             if (shaderPreviewPlaying) "Pausar tiempo de shader" else "Previsualizar tiempo de shader",
             {
                 toggleShaderPreviewTime()
-                previewTimeButton.text = if (shaderPreviewPlaying)
-                    "Pausar tiempo de shader" else "Previsualizar tiempo de shader"
-                previewTimeButton.isSelected = shaderPreviewPlaying
+                shaderPreviewButton?.apply {
+                    text = if (shaderPreviewPlaying)
+                        "Pausar tiempo de shader" else "Previsualizar tiempo de shader"
+                    isSelected = shaderPreviewPlaying
+                }
             },
             shaderPreviewPlaying
         )
+        shaderPreviewButton = previewTimeButton
         panel.addView(previewTimeButton)
         panel.addView(text(
             "GSL incluye uTime, uViewport, vTexCoord, vWorldPosition y vNormal. Activa la vista previa para animar materiales sin reproducir la línea de tiempo.",
