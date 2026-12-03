@@ -67,6 +67,14 @@ data class PhysicsBody(
     var friction: Float = 0.45f
 )
 
+data class MeshModifier(
+    var type: String = "SUBDIVISION",
+    var name: String = "Subdivisión",
+    var enabled: Boolean = true,
+    var iterations: Int = 1,
+    var strength: Float = 0.35f
+)
+
 data class SceneNode(
     var id: String,
     var name: String,
@@ -74,7 +82,8 @@ data class SceneNode(
     var mesh: MeshData? = null,
     var material: MaterialData = MaterialData(),
     var physics: PhysicsBody? = null,
-    var parentId: String? = null
+    var parentId: String? = null,
+    val modifiers: MutableList<MeshModifier> = mutableListOf()
 )
 
 data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3)
@@ -139,6 +148,18 @@ object GmeCodec {
                     .put("collisionShape",body.collisionShape)
                     .put("colliderRadius",body.colliderRadius.toDouble())
                     .put("friction",body.friction.toDouble()))
+            }
+            if (node.modifiers.isNotEmpty()) {
+                val modifiers = JSONArray()
+                node.modifiers.forEach { modifier ->
+                    modifiers.put(JSONObject()
+                        .put("type", modifier.type)
+                        .put("name", modifier.name)
+                        .put("enabled", modifier.enabled)
+                        .put("iterations", modifier.iterations)
+                        .put("strength", modifier.strength.toDouble()))
+                }
+                item.put("modifiers", modifiers)
             }
             node.mesh?.let { mesh ->
                 val vertices = JSONArray()
@@ -237,6 +258,21 @@ object GmeCodec {
                     collisionShape = p.optString("collisionShape","SPHERE"),
                     colliderRadius = p.optDouble("colliderRadius",0.5).toFloat().coerceIn(0.01f,1000f),
                     friction = p.optDouble("friction",0.45).toFloat().coerceIn(0f,1f)
+                )
+            }
+            val modifiers = item.optJSONArray("modifiers") ?: JSONArray()
+            for (modifierIndex in 0 until modifiers.length()) {
+                val modifierJson = modifiers.optJSONObject(modifierIndex) ?: continue
+                val type = modifierJson.optString("type", "SUBDIVISION")
+                if (type !in setOf("SUBDIVISION", "LOOP_SUBDIVISION", "SMOOTH")) continue
+                node.modifiers.add(
+                    MeshModifier(
+                        type = type,
+                        name = modifierJson.optString("name", type),
+                        enabled = modifierJson.optBoolean("enabled", true),
+                        iterations = modifierJson.optInt("iterations", 1).coerceIn(1, 2),
+                        strength = modifierJson.optDouble("strength", 0.35).toFloat().coerceIn(0.01f, 1f)
+                    )
                 )
             }
             item.optJSONObject("mesh")?.let { m ->
