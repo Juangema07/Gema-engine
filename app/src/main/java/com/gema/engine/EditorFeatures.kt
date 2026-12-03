@@ -46,7 +46,10 @@ data class RenderEffects(
     var outlines: Boolean = true,
     var shadows: Boolean = true,
     var ambientOcclusion: Boolean = false,
-    var quality: String = "MEDIUM"
+    var quality: String = "MEDIUM",
+    var fogDensity: Float = 0.025f,
+    var fogColor: Vec3 = Vec3(0.32f, 0.32f, 0.32f),
+    var vignetteStrength: Float = 0.55f
 )
 
 data class DrawStroke2D(
@@ -446,7 +449,10 @@ object ProjectCodec {
             .put("vignette", project.effects.vignette).put("fog", project.effects.fog)
             .put("wireframe", project.effects.wireframe).put("outlines", project.effects.outlines)
             .put("shadows", project.effects.shadows).put("ao", project.effects.ambientOcclusion)
-            .put("quality", project.effects.quality))
+            .put("quality", project.effects.quality)
+            .put("fogDensity", project.effects.fogDensity.toDouble())
+            .put("fogColor", vec(project.effects.fogColor))
+            .put("vignetteStrength", project.effects.vignetteStrength.toDouble()))
         root.put("shaderSource", project.shaderSource)
         root.put("shaderMode", project.shaderMode)
         return root.toString(2)
@@ -523,7 +529,10 @@ object ProjectCodec {
                 bloom = it.optBoolean("bloom"), vignette = it.optBoolean("vignette"),
                 fog = it.optBoolean("fog"), wireframe = it.optBoolean("wireframe"),
                 outlines = it.optBoolean("outlines", true), shadows = it.optBoolean("shadows", true),
-                ambientOcclusion = it.optBoolean("ao"), quality = it.optString("quality", "MEDIUM")
+                ambientOcclusion = it.optBoolean("ao"), quality = it.optString("quality", "MEDIUM"),
+                fogDensity = it.optDouble("fogDensity", 0.025).toFloat().coerceIn(0f, 0.25f),
+                fogColor = it.optJSONObject("fogColor")?.let { color -> readVec(color) } ?: Vec3(0.32f,0.32f,0.32f),
+                vignetteStrength = it.optDouble("vignetteStrength", 0.55).toFloat().coerceIn(0f, 1f)
             )
         }
         project.shaderSource = root.optString("shaderSource", ShaderLibrary.DEFAULT_GSL)
