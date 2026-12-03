@@ -729,10 +729,6 @@ object UvEditing {
     }
 
     /**
-     * Basic grid packing: each island is scaled uniformly into its own cell.
-     * This is predictable and overlap-free, but does not optimize texel density.
-     */
-    /**
      * Creates a box-projected UV0 layout. Vertices are split by projection axis,
      * so adjacent faces with different orientations become separate UV islands.
      */
@@ -891,7 +887,11 @@ object UvEditing {
         return true
     }
 
-        fun packGrid(mesh: MeshData, padding: Float = 0.025f): Boolean {
+    /**
+     * Basic grid packing: each island is scaled uniformly into its own cell.
+     * This is predictable and overlap-free, but does not optimize texel density.
+     */
+    fun packGrid(mesh: MeshData, padding: Float = 0.025f): Boolean {
         if (mesh.texCoords0.size != mesh.positions.size) return false
         val islands = islands(mesh)
         if (islands.isEmpty()) return false
