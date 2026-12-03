@@ -2911,18 +2911,58 @@ class MainActivity : Activity() {
     }
 
     private fun effectsPanel() {
-        section("Render y efectos", "Opciones persistentes del proyecto")
+        section("Render y efectos", "Controles de previsualización que ya actúan sobre el viewport")
         val effects = project.effects
         fun toggle(title: String, getter: () -> Boolean, setter: (Boolean) -> Unit) {
-            panel.addView(btn(title + if (getter()) "  ·  ON" else "  ·  OFF", {
-                recordUndo(); setter(!getter()); openEditor("Effects")
-            }))
+            val active = getter()
+            panel.addView(btn(
+                title + if (active) "  ·  Activado" else "  ·  Desactivado",
+                {
+                    recordUndo()
+                    setter(!getter())
+                    pushSceneToRenderer()
+                    buildPanel()
+                },
+                active
+            ))
         }
-        toggle("Viñeta", { effects.vignette }) { effects.vignette = it }
         toggle("Niebla", { effects.fog }) { effects.fog = it }
+        toggle("Viñeta", { effects.vignette }) { effects.vignette = it }
         toggle("Wireframe", { effects.wireframe }) { effects.wireframe = it }
         toggle("Contorno de selección", { effects.outlines }) { effects.outlines = it }
-        panel.addView(text("Efectos activos en el visor: viñeta, niebla, wireframe y contorno. Bloom, sombras proyectadas y oclusión ambiental todavía no están implementados y por eso no aparecen como controles funcionales.",10f,MUTED))
+
+        panel.addView(text("CALIDAD", 8f, MUTED, true))
+        listOf("LOW", "MEDIUM", "HIGH").forEach { quality ->
+            panel.addView(btn(
+                quality,
+                {
+                    recordUndo()
+                    effects.quality = quality
+                    pushSceneToRenderer()
+                    buildPanel()
+                },
+                effects.quality == quality
+            ))
+        }
+
+        panel.addView(text("SIGUIENTE CAPA GRÁFICA", 8f, MUTED, true))
+        val unavailable = listOf(
+            "Sombras proyectadas y cascadas",
+            "Oclusión ambiental en pantalla",
+            "Bloom y exposición",
+            "Sky HDRI e imagen de fondo",
+            "Cielo animado y nubes volumétricas",
+            "Lluvia, niebla volumétrica y partículas"
+        )
+        unavailable.forEach { label ->
+            val item = btn(label + "  ·  En desarrollo", {}, false)
+            item.isEnabled = false
+            panel.addView(item)
+        }
+        panel.addView(text(
+            "No muestro estos controles como si funcionaran: el renderer actual todavía no tiene shadow maps, SSAO, bloom, cubemap/HDRI ni simulación volumétrica. Sky ON/OFF cambia actualmente el color de fondo del visor; no carga un cielo real.",
+            8f, MUTED
+        ))
     }
 
     private fun layers2DPanel() {
@@ -3029,25 +3069,61 @@ class MainActivity : Activity() {
     }
 
     private fun exportPanel() {
-        section("Importar y exportar", "Formatos disponibles desde el selector del dispositivo")
-        panel.addView(btn("+ Importar modelo / proyecto", { openDocument() }, true))
-        panel.addView(btn("Vincular carpeta de recursos externos", { openAssetsFolder() }))
-        panel.addView(btn("Guardar proyecto .gme", { saveGme() }))
-        panel.addView(btn("Exportar malla OBJ", { exportDocument("obj") }))
-        panel.addView(btn("Exportar malla glTF", { exportDocument("gltf") }))
-        panel.addView(btn("Exportar malla GLB", { exportDocument("glb") }))
-        panel.addView(btn("Exportar malla STL", { exportDocument("stl") }))
-        panel.addView(btn("Exportar malla PLY", { exportDocument("ply") }))
-        panel.addView(btn("Exportar ESCENA OBJ + MTL + texturas", { openSceneObjFolder() }))
-        panel.addView(btn("Exportar ESCENA completa GLB", { exportCompleteScene("glb") }, true))
-        panel.addView(btn("Exportar ESCENA completa glTF", { exportCompleteScene("gltf") }))
-        panel.addView(btn("Capturar imagen PNG", { createImageDocument() }))
-        panel.addView(btn("Exportar vídeo MP4", {
-            AlertDialog.Builder(this).setTitle("Exportación de vídeo")
-                .setMessage("El apartado está disponible en el menú, pero el codificador MP4 y la exportación por secuencia de frames aún no están implementados.")
-                .setPositiveButton("Entendido",null).show()
+        section("Exportar", "Primero elige qué necesitas sacar del proyecto")
+        panel.addView(btn("Guardar proyecto nativo  ·  .gme", { saveGme() }, true))
+        panel.addView(btn("Capturar viewport  ·  PNG", { createImageDocument() }))
+        panel.addView(btn("Exportar escena completa  ·  GLB", {
+            exportCompleteScene("glb")
+        }, true))
+        panel.addView(btn("Exportar modelo seleccionado  ·  GLB", {
+            if (selectedNode() == null) toast("Selecciona primero una malla.")
+            else exportDocument("glb")
         }))
-        panel.addView(text("Formatos de malla: .obj, .stl, .ply ASCII, FBX ASCII y glTF 2.0/.glb básico. Proyecto nativo: .gme. FBX binario, Blender y Prisma todavía no.",10f,MUTED))
+
+        panel.addView(btn(
+            if (exportAdvanced) "▾ Ocultar formatos avanzados" else "▸ Formatos avanzados",
+            {
+                exportAdvanced = !exportAdvanced
+                openEditor("Export")
+            },
+            exportAdvanced
+        ))
+        if (exportAdvanced) {
+            panel.addView(text("MODELOS Y TEXTURAS", 8f, MUTED, true))
+            panel.addView(btn("Modelo seleccionado  ·  OBJ + MTL + imágenes", {
+                openSelectedObjFolder()
+            }))
+            panel.addView(btn("Escena completa  ·  OBJ + MTL + imágenes", {
+                openSceneObjFolder()
+            }))
+            panel.addView(btn("Escena completa  ·  glTF", {
+                exportCompleteScene("gltf")
+            }))
+            panel.addView(btn("Modelo seleccionado  ·  glTF", {
+                if (selectedNode() == null) toast("Selecciona primero una malla.")
+                else exportDocument("gltf")
+            }))
+            panel.addView(text("GEOMETRÍA SIN TEXTURAS", 8f, MUTED, true))
+            panel.addView(btn("Modelo seleccionado  ·  STL", {
+                if (selectedNode() == null) toast("Selecciona primero una malla.")
+                else exportDocument("stl")
+            }))
+            panel.addView(btn("Modelo seleccionado  ·  PLY", {
+                if (selectedNode() == null) toast("Selecciona primero una malla.")
+                else exportDocument("ply")
+            }))
+            panel.addView(text(
+                "STL y PLY no guardan los mapas PBR. Para conservar texturas usa GLB o el paquete OBJ + MTL + imágenes.",
+                8f, MUTED
+            ))
+        }
+        val video = btn("Exportación de vídeo MP4  ·  Próximamente", {}, false)
+        video.isEnabled = false
+        panel.addView(video)
+        panel.addView(text(
+            "La captura PNG y la exportación de modelos están disponibles. La codificación MP4 y la edición de secuencias de vídeo todavía no están implementadas.",
+            8f, MUTED
+        ))
     }
 
     private fun addObject(name: String, kind: String, position: Vec3, select: Boolean) {
