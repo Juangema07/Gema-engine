@@ -49,7 +49,10 @@ data class RenderEffects(
     var quality: String = "MEDIUM",
     var fogDensity: Float = 0.025f,
     var fogColor: Vec3 = Vec3(0.32f, 0.32f, 0.32f),
-    var vignetteStrength: Float = 0.55f
+    var vignetteStrength: Float = 0.55f,
+    var exposure: Float = 0f,
+    var saturation: Float = 1f,
+    var contrast: Float = 1f
 )
 
 data class DrawStroke2D(
@@ -452,7 +455,10 @@ object ProjectCodec {
             .put("quality", project.effects.quality)
             .put("fogDensity", project.effects.fogDensity.toDouble())
             .put("fogColor", vec(project.effects.fogColor))
-            .put("vignetteStrength", project.effects.vignetteStrength.toDouble()))
+            .put("vignetteStrength", project.effects.vignetteStrength.toDouble())
+            .put("exposure", project.effects.exposure.toDouble())
+            .put("saturation", project.effects.saturation.toDouble())
+            .put("contrast", project.effects.contrast.toDouble()))
         root.put("shaderSource", project.shaderSource)
         root.put("shaderMode", project.shaderMode)
         return root.toString(2)
@@ -532,7 +538,10 @@ object ProjectCodec {
                 ambientOcclusion = it.optBoolean("ao"), quality = it.optString("quality", "MEDIUM"),
                 fogDensity = it.optDouble("fogDensity", 0.025).toFloat().coerceIn(0f, 0.25f),
                 fogColor = it.optJSONObject("fogColor")?.let { color -> readVec(color) } ?: Vec3(0.32f,0.32f,0.32f),
-                vignetteStrength = it.optDouble("vignetteStrength", 0.55).toFloat().coerceIn(0f, 1f)
+                vignetteStrength = it.optDouble("vignetteStrength", 0.55).toFloat().coerceIn(0f, 1f),
+                exposure = it.optDouble("exposure", 0.0).toFloat().coerceIn(-4f, 4f),
+                saturation = it.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f),
+                contrast = it.optDouble("contrast", 1.0).toFloat().coerceIn(0.5f, 1.5f)
             )
         }
         project.shaderSource = root.optString("shaderSource", ShaderLibrary.DEFAULT_GSL)
