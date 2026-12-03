@@ -518,22 +518,23 @@ class PhysicsWorld(
     private fun resolveGround(node: SceneNode, body: PhysicsBody, floorY: Float) {
         val support = supportHeight(node, body)
         val bottom = node.transform.position.y - support
-        if (bottom >= floorY) return
+        // Keep resting bodies in contact despite small floating-point integration errors.
+        if (bottom > floorY + 0.001f) return
+        if (bottom < floorY) node.transform.position.y = floorY + support
 
-        node.transform.position.y = floorY + support
         if (body.velocity.y < 0f) {
             val impactSpeed = -body.velocity.y
             val restitution = body.restitution.coerceIn(0f, 1f)
             body.velocity.y = if (impactSpeed < 0.35f) 0f else impactSpeed * restitution
-
-            // Ground friction damps horizontal motion while the collider remains in contact.
-            val friction = body.friction.coerceIn(0f, 1f)
-            val damping = (1f - friction * 8f * fixedStep).coerceIn(0f, 1f)
-            body.velocity.x *= damping
-            body.velocity.z *= damping
-            if (kotlin.math.abs(body.velocity.x) < 0.015f) body.velocity.x = 0f
-            if (kotlin.math.abs(body.velocity.z) < 0.015f) body.velocity.z = 0f
         }
+
+        // Apply horizontal friction on every grounded step, not only during impact.
+        val friction = body.friction.coerceIn(0f, 1f)
+        val damping = kotlin.math.exp(-friction * 8f * fixedStep)
+        body.velocity.x *= damping
+        body.velocity.z *= damping
+        if (kotlin.math.abs(body.velocity.x) < 0.015f) body.velocity.x = 0f
+        if (kotlin.math.abs(body.velocity.z) < 0.015f) body.velocity.z = 0f
     }
 
     private data class Contact(val normal: Vec3, val penetration: Float)
