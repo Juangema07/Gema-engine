@@ -2263,6 +2263,32 @@ class MainActivity : Activity() {
                 }
             }
             val topologyRow=LinearLayout(this)
+            topologyRow.addView(btn("Subdividir", {
+                recordUndo()
+                if (MeshEditing.subdivide(mesh, 1)) {
+                    selectedFaceIndex = (selectedFaceIndex * 4).coerceAtMost(
+                        ((mesh.triangleIndices.size / 3) - 1).coerceAtLeast(0)
+                    )
+                    pushSceneToRenderer()
+                    toast("Cada triángulo se dividió en cuatro.")
+                    openEditor("Transform")
+                } else {
+                    toast("La malla está vacía o supera el límite seguro de subdivisión.")
+                }
+            }, true))
+            topologyRow.addView(btn("Subdividir ×2", {
+                recordUndo()
+                if (MeshEditing.subdivide(mesh, 2)) {
+                    selectedFaceIndex = (selectedFaceIndex * 16).coerceAtMost(
+                        ((mesh.triangleIndices.size / 3) - 1).coerceAtLeast(0)
+                    )
+                    pushSceneToRenderer()
+                    toast("Dos niveles de subdivisión aplicados.")
+                    openEditor("Transform")
+                } else {
+                    toast("La malla superaría el límite seguro de geometría.")
+                }
+            }))
             topologyRow.addView(btn("Recalcular normales", {
                 recordUndo(); MeshEditing.recalculateNormals(mesh); pushSceneToRenderer(); toast("Normales recalculadas")
             }))
@@ -2270,7 +2296,7 @@ class MainActivity : Activity() {
                 recordUndo(); MeshEditing.flipNormals(mesh); pushSceneToRenderer(); toast("Normales invertidas")
             }))
             panel.addView(topologyRow)
-            panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir e inset. Aún faltan bevel, cortes de bucle, subdivisión y selección múltiple.",10f,MUTED))
+            panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir, inset y subdivisión triangular. La subdivisión actual es uniforme y no sustituye a Catmull-Clark/Loop ni al stack de modificadores.",8f,MUTED))
         }
     }
 
