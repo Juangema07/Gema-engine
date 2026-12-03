@@ -2563,101 +2563,196 @@ class MainActivity : Activity() {
     }
 
     private fun cameraPanel() {
-        section("Cámaras e iluminación", "Cámaras de escena y luces configurables")
-        project.scene.cameras.forEachIndexed { index,camera ->
-            panel.addView(text(camera.name + "  ·  FOV " + camera.fieldOfView.toInt() + "°",12f,TEXT,true))
-            panel.addView(btn("Usar cámara " + (index+1), {
+        section("Cámaras y luces", "Selecciona un marcador en el visor o configura su objeto aquí")
+        val activeCamera = renderer.activeCamera
+        panel.addView(btn(
+            if (activeCamera == null) "Vista de edición · Libre" else "Salir de vista de cámara",
+            {
+                renderer.exitCameraView()
+                helperOverlayView?.invalidate()
+                gizmoView?.invalidate()
+                toast("Vista de edición")
+            },
+            activeCamera != null
+        ))
+
+        if (project.scene.cameras.isEmpty()) {
+            panel.addView(text("No hay cámaras de escena. Añade una si necesitas renderizar desde una cámara.", 8f, MUTED))
+        }
+        project.scene.cameras.forEachIndexed { index, camera ->
+            val selected = renderer.activeCamera === camera || selectedHelperId == ("CAMERA:" + index)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(4), dp(3), dp(4), dp(4))
+                setBackgroundColor(if (selected) 0x443c91b5 else Color.TRANSPARENT)
+            }
+            val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            head.addView(text("▣  " + camera.name, 9f, TEXT, true), LinearLayout.LayoutParams(0, dp(27), 1f))
+            head.addView(btn(if (renderer.activeCamera === camera) "Activa" else "Ver", {
+                selectedHelperId = "CAMERA:" + index
+                selectedId = null
                 renderer.useCamera(camera)
-                renderer.setCameraSettings(camera.fieldOfView,camera.nearClip,camera.farClip)
-                toast("Cámara activa: " + camera.name)
-            }, true))
-            panel.addView(SeekBar(this).apply {
-                max=178; progress=(camera.fieldOfView.toInt()-1).coerceIn(0,178)
-                setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) {
-                        camera.fieldOfView=(v+1).toFloat()
-                        renderer.setCameraSettings(camera.fieldOfView,camera.nearClip,camera.farClip)
+                renderer.setCameraSettings(camera.fieldOfView, camera.nearClip, camera.farClip)
+                updateViewportBadge()
+                helperOverlayView?.invalidate()
+                gizmoView?.invalidate()
+                buildSceneTree()
+            }, renderer.activeCamera === camera))
+            head.addView(btn("Foco", {
+                selectedHelperId = "CAMERA:" + index
+                selectedId = null
+                focusSelectedObject()
+            }))
+            card.addView(head)
+            val fovLabel = text("Campo visual  %.0f°".format(camera.fieldOfView), 8f, MUTED)
+            card.addView(fovLabel)
+            card.addView(SeekBar(this).apply {
+                max = 100
+                progress = (((camera.fieldOfView - 20f) / 100f) * 100f).toInt().coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        camera.fieldOfView = 20f + value.toFloat()
+                        fovLabel.text = "Campo visual  %.0f°".format(camera.fieldOfView)
+                        if (renderer.activeCamera === camera) renderer.setCameraSettings(
+                            camera.fieldOfView, camera.nearClip, camera.farClip
+                        )
                     }
-                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                    override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
                 })
             })
-            panel.addView(btn("Mirar objeto seleccionado", {
-                val target=selectedNode()
-                if(target==null) toast("Selecciona primero un objeto de la escena.")
+            card.addView(btn("Apuntar al objeto seleccionado", {
+                val target = selectedNode()
+                if (target == null) toast("Selecciona una malla antes.")
                 else {
                     recordUndo()
-                    aimCameraAt(camera,worldTransform(target).position)
+                    aimCameraAt(camera, worldTransform(target).position)
+                    selectedHelperId = "CAMERA:" + index
                     renderer.useCamera(camera)
                     pushSceneToRenderer()
-                    toast(camera.name + " orientada hacia " + target.name)
                 }
             }))
-            val position = LinearLayout(this)
-            listOf("X−","X+","Y−","Y+","Z−","Z+").forEachIndexed { i, label ->
-                position.addView(btn(label, {
-                    val amount=if(i%2==0) -0.25f else 0.25f
-                    recordUndo()
-                    when(i/2) { 0 -> camera.transform.position.x+=amount; 1 -> camera.transform.position.y+=amount; else -> camera.transform.position.z+=amount }
-                    if(renderer.activeCamera===camera) pushSceneToRenderer()
-                }))
-            }
-            panel.addView(position)
+            panel.addView(card)
         }
         panel.addView(btn("+ Añadir cámara", {
-            recordUndo(); project.scene.cameras.add(CameraData("Camera " + (project.scene.cameras.size+1))); openEditor("Camera")
+            recordUndo()
+            project.scene.cameras.add(CameraData("Camera " + (project.scene.cameras.size + 1)))
+            selectedHelperId = "CAMERA:" + project.scene.cameras.lastIndex
+            selectedId = null
+            pushSceneToRenderer()
+            buildSceneTree()
+            openEditor("Camera")
         }, true))
-        project.lights.forEach { light ->
-            panel.addView(text(light.kind + ": " + light.name + " · Intensidad " + "%.1f".format(light.intensity),11f,ACCENT))
-            panel.addView(btn(if(light.kind=="DIRECTIONAL") "Cambiar a luz puntual" else "Cambiar a luz direccional", {
-                recordUndo()
-                if(light.kind=="DIRECTIONAL") {
-                    light.kind="POINT"
-                    light.position=Vec3(2f,3f,2f)
-                } else {
-                    light.kind="DIRECTIONAL"
-                    normalizeLightDirection(light)
+
+        panel.addView(text("LUCES DE ESCENA", 8f, MUTED, true))
+        if (project.lights.isEmpty()) {
+            panel.addView(text(
+                "Esta escena no tiene luces colocadas. El modo Render no añadirá luces de escena automáticamente. El modo Material puede usar iluminación de estudio de previsualización.",
+                8f, MUTED
+            ))
+        }
+        project.lights.forEachIndexed { index, light ->
+            val selected = selectedHelperId == ("LIGHT:" + index)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(4), dp(3), dp(4), dp(4))
+                setBackgroundColor(if (selected) 0x443c91b5 else Color.TRANSPARENT)
+            }
+            val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            head.addView(text("✦  " + light.name, 9f, TEXT, true), LinearLayout.LayoutParams(0, dp(27), 1f))
+            head.addView(btn(if (selected) "Seleccionada" else "Seleccionar", {
+                selectHelper("LIGHT:" + index)
+                helperOverlayView?.invalidate()
+            }, selected))
+            card.addView(head)
+            card.addView(btn(
+                if (light.kind == "DIRECTIONAL") "Tipo: Direccional" else "Tipo: Puntual",
+                {
+                    recordUndo()
+                    if (light.kind == "DIRECTIONAL") {
+                        light.kind = "POINT"
+                        light.position = Vec3(2f, 3f, 2f)
+                    } else {
+                        light.kind = "DIRECTIONAL"
+                        normalizeLightDirection(light)
+                    }
+                    pushSceneToRenderer()
+                    helperOverlayView?.invalidate()
+                    openEditor("Camera")
                 }
-                pushSceneToRenderer()
-                openEditor("Camera")
-            }))
-            panel.addView(SeekBar(this).apply {
-                max=100; progress=(light.intensity.coerceIn(0f,10f)*10).toInt()
-                setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { light.intensity=v/10f }
-                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                    override fun onStopTrackingTouch(s:SeekBar?) { pushSceneToRenderer() }
+            ))
+            val intensityLabel = text("Intensidad  %.1f".format(light.intensity), 8f, MUTED)
+            card.addView(intensityLabel)
+            card.addView(SeekBar(this).apply {
+                max = 100
+                progress = (light.intensity.coerceIn(0f, 10f) * 10).toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        light.intensity = value / 10f
+                        intensityLabel.text = "Intensidad  %.1f".format(light.intensity)
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { pushSceneToRenderer() }
                 })
             })
-            val colors=LinearLayout(this)
-            listOf(Vec3(1f,1f,1f),Vec3(1f,0.75f,0.5f),Vec3(0.5f,0.7f,1f)).forEachIndexed { i,color ->
-                colors.addView(btn(listOf("Blanca","Cálida","Fría")[i], {
-                    recordUndo(); light.color=color.copy(); pushSceneToRenderer()
+            val colors = LinearLayout(this)
+            listOf(
+                "Blanca" to Vec3(1f, 1f, 1f),
+                "Cálida" to Vec3(1f, 0.75f, 0.5f),
+                "Fría" to Vec3(0.5f, 0.7f, 1f)
+            ).forEach { (label, color) ->
+                colors.addView(btn(label, {
+                    recordUndo()
+                    light.color = color.copy()
+                    pushSceneToRenderer()
                 }))
             }
-            panel.addView(colors)
-            panel.addView(text(if(light.kind=="DIRECTIONAL") "Dirección de luz" else "Posición de luz",10f,MUTED))
-            val lightPosition=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-            listOf("X−","X+","Y−","Y+","Z−","Z+").forEachIndexed { axis,label ->
-                lightPosition.addView(btn(label, {
+            card.addView(colors)
+            card.addView(text("Mover la luz", 8f, MUTED))
+            val moveRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("X−", "X+", "Y−", "Y+", "Z−", "Z+").forEachIndexed { axis, label ->
+                moveRow.addView(btn(label, {
                     recordUndo()
-                    val amount=if(axis%2==0) -0.25f else 0.25f
-                    when(axis/2) {
-                        0 -> light.position.x+=amount
-                        1 -> light.position.y+=amount
-                        else -> light.position.z+=amount
+                    val amount = if (axis % 2 == 0) -0.25f else 0.25f
+                    when (axis / 2) {
+                        0 -> light.position.x += amount
+                        1 -> light.position.y += amount
+                        else -> light.position.z += amount
                     }
                     normalizeLightDirection(light)
                     pushSceneToRenderer()
+                    helperOverlayView?.invalidate()
+                    gizmoView?.invalidate()
                 }))
             }
-            panel.addView(lightPosition)
+            card.addView(moveRow)
+            panel.addView(card)
         }
-        panel.addView(btn("+ Luz puntual", { recordUndo(); project.lights.add(EditorLight()); openEditor("Camera") }))
-        panel.addView(btn("+ Luz direccional", { recordUndo(); project.lights.add(EditorLight(kind="DIRECTIONAL",name="Sun")); openEditor("Camera") }))
-        panel.addView(text("Las luces puntuales y direccionales afectan al sombreado del visor en tiempo real. Todavía no hay sombras proyectadas ni iluminación global.",10f,MUTED))
+        panel.addView(btn("+ Luz puntual", {
+            recordUndo()
+            project.lights.add(EditorLight("Point Light " + (project.lights.size + 1)))
+            selectedHelperId = "LIGHT:" + project.lights.lastIndex
+            selectedId = null
+            pushSceneToRenderer()
+            buildSceneTree()
+            openEditor("Camera")
+        }, true))
+        panel.addView(btn("+ Luz direccional", {
+            recordUndo()
+            project.lights.add(EditorLight(name = "Sun", kind = "DIRECTIONAL"))
+            selectedHelperId = "LIGHT:" + project.lights.lastIndex
+            selectedId = null
+            pushSceneToRenderer()
+            buildSceneTree()
+            openEditor("Camera")
+        }))
+        panel.addView(text(
+            "Las cámaras y luces son objetos de escena seleccionables y movibles con el gizmo. Las sombras proyectadas todavía necesitan mapas de sombras reales en el renderer.",
+            8f, MUTED
+        ))
     }
-
 
     private fun effectsPanel() {
         section("Render y efectos", "Opciones persistentes del proyecto")
