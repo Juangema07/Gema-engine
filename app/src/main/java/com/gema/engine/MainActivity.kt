@@ -1727,8 +1727,8 @@ class MainActivity : Activity() {
                     panel.addView(text("Vértice " + (selectedVertexIndex + 1) + " / " + mesh.positions.size +
                         "  ·  X %.2f  Y %.2f  Z %.2f".format(vertex.x,vertex.y,vertex.z), 11f, ACCENT, true))
                     val row = LinearLayout(this)
-                    row.addView(btn("◀", { selectedVertexIndex = (selectedVertexIndex - 1).coerceAtLeast(0); openEditor("Transform") }))
-                    row.addView(btn("▶", { selectedVertexIndex = (selectedVertexIndex + 1).coerceAtMost(mesh.positions.lastIndex); openEditor("Transform") }))
+                    row.addView(btn("◀", { selectedVertexIndex = (selectedVertexIndex - 1).coerceAtLeast(0); recordMeshComponentSelection("VERTEX", selectedVertexIndex); openEditor("Transform") }))
+                    row.addView(btn("▶", { selectedVertexIndex = (selectedVertexIndex + 1).coerceAtMost(mesh.positions.lastIndex); recordMeshComponentSelection("VERTEX", selectedVertexIndex); openEditor("Transform") }))
                     row.addView(btn("X−", { recordUndo(); vertex.x -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
                     row.addView(btn("X+", { recordUndo(); vertex.x += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
                     row.addView(btn("Y−", { recordUndo(); vertex.y -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
@@ -1789,8 +1789,8 @@ class MainActivity : Activity() {
                     panel.addView(text("Arista " + (selectedEdgeIndex+1) + " / " + edges.size,11f,ACCENT,true))
                     panel.addView(text("Vértices " + (edge.first+1) + " y " + (edge.second+1),10f,MUTED))
                     val navigation=LinearLayout(this)
-                    navigation.addView(btn("◀ Arista",{selectedEdgeIndex=(selectedEdgeIndex-1).coerceAtLeast(0);openEditor("Transform")}))
-                    navigation.addView(btn("Arista ▶",{selectedEdgeIndex=(selectedEdgeIndex+1).coerceAtMost(edges.lastIndex);openEditor("Transform")}))
+                    navigation.addView(btn("◀ Arista",{selectedEdgeIndex=(selectedEdgeIndex-1).coerceAtLeast(0);recordMeshComponentSelection("EDGE", selectedEdgeIndex);openEditor("Transform")}))
+                    navigation.addView(btn("Arista ▶",{selectedEdgeIndex=(selectedEdgeIndex+1).coerceAtMost(edges.lastIndex);recordMeshComponentSelection("EDGE", selectedEdgeIndex);openEditor("Transform")}))
                     navigation.addView(btn("Fusionar",{
                         recordUndo()
                         if(MeshEditing.mergeEdgeVertices(mesh,selectedEdgeIndex)) {
@@ -1834,8 +1834,8 @@ class MainActivity : Activity() {
                     panel.addView(text("Cara " + (selectedFaceIndex+1) + " / " + faceCount,11f,ACCENT,true))
                     panel.addView(text("Índices: " + indices[start] + ", " + indices[start+1] + ", " + indices[start+2],10f,MUTED))
                     val faceRow=LinearLayout(this)
-                    faceRow.addView(btn("◀ Cara", { selectedFaceIndex=(selectedFaceIndex-1).coerceAtLeast(0); openEditor("Transform") }))
-                    faceRow.addView(btn("Cara ▶", { selectedFaceIndex=(selectedFaceIndex+1).coerceAtMost(faceCount-1); openEditor("Transform") }))
+                    faceRow.addView(btn("◀ Cara", { selectedFaceIndex=(selectedFaceIndex-1).coerceAtLeast(0); recordMeshComponentSelection("FACE", selectedFaceIndex); openEditor("Transform") }))
+                    faceRow.addView(btn("Cara ▶", { selectedFaceIndex=(selectedFaceIndex+1).coerceAtMost(faceCount-1); recordMeshComponentSelection("FACE", selectedFaceIndex); openEditor("Transform") }))
                     faceRow.addView(btn("Extruir", {
                         recordUndo()
                         if(MeshEditing.extrudeTriangle(mesh,selectedFaceIndex,0.25f)) {
