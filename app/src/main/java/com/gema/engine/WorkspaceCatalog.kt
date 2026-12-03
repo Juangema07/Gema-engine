@@ -53,6 +53,13 @@ object WorkspaceCatalog {
             editorTab = "Materials"
         ),
         WorkspaceDefinition(
+            id = "uv-editor",
+            title = "Editor UV",
+            description = "Canal UV0, proyección planar y edición de coordenadas",
+            stage = WorkspaceStage.BASIC,
+            editorTab = "UV"
+        ),
+        WorkspaceDefinition(
             id = "shaders",
             title = "Shaders",
             description = "Edición de shaders GLSL ES",
