@@ -756,7 +756,8 @@ class PhysicsWorld(
                 val triangles = mutableListOf<Triple<Vec3, Vec3, Vec3>>()
                 if (mesh != null) {
                     fun toWorld(local: Vec3): Vec3 {
-                        val scaled = Vec3(local.x * scale.x, local.y * scale.y, local.z * scale.z)
+                        val offset = local + collider.center
+                        val scaled = Vec3(offset.x * scale.x, offset.y * scale.y, offset.z * scale.z)
                         return transform.position + rotate(scaled, transform.rotationEuler)
                     }
                     var offset = 0
@@ -780,7 +781,12 @@ class PhysicsWorld(
                     allPoints.map { it.y }.average().toFloat(),
                     allPoints.map { it.z }.average().toFloat()
                 )
-                WorldCollider(collider.name, "MESH", center, Vec3(), 0f, center, center,
+                val halfExtents = if (allPoints.isEmpty()) Vec3() else Vec3(
+                    (allPoints.maxOf { it.x } - allPoints.minOf { it.x }) * 0.5f,
+                    (allPoints.maxOf { it.y } - allPoints.minOf { it.y }) * 0.5f,
+                    (allPoints.maxOf { it.z } - allPoints.minOf { it.z }) * 0.5f
+                )
+                WorldCollider(collider.name, "MESH", center, halfExtents, 0f, center, center,
                     collider.isTrigger, triangles = triangles)
             }
             else -> {
@@ -1286,8 +1292,20 @@ class PhysicsWorld(
     }
 
     private fun meshSphereContact(mesh: WorldCollider, sphere: WorldCollider): Contact? {
+        val deltaToBounds = sphere.center - mesh.center
+        if (kotlin.math.abs(deltaToBounds.x) > mesh.halfExtents.x + sphere.radius ||
+            kotlin.math.abs(deltaToBounds.y) > mesh.halfExtents.y + sphere.radius ||
+            kotlin.math.abs(deltaToBounds.z) > mesh.halfExtents.z + sphere.radius) return null
         var best: Contact? = null
         mesh.triangles.forEach { triangle ->
+            val minX = minOf(triangle.first.x, triangle.second.x, triangle.third.x) - sphere.radius
+            val maxX = maxOf(triangle.first.x, triangle.second.x, triangle.third.x) + sphere.radius
+            val minY = minOf(triangle.first.y, triangle.second.y, triangle.third.y) - sphere.radius
+            val maxY = maxOf(triangle.first.y, triangle.second.y, triangle.third.y) + sphere.radius
+            val minZ = minOf(triangle.first.z, triangle.second.z, triangle.third.z) - sphere.radius
+            val maxZ = maxOf(triangle.first.z, triangle.second.z, triangle.third.z) + sphere.radius
+            if (sphere.center.x !in minX..maxX || sphere.center.y !in minY..maxY ||
+                sphere.center.z !in minZ..maxZ) return@forEach
             val closest = closestPointOnTriangle(sphere.center, triangle.first, triangle.second, triangle.third)
             val delta = sphere.center - closest
             val distanceSquared = dot(delta, delta)
