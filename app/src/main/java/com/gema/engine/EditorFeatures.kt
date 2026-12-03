@@ -200,7 +200,7 @@ void main() {
         if(i<uLightCount) {
             vec3 delta=uLightPosition[i]-vWorldPosition;
             float distanceToLight=length(delta);
-            vec3 l=normalize(mix(delta,uLightPosition[i],1.0-uLightType[i]));
+            vec3 l=normalize(mix(delta,-uLightPosition[i],1.0-uLightType[i]));
             float attenuation=mix(1.0,1.0/(1.0+0.075*distanceToLight*distanceToLight),uLightType[i]);
             vec3 radiance=uLightColor[i]*uLightIntensity[i]*attenuation;
             float ndotl=max(dot(n,l),0.0);
@@ -294,7 +294,7 @@ void main() {
         if(i<uLightCount) {
             vec3 delta=uLightPosition[i]-vWorldPosition;
             float distanceToLight=length(delta);
-            vec3 lightDirection=normalize(mix(delta,uLightPosition[i],1.0-uLightType[i]));
+            vec3 lightDirection=normalize(mix(delta,-uLightPosition[i],1.0-uLightType[i]));
             float attenuation=mix(1.0,1.0/(1.0+0.075*distanceToLight*distanceToLight),uLightType[i]);
             float light=max(dot(n,lightDirection),0.0);
             float bands=floor((0.18+0.82*light)*4.0)/4.0;
@@ -408,7 +408,7 @@ void main() {
         if(i<uLightCount) {
             vec3 delta=uLightPosition[i]-vWorldPosition;
             float distanceToLight=length(delta);
-            vec3 l=normalize(mix(delta,uLightPosition[i],1.0-uLightType[i]));
+            vec3 l=normalize(mix(delta,-uLightPosition[i],1.0-uLightType[i]));
             float attenuation=mix(1.0,1.0/(1.0+0.075*distanceToLight*distanceToLight),uLightType[i]);
             float ndotl=max(dot(n,l),0.0);
             vec3 h=normalize(l+v);
@@ -434,7 +434,7 @@ void main() {
 object ProjectCodec {
     fun encode(project: EditorProject): String {
         val root = JSONObject(GmeCodec.encode(project.scene))
-        root.put("projectVersion", 3)
+        root.put("projectVersion", 4)
         root.put("projectName", project.name)
         val kinds = JSONArray()
         project.primitiveKinds.forEach { (id, kind) -> kinds.put(JSONObject().put("id", id).put("kind", kind)) }
@@ -534,12 +534,20 @@ object ProjectCodec {
             }
             project.rigs.add(rig)
         }
+        val savedProjectVersion = root.optInt("projectVersion", 1)
         val lights = root.optJSONArray("lights") ?: JSONArray()
         for (i in 0 until lights.length()) {
             val item = lights.getJSONObject(i)
+            val kind = item.optString("kind", "POINT")
+            val storedVector = readVec(item.optJSONObject("position"))
+            // Before project format 4, directional vectors pointed from the surface toward the light.
+            // Format 4 stores the direction travelled by the light rays, so migrate old projects once.
+            val lightVector = if (kind == "DIRECTIONAL" && savedProjectVersion < 4) {
+                Vec3(-storedVector.x, -storedVector.y, -storedVector.z)
+            } else storedVector
             project.lights.add(EditorLight(
-                name = item.optString("name", "Light"), kind = item.optString("kind", "POINT"),
-                position = readVec(item.optJSONObject("position")), color = readVec(item.optJSONObject("color")),
+                name = item.optString("name", "Light"), kind = kind,
+                position = lightVector, color = readVec(item.optJSONObject("color")),
                 intensity = item.optDouble("intensity", 1.0).toFloat()
             ))
         }
