@@ -2643,7 +2643,7 @@ class MainActivity : Activity() {
             .also { node.mesh = it }
         section("Editor UV · Canal UV0", node.name)
         panel.addView(text(
-            "Visualiza y ajusta TEXCOORD_0. Toca un punto UV y arrástralo dentro de la cuadrícula.",
+            "Visualiza TEXCOORD_0. Cambia entre puntos individuales e islas para editar el mapa UV.",
             10f, MUTED
         ))
         val hasCompleteUv = mesh.texCoords0.size == mesh.positions.size && mesh.positions.isNotEmpty()
