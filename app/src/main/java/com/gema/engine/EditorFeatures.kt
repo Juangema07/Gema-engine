@@ -935,6 +935,102 @@ object UvEditing {
     }
 }
 
+/**
+ * Evaluates a non-destructive modifier stack against a copy of the source mesh.
+ * The source mesh remains untouched; callers decide whether to preview or apply.
+ */
+object MeshModifierStack {
+    private const val MAX_STACK_SIZE = 12
+    private const val MAX_PREVIEW_VERTICES = 90_000
+
+    fun evaluate(source: MeshData, modifiers: List<MeshModifier>): MeshData? {
+        if (modifiers.size > MAX_STACK_SIZE) return null
+        if (source.positions.size > MAX_PREVIEW_VERTICES) return null
+        val mesh = MeshData(
+            positions = source.positions.map { it.copy() }.toMutableList(),
+            triangleIndices = source.triangleIndices.toMutableList(),
+            normals = source.normals.map { it.copy() }.toMutableList(),
+            texCoords0 = source.texCoords0.map { it.copy() }.toMutableList(),
+            tangents0 = source.tangents0.map { it.copy() }.toMutableList(),
+            joints0 = source.joints0.map { it.copyOf() }.toMutableList(),
+            weights0 = source.weights0.map { it.copy() }.toMutableList()
+        )
+        for (modifier in modifiers) {
+            if (!modifier.enabled) continue
+            val iterations = modifier.iterations.coerceIn(1, 2)
+            val applied = when (modifier.type) {
+                "SUBDIVISION" -> {
+                    var success = true
+                    repeat(iterations) {
+                        if (success) success = MeshEditing.subdivide(mesh, 1)
+                    }
+                    success
+                }
+                "LOOP_SUBDIVISION" -> LoopSubdivision.apply(mesh, iterations, MAX_PREVIEW_VERTICES)
+                "SMOOTH" -> smooth(mesh, iterations, modifier.strength)
+                else -> false
+            }
+            if (!applied) return null
+            if (mesh.positions.size > MAX_PREVIEW_VERTICES) return null
+        }
+        return mesh
+    }
+
+    private fun smooth(mesh: MeshData, iterations: Int, strength: Float): Boolean {
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (source.isEmpty() || source.size % 3 != 0 ||
+            source.any { it !in mesh.positions.indices }) return false
+        val neighbors = Array(mesh.positions.size) { linkedSetOf<Int>() }
+        for (offset in source.indices step 3) {
+            val a = source[offset]
+            val b = source[offset + 1]
+            val c = source[offset + 2]
+            neighbors[a].add(b); neighbors[a].add(c)
+            neighbors[b].add(a); neighbors[b].add(c)
+            neighbors[c].add(a); neighbors[c].add(b)
+        }
+        val factor = strength.coerceIn(0.01f, 1f)
+        repeat(iterations.coerceIn(1, 2)) {
+            val previous = mesh.positions.map { it.copy() }
+            val next = previous.mapIndexed { index, point ->
+                val adjacent = neighbors[index]
+                if (adjacent.isEmpty()) point
+                else {
+                    var x = 0f
+                    var y = 0f
+                    var z = 0f
+                    adjacent.forEach { neighbor ->
+                        val p = previous[neighbor]
+                        x += p.x; y += p.y; z += p.z
+                    }
+                    val count = adjacent.size.toFloat()
+                    val averageX = x / count
+                    val averageY = y / count
+                    val averageZ = z / count
+                    Vec3(
+                        point.x + (averageX - point.x) * factor,
+                        point.y + (averageY - point.y) * factor,
+                        point.z + (averageZ - point.z) * factor
+                    )
+                }
+            }
+            mesh.positions.clear()
+            mesh.positions.addAll(next)
+        }
+        MeshEditing.recalculateNormals(mesh)
+        return true
+    }
+
+    fun applyToSource(node: SceneNode, primitiveKind: String? = null): Boolean {
+        val source = node.mesh ?: MeshFactory.create(primitiveKind ?: "CUBE")
+        val evaluated = evaluate(source, node.modifiers) ?: return false
+        node.mesh = evaluated
+        node.modifiers.clear()
+        return true
+    }
+}
+
 /** Basic triangle-level mesh editing utilities for the mobile edit mode. */
 object MeshEditing {
     private fun clearMeshGeometry(mesh: MeshData) {
