@@ -473,7 +473,7 @@ object GmeCodec {
                     angularDamping = p.optDouble("angularDamping", 0.08).toFloat().coerceAtLeast(0f),
                     collisionLayer = p.optInt("collisionLayer", 1),
                     collisionMask = p.optInt("collisionMask", -1),
-                    gravityScale = p.optDouble("gravityScale", 1.0).toFloat().coerceIn(-5f, 5f)
+                    gravityScale = p.optDouble("gravityScale", 1.0).toFloat().coerceIn(0f, 5f)
                 )
             }
             item.optJSONObject("mesh")?.let { m ->
@@ -1074,7 +1074,7 @@ class PhysicsWorld(
             val body = node.physics ?: return@forEach
             if (isStatic(body)) return@forEach
             if (!isKinematic(body) && body.useGravity) {
-                val bodyGravity = gravity * body.gravityScale.coerceIn(-5f, 5f)
+                val bodyGravity = gravity * body.gravityScale.coerceIn(0f, 5f)
                 body.velocity.x += bodyGravity.x * dt
                 body.velocity.y += bodyGravity.y * dt
                 body.velocity.z += bodyGravity.z * dt
