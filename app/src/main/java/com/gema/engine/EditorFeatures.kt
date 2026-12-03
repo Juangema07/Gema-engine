@@ -962,7 +962,13 @@ object MeshModifierStack {
                 "SUBDIVISION" -> {
                     var success = true
                     repeat(iterations) {
-                        if (success) success = MeshEditing.subdivide(mesh, 1)
+                        if (success) {
+                            val faceCount = (if (mesh.triangleIndices.isEmpty())
+                                mesh.positions.size else mesh.triangleIndices.size) / 3
+                            val estimatedVertices = mesh.positions.size.toLong() + faceCount.toLong() * 3L
+                            success = estimatedVertices <= MAX_PREVIEW_VERTICES &&
+                                MeshEditing.subdivide(mesh, 1)
+                        }
                     }
                     success
                 }
