@@ -1,8 +1,10 @@
 name: Android APK
 
-# Builds are intentionally manual-only during the 0.3 development phase.
-# Run this workflow only when the project owner explicitly authorizes a build.
+# Build and publish a debug prerelease when the owner authorizes a development push.
 on:
+  push:
+    branches:
+      - prisma-parity-dev
   workflow_dispatch:
 
 permissions:
@@ -27,7 +29,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon clean assembleDebug
 
       - name: Verify APK exists
         run: test -s app/build/outputs/apk/debug/app-debug.apk
@@ -41,15 +43,15 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub prerelease
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/prisma-parity-dev'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0-build-${{ github.run_number }}
-          name: Gema Engine v0.3.0 build ${{ github.run_number }}
+          tag_name: v0.3.0-dev-build-${{ github.run_number }}
+          name: Gema Engine v0.3.0-dev build ${{ github.run_number }}
           prerelease: true
           generate_release_notes: true
           body: |
-            Android debug build from the current main branch.
-            Early engine development build; see README for verified capabilities and limits.
+            Android debug build from the prisma-parity-dev branch.
+            Development build; see README and BUILDING.md for verified capabilities and limitations.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
