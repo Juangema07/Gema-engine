@@ -1488,12 +1488,22 @@ class MainActivity : Activity() {
         return true
     }
 
+    private fun safeScaleDivisor(value: Float): Float {
+        if (kotlin.math.abs(value) >= 0.0001f) return value
+        return if (value < 0f) -0.0001f else 0.0001f
+    }
+
     private fun changeNodeParent(node: SceneNode, parentId: String?) {
+        if (node.parentId == parentId) return
         if (parentId == node.id) {
             toast("Un objeto no puede ser padre de sí mismo.")
             return
         }
         val parent = parentId?.let { id -> project.scene.nodes.firstOrNull { it.id == id } }
+        if (parentId != null && parent == null) {
+            toast("No se encontró el nuevo padre.")
+            return
+        }
         if (parent != null && !canBecomeParent(node, parent)) {
             toast("Esa relación crearía un ciclo en la jerarquía.")
             return
@@ -1526,9 +1536,9 @@ class MainActivity : Activity() {
                     worldBefore.rotationEuler.z - parentWorld.rotationEuler.z
                 ),
                 scale = Vec3(
-                    worldBefore.scale.x / parentWorld.scale.x.coerceAtLeast(0.0001f),
-                    worldBefore.scale.y / parentWorld.scale.y.coerceAtLeast(0.0001f),
-                    worldBefore.scale.z / parentWorld.scale.z.coerceAtLeast(0.0001f)
+                    worldBefore.scale.x / safeScaleDivisor(parentWorld.scale.x),
+                    worldBefore.scale.y / safeScaleDivisor(parentWorld.scale.y),
+                    worldBefore.scale.z / safeScaleDivisor(parentWorld.scale.z)
                 )
             )
         }
