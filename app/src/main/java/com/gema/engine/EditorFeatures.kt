@@ -1225,11 +1225,11 @@ object MeshFactory {
                 val d = (row + 1) * columnCount + column
                 val e = d + 1
                 mesh.triangleIndices.add(a)
+                mesh.triangleIndices.add(e)
                 mesh.triangleIndices.add(b)
-                mesh.triangleIndices.add(e)
                 mesh.triangleIndices.add(a)
-                mesh.triangleIndices.add(e)
                 mesh.triangleIndices.add(d)
+                mesh.triangleIndices.add(e)
             }
         }
         MeshEditing.recalculateNormals(mesh)
