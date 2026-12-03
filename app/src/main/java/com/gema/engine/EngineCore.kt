@@ -163,7 +163,7 @@ data class PhysicsBody(
     var linearDamping: Float = 0.02f,
     var angularDamping: Float = 0.08f,
     var collisionLayer: Int = 1,
-    var collisionMask: Int = -1
+    var collisionMask: Int = -1,
     var gravityScale: Float = 1f
 )
 
