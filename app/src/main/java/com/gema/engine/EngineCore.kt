@@ -8,6 +8,7 @@ import kotlin.math.min
 /** Core scene types shared by the editor, renderer and file codecs. */
 data class Vec3(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f) {
     operator fun plus(other: Vec3) = Vec3(x + other.x, y + other.y, z + other.z)
+    operator fun minus(other: Vec3) = Vec3(x - other.x, y - other.y, z - other.z)
     operator fun times(value: Float) = Vec3(x * value, y * value, z * value)
 }
 
