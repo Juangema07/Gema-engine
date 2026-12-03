@@ -11,6 +11,7 @@ import android.graphics.Path
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.AtomicFile
 import android.util.Base64
 import android.opengl.GLSurfaceView
 import android.os.Build
@@ -537,23 +538,32 @@ class MainActivity : Activity() {
         showHome()
     }
 
+    private fun autosaveStore() = AtomicFile(getFileStreamPath(autosaveFileName))
+
     private fun saveAutosave() {
+        val store = autosaveStore()
         try {
-            openFileOutput(autosaveFileName, MODE_PRIVATE).use { output ->
+            val output = store.startWrite()
+            try {
                 output.write(ProjectCodec.encode(project).toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+                store.finishWrite(output)
+                hasAutosave = true
+            } catch (error: Exception) {
+                store.failWrite(output)
+                throw error
             }
-            hasAutosave=true
         } catch (_: Exception) {
-            // Quick save is best-effort; explicit .gme export remains available.
+            // AtomicFile keeps the last complete save if a new write is interrupted.
+            hasAutosave = getFileStreamPath(autosaveFileName).exists()
         }
     }
 
     private fun restoreAutosave(): Boolean {
         return try {
-            openFileInput(autosaveFileName).use { input ->
-                val json=input.readBytes().toString(Charsets.UTF_8)
-                project=ProjectCodec.decode(json)
-            }
+            val json = autosaveStore().openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val restoredProject = ProjectCodec.decode(json)
+            project = restoredProject
             true
         } catch (_: Exception) {
             false
@@ -561,8 +571,8 @@ class MainActivity : Activity() {
     }
 
     private fun deleteAutosave() {
-        deleteFile(autosaveFileName)
-        hasAutosave=false
+        autosaveStore().delete()
+        hasAutosave = false
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -3230,10 +3240,10 @@ class MainActivity : Activity() {
         return name
     }
     override fun onPause() {
+        stopTasks()
         saveAutosave()
         super.onPause()
         if(::glView.isInitialized) glView.onPause()
-        stopTasks()
     }
     override fun onResume() { super.onResume(); if(::glView.isInitialized && editorOpen) glView.onResume() }
 }
