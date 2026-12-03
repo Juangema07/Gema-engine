@@ -260,5 +260,6 @@ The Android workflow on this feature branch is now **manual-dispatch only**. Thi
 5. **Animation and multimedia workflow:** strengthen keyframe editing (select, move, scale, interpolation curves), IK/rig controls, audio/video timeline tracks and render/export queues. Keep the main viewport and inspector usable on touch screens.
 
 ### Reference comparison note
+- Android's official GLSurfaceView API documents `RENDERMODE_WHEN_DIRTY` and `requestRender()` for event-driven rendering; it notes that allowing the CPU/GPU to idle when the viewport is unchanged can improve battery life and overall system performance: https://developer.android.com/reference/android/opengl/GLSurfaceView
 - Prisma3D's public Google Play listing describes its user-facing feature families as mesh creation, sculpting, materials/textures, timeline/keyframe animation, rigging/skinning, VFX and 3D import/export. This is a product feature inventory, not an engine API or technical implementation manual: https://play.google.com/store/apps/details?id=com.prisma3D.prisma3D
 - Gema Engine uses these references as feature/workflow targets, not as a claim of implementation parity. Rendering backends, solver maturity, available hardware APIs and device memory/bandwidth are materially different across desktop engines and Android phones.
