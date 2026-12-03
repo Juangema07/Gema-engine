@@ -201,3 +201,24 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
   https://docs.blender.org/manual/en/4.5/modeling/meshes/editing/edge/subdivide.html
   https://docs.blender.org/manual/en/4.5/modeling/meshes/editing/face/extrude_faces.html
   https://docs.blender.org/manual/en/4.5/modeling/modifiers/introduction.html
+
+## Development continuation — topology and reference architecture
+
+### Loop smooth subdivision (new)
+
+Mesh Edit Mode now also exposes **Loop suave** and **Loop ×2**. This is a triangle-topology Loop subdivision pass rather than the existing flat midpoint tessellation: interior vertices use a valence-weighted one-ring rule, boundary vertices use the boundary rule, and edge points use adjacent opposite vertices where available. UV coordinates, tangents and up to four skin influences are interpolated for generated edge vertices. UV seam duplicates remain separate because topology is evaluated from mesh indices.
+
+The operation is destructive when applied, like the existing mesh-edit commands. It is guarded by a vertex budget and supports one or two levels. It is not Catmull-Clark, does not create a non-destructive modifier stack, and does not repair non-manifold or inconsistently wound input meshes automatically.
+
+### Reference principles used
+
+- **Godot:** keep collision shapes independent from render meshes; support rigid, static, character-like and deformable bodies; use fixed physics updates and explicit collision layers/masks. See the [physics overview](https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html), [3D collision shapes](https://docs.godotengine.org/en/stable/tutorials/physics/collision_shapes_3d.html) and [SoftBody3D guide](https://docs.godotengine.org/en/latest/tutorials/physics/soft_body.html).
+- **Unity:** compound primitive colliders are efficient approximations and can be configured independently from the visible mesh; reserve mesh colliders for cases that need them. See [Unity collider guidance](https://docs.unity3d.com/Manual/CollidersOverview.html).
+- **Unreal Engine:** treat rigid-body simulation, cloth, fields and destruction as distinct systems that can share a physics foundation. Gema Engine should add these incrementally rather than presenting a single lightweight solver as a complete Chaos equivalent. See [Unreal physics](https://dev.epicgames.com/documentation/es-es/unreal-engine/physics-in-unreal-engine) and [Geometry Collections](https://dev.epicgames.com/documentation/en-us/unreal-engine/geometry-collections-user-guide).
+- **Blender:** separate geometry generation, deformation and simulation; make room for an ordered modifier stack and procedural geometry graph rather than accumulating one-off destructive buttons. See [Blender modifier architecture](https://docs.blender.org/manual/en/latest/modeling/modifiers/introduction.html) and [physics systems](https://docs.blender.org/manual/en/latest/physics/introduction.html).
+
+These references inform design decisions; Gema Engine's code and data formats remain independently implemented.
+
+### Build automation
+
+The Android workflow now runs for pushes to both `prisma-parity-dev` and `editor-workspace-overhaul`, in addition to manual dispatch. Each branch receives a branch-specific development prerelease tag after a successful debug APK build.
