@@ -151,7 +151,10 @@ private class OrbitGLView(
     private val onOrbit: (Float, Float) -> Unit,
     private val onZoom: (Float) -> Unit,
     private val onPan: (Float, Float) -> Unit,
-    private val onTap: (Float, Float, Float, Float) -> Unit
+    private val onTap: (Float, Float, Float, Float) -> Unit,
+    private val paintModeProvider: () -> Boolean = { false },
+    private val onPaintStart: () -> Unit = {},
+    private val onPaint: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> }
 ) : GLSurfaceView(activity) {
     private var lastX = 0f
     private var lastY = 0f
@@ -161,13 +164,21 @@ private class OrbitGLView(
     private var lastCenterX = 0f
     private var lastCenterY = 0f
     private var moved = false
+    private var painting = false
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.x; lastY = event.y; downX = event.x; downY = event.y; moved = false
+                painting = paintModeProvider()
+                if (painting) {
+                    moved = true
+                    onPaintStart()
+                    onPaint(event.x, event.y, width.toFloat(), height.toFloat())
+                }
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                painting = false
                 if (event.pointerCount >= 2) {
                     lastDistance = spacing(event)
                     lastCenterX = (event.getX(0)+event.getX(1))*0.5f
@@ -186,6 +197,9 @@ private class OrbitGLView(
                     lastDistance = d
                     lastCenterX = centerX
                     lastCenterY = centerY
+                } else if (painting) {
+                    onPaint(event.x, event.y, width.toFloat(), height.toFloat())
+                    lastX = event.x; lastY = event.y
                 } else {
                     val dx = event.x - lastX
                     val dy = event.y - lastY
@@ -196,7 +210,8 @@ private class OrbitGLView(
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!moved) onTap(event.x, event.y, width.toFloat(), height.toFloat())
+                if (!moved && !painting) onTap(event.x, event.y, width.toFloat(), height.toFloat())
+                painting = false
                 lastDistance = 0f; performClick(); return true
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -214,6 +229,7 @@ private class OrbitGLView(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                painting = false
                 lastDistance=0f
                 lastCenterX=0f
                 lastCenterY=0f
@@ -614,6 +630,8 @@ class MainActivity : Activity() {
     private var selectedBoneIndex = 0
     private var weightPaintMode = false
     private var rigWorkflowMode = "SIMPLE"
+    private var weightBrushRadiusDp = 52
+    private var weightBrushStrength = 0.55f
     private var selectedVertexIndex = 0
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
