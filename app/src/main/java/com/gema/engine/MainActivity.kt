@@ -846,6 +846,7 @@ class MainActivity : Activity() {
     private fun openEditor(tab: String = activeTab) {
         activeTab = if (!editorOpen && tab == "Scene") "Transform" else tab
         if (editorOpen && ::panel.isInitialized) {
+            inspectorDock.visibility = View.VISIBLE
             editorTitle.text = project.name
             updateTabButtons()
             updateModeButtons()
@@ -1221,6 +1222,214 @@ class MainActivity : Activity() {
             kotlin.math.abs(transform.scale.z)
         )
         return transform.position to (localRadius * maxScale).coerceAtLeast(0.35f)
+    }
+
+    private fun buildSceneTree() {
+        if (!::sceneTree.isInitialized) return
+        sceneTree.removeAllViews()
+        if (project.scene.nodes.isEmpty()) {
+            sceneTree.addView(text("Escena vacía", 9f, MUTED))
+            return
+        }
+        val children = project.scene.nodes.groupBy { it.parentId }
+        val hiddenByCollapsedParent = mutableSetOf<String>()
+        project.scene.nodes.forEach { candidate ->
+            var parentId = candidate.parentId
+            val seen = mutableSetOf(candidate.id)
+            while (parentId != null && seen.add(parentId)) {
+                if (parentId in collapsedSceneNodes) hiddenByCollapsedParent.add(candidate.id)
+                parentId = project.scene.nodes.firstOrNull { it.id == parentId }?.parentId
+            }
+        }
+        project.scene.nodes.filterNot { it.id in hiddenByCollapsedParent }.forEach { node ->
+            var depth = 0
+            var parentId = node.parentId
+            val visited = mutableSetOf(node.id)
+            while (parentId != null && visited.add(parentId)) {
+                depth++
+                parentId = project.scene.nodes.firstOrNull { it.id == parentId }?.parentId
+            }
+            val hasChildren = children[node.id].orEmpty().isNotEmpty()
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), 0, dp(2), 0)
+                setBackgroundColor(if (node.id == selectedId) 0x665f84a0 else Color.TRANSPARENT)
+            }
+            val expand = btn(if (!hasChildren) "·" else if (node.id in collapsedSceneNodes) "▸" else "▾", {
+                if (node.id in collapsedSceneNodes) collapsedSceneNodes.remove(node.id)
+                else collapsedSceneNodes.add(node.id)
+                buildSceneTree()
+            })
+            expand.textSize = 9f
+            row.addView(expand, LinearLayout.LayoutParams(dp(24), dp(27)))
+            val label = text(
+                (if (node.id == selectedId) "◆  " else "◇  ") + node.name,
+                9f,
+                if (node.id == selectedId) TEXT else MUTED,
+                node.id == selectedId
+            )
+            label.setPadding(dp(2 + depth * 8), 0, 0, 0)
+            row.addView(label, LinearLayout.LayoutParams(0, dp(27), 1f))
+            row.addView(btn("⋯", { objectActions(node) }), LinearLayout.LayoutParams(dp(28), dp(27)))
+            row.setOnClickListener {
+                selectedId = node.id
+                pushSceneToRenderer()
+                refreshViewportSelection()
+            }
+            sceneTree.addView(row)
+        }
+        if (project.scene.cameras.isNotEmpty() || project.lights.isNotEmpty()) {
+            val helperLabel = text(
+                "Cámaras " + project.scene.cameras.size + "  ·  Luces " + project.lights.size,
+                8f, MUTED
+            )
+            helperLabel.setPadding(dp(5), dp(5), 0, 0)
+            sceneTree.addView(helperLabel)
+        }
+    }
+
+    private fun buildTimelineDock() {
+        if (!::timelineDock.isInitialized) return
+        timelineDock.removeAllViews()
+        val clip = activeClip()
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("DOPE SHEET  /  " + clip.name, 9f, TEXT, true),
+            LinearLayout.LayoutParams(0, dp(25), 1f))
+        header.addView(btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }, true))
+        header.addView(btn("+ Key", { addKeyframe() }))
+        header.addView(btn("Nuevo clip", {
+            recordUndo()
+            project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
+            buildTimelineDock()
+        }))
+        header.addView(btn("×", { toggleDock(timelineDock) }))
+        timelineDock.addView(header)
+
+        timelineLabel = text(
+            "Tiempo %.2f s / %.1f s   ·   %d pistas".format(
+                currentTime, clip.duration, clip.tracks.size
+            ), 8f, MUTED
+        )
+        timelineDock.addView(timelineLabel)
+        timelineSeek = SeekBar(this).apply {
+            max = 1000
+            progress = ((currentTime / clip.duration.coerceAtLeast(0.01f)) * 1000).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, value: Int, user: Boolean) {
+                    if (user) {
+                        currentTime = clip.duration * value / 1000f
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        timelineDock.addView(timelineSeek, LinearLayout.LayoutParams(-1, dp(25)))
+
+        val trackScroll = ScrollView(this).apply { isFillViewport = false }
+        val tracksBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (clip.tracks.isEmpty()) {
+            tracksBox.addView(text(
+                "No hay keyframes. Selecciona un objeto, coloca el cabezal y pulsa + Key.",
+                8f, MUTED
+            ))
+        }
+        clip.tracks.forEach { track ->
+            val node = project.scene.nodes.firstOrNull { it.id == track.nodeId }
+            val bone = project.rigs.asSequence().flatMap { it.bones.asSequence() }
+                .firstOrNull { it.proxyNodeId == track.nodeId }
+            val title = bone?.name ?: node?.name ?: "Canal eliminado"
+            val times = track.keys.map { it.time }
+            val group = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            group.addView(btn(
+                if (track.nodeId in expandedTimelineTracks) "▾" else "▸",
+                {
+                    if (track.nodeId in expandedTimelineTracks) expandedTimelineTracks.remove(track.nodeId)
+                    else expandedTimelineTracks.add(track.nodeId)
+                    buildTimelineDock()
+                }
+            ), LinearLayout.LayoutParams(dp(24), dp(24)))
+            group.addView(text(title, 8.5f, TEXT, true), LinearLayout.LayoutParams(dp(100), dp(24)))
+            group.addView(KeyframeLaneView(
+                this, times, clip.duration, { currentTime }
+            ) { time ->
+                currentTime = time
+                TimelineEvaluator.apply(clip, currentTime, project.scene)
+                updateTimelineUi()
+                pushSceneToRenderer()
+            }, LinearLayout.LayoutParams(0, dp(24), 1f))
+            group.setOnClickListener {
+                if (node != null) selectedId = node.id
+                expandedTimelineTracks.add(track.nodeId)
+                buildTimelineDock()
+                refreshViewportSelection()
+            }
+            tracksBox.addView(group)
+            if (track.nodeId in expandedTimelineTracks) {
+                listOf("Posición", "Rotación", "Escala").forEach { channel ->
+                    val child = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                    child.addView(text("  " + channel, 8f, MUTED),
+                        LinearLayout.LayoutParams(dp(124), dp(20)))
+                    child.addView(KeyframeLaneView(
+                        this, times, clip.duration, { currentTime }
+                    ) { time ->
+                        currentTime = time
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                    }, LinearLayout.LayoutParams(0, dp(20), 1f))
+                    tracksBox.addView(child)
+                }
+            }
+        }
+        trackScroll.addView(tracksBox)
+        timelineDock.addView(trackScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun updateShadingButtons() {
+        shadingButtons.forEach { (mode, button) ->
+            val active = mode == viewportShading
+            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                if (active) ACCENT else SURFACE_2
+            ))
+            button.setTextColor(if (active) 0xff292929.toInt() else TEXT)
+        }
+    }
+
+    private fun updateViewportOptionButtons() {
+        val states = mapOf(
+            "SKY" to skyEnabled,
+            "LIGHTS" to sceneLightsEnabled,
+            "GRID" to gridVisible
+        )
+        states.forEach { (key, enabled) ->
+            val button = viewportOptionButtons[key] ?: return@forEach
+            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                if (enabled) ACCENT else SURFACE_2
+            ))
+            button.setTextColor(if (enabled) 0xff292929.toInt() else TEXT)
+            button.text = when (key) {
+                "SKY" -> if (enabled) "Sky ON" else "Sky OFF"
+                "LIGHTS" -> if (enabled) "Luz ON" else "Luz OFF"
+                else -> if (enabled) "Grid ON" else "Grid OFF"
+            }
+        }
+    }
+
+    private fun updateViewportBadge() {
+        if (!::viewportBadge.isInitialized) return
+        val mode = when (viewportShading) {
+            "VERTICES" -> "VÉRTICES"
+            "WIREFRAME" -> "ARISTAS"
+            "SOLID" -> "SÓLIDO"
+            "MATERIAL" -> "MATERIAL"
+            else -> "RENDER"
+        }
+        viewportBadge.text = mode + "  ·  SKY " + (if (skyEnabled) "ON" else "OFF") +
+            "  ·  LUZ " + (if (sceneLightsEnabled) "ON" else "OFF")
     }
 
     private fun updateTabButtons() {
