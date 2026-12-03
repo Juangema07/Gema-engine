@@ -1077,9 +1077,15 @@ object MeshEditing {
         val hasTangents = mesh.tangents0.size == sourceCount
         val hasJoints = mesh.joints0.size == sourceCount
         val hasWeights = mesh.weights0.size == sourceCount
+        val edgeFirstKey = meshPointKey(mesh.positions[edge.first], topologyTolerance(mesh))
+        val safeAmount = amount.coerceIn(0.1f, 0.9f)
         val midpointByFace = adjacent.associate { face ->
+            val startsAtFirst = meshPointKey(
+                mesh.positions[face.startIndex], topologyTolerance(mesh)
+            ) == edgeFirstKey
+            val localAmount = if (startsAtFirst) safeAmount else 1f - safeAmount
             face.faceIndex to appendInterpolatedVertex(
-                mesh, face.startIndex, face.endIndex, amount.coerceIn(0.1f, 0.9f),
+                mesh, face.startIndex, face.endIndex, localAmount,
                 hasUvs, hasTangents, hasJoints, hasWeights
             )
         }
