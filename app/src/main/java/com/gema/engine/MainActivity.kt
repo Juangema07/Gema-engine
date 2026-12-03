@@ -925,18 +925,34 @@ class MainActivity : Activity() {
             text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
             if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-    private fun btn(value: String, action: () -> Unit, primary: Boolean = false) =
-        Button(this).apply {
+    private fun btn(value: String, action: () -> Unit, primary: Boolean = false): Button {
+        val fill = if (primary) ACCENT else SURFACE_2
+        val shape = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(9).toFloat()
+            setColor(fill)
+            setStroke(dp(1), if (primary) 0xffffc17f.toInt() else 0xff696d75.toInt())
+        }
+        val buttonBackground: android.graphics.drawable.Drawable =
+            if (Build.VERSION.SDK_INT >= 21) {
+                android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x35ffffff),
+                    shape,
+                    null
+                )
+            } else shape
+
+        return Button(this).apply {
             text = value
-            textSize = 9.5f
+            textSize = 10f
             isAllCaps = false
-            minHeight = dp(30)
-            minWidth = 0
-            setPadding(dp(4), dp(1), dp(4), dp(1))
+            minHeight = dp(40)
+            minWidth = dp(44)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             setTextColor(if (primary) 0xff262626.toInt() else TEXT)
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (primary) ACCENT else SURFACE_2))
+            background = buttonBackground
             setOnClickListener { action() }
         }
+    }
     private fun section(title: String, sub: String? = null) {
         panel.addView(text(title, 15f, TEXT, true))
         if (sub != null) panel.addView(text(sub, 10f, MUTED))
@@ -1216,7 +1232,7 @@ class MainActivity : Activity() {
             setOnClickListener { renameProject() }
         }
         titleBox.addView(editorTitle)
-        titleBox.addView(text("GEMA ENGINE  /  MODELADO 3D", 7.5f, MUTED, true))
+        titleBox.addView(text("GEMA ENGINE  /  CREACIÓN MULTIMEDIA 2D + 3D", 7.5f, MUTED, true))
         top.addView(titleBox, LinearLayout.LayoutParams(0, dp(38), 1f))
 
         sceneToggleButton = btn("Escena", { toggleDock(sceneDock) })
@@ -1231,7 +1247,7 @@ class MainActivity : Activity() {
         top.addView(transportPlayButton)
         top.addView(transportPhysicsButton)
         top.addView(btn("Guardar", { saveGme() }, true))
-        root.addView(top, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(top, LinearLayout.LayoutParams(-1, dp(46)))
 
         workspaceFrame = FrameLayout(this).apply { setBackgroundColor(0xff777777.toInt()) }
 
@@ -1323,7 +1339,7 @@ class MainActivity : Activity() {
                 gizmoView?.invalidate()
             }, mode == transformMode)
             modeButtons[mode] = b
-            viewportTools.addView(b, LinearLayout.LayoutParams(dp(55), dp(30)))
+            viewportTools.addView(b, LinearLayout.LayoutParams(dp(60), dp(40)))
         }
 
         precisionSpaceButton = btn(transformSpace, {
@@ -1495,8 +1511,8 @@ class MainActivity : Activity() {
         }
         val sceneHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         sceneHeader.addView(text("ESCENA", 9f, TEXT, true), LinearLayout.LayoutParams(0, dp(28), 1f))
-        sceneHeader.addView(btn("+", { openEditor("Add") }, true), LinearLayout.LayoutParams(dp(34), dp(28)))
-        sceneHeader.addView(btn("×", { toggleDock(sceneDock) }), LinearLayout.LayoutParams(dp(30), dp(28)))
+        sceneHeader.addView(btn("+", { openEditor("Add") }, true), LinearLayout.LayoutParams(dp(42), dp(38)))
+        sceneHeader.addView(btn("×", { toggleDock(sceneDock) }), LinearLayout.LayoutParams(dp(40), dp(38)))
         sceneDock.addView(sceneHeader)
         val treeScroll = ScrollView(this).apply { isFillViewport = true }
         sceneTree = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1516,19 +1532,25 @@ class MainActivity : Activity() {
         }
         val inspectorHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         inspectorHeader.addView(text("INSPECTOR", 9f, TEXT, true), LinearLayout.LayoutParams(0, dp(28), 1f))
-        inspectorHeader.addView(btn("×", { toggleDock(inspectorDock) }), LinearLayout.LayoutParams(dp(30), dp(28)))
+        inspectorHeader.addView(btn("×", { toggleDock(inspectorDock) }), LinearLayout.LayoutParams(dp(40), dp(38)))
         inspectorDock.addView(inspectorHeader)
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
         listOf("Transform", "Scene", "Add", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
             val label = when(name) {
-                "Materials" -> "Material"
-                "Animation" -> "Anim."
+                "Transform" -> "Transformar"
+                "Scene" -> "Escena"
+                "Add" -> "Añadir"
+                "Materials" -> "Materiales"
+                "Animation" -> "Animación"
                 "Physics" -> "Física"
+                "Rig" -> "Rigging"
                 "Camera" -> "Cámara"
                 "Effects" -> "Efectos"
-                "Shaders" -> "Shader"
+                "Assets" -> "Recursos"
+                "Shaders" -> "Shaders"
+                "Export" -> "Exportar"
                 else -> name
             }
             val tabButton = btn(label, { openEditor(name) }, activeTab == name)
@@ -1536,7 +1558,7 @@ class MainActivity : Activity() {
             tabStrip.addView(tabButton)
         }
         tabsScroll.addView(tabStrip)
-        inspectorDock.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(34)))
+        inspectorDock.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(42)))
         val panelScroll = ScrollView(this).apply { isFillViewport = true }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1550,7 +1572,7 @@ class MainActivity : Activity() {
         })
         inspectorDock.visibility = View.GONE
 
-        // The timeline is a temporary bottom drawer, not a permanently reserved strip.
+        // Keep the viewport clear on phones; open the timeline only when needed.
         timelineDock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(7), dp(4), dp(7), dp(5))
@@ -1558,7 +1580,7 @@ class MainActivity : Activity() {
             elevation = dp(10).toFloat()
         }
         workspaceFrame.addView(timelineDock, FrameLayout.LayoutParams(-1, dp(132), Gravity.BOTTOM))
-        timelineDock.visibility = View.VISIBLE
+        timelineDock.visibility = View.GONE
 
         root.addView(workspaceFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = LinearLayout(this).apply {
