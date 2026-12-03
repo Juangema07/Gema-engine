@@ -3103,6 +3103,14 @@ class MainActivity : Activity() {
             },
             activeBody.useGravity
         ))
+        if (activeBody.useGravity) {
+            addPhysicsSlider(
+                "Escala de gravedad",
+                activeBody.gravityScale.coerceIn(-5f, 5f),
+                5f,
+                { "Gravedad  %.2f×".format(it - 0f) }
+            ) { activeBody.gravityScale = it }
+        }
 
         panel.addView(text("COLISIONADORES", 8f, MUTED, true))
         activeBody.colliders.forEachIndexed { index, collider ->
