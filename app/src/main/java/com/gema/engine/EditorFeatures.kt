@@ -724,6 +724,79 @@ object MeshEditing {
         return true
     }
 
+    /** Split one triangle into three triangles around a new center vertex (Poke Faces). */
+    fun pokeTriangle(mesh: MeshData, faceIndex: Int): Boolean {
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toMutableList()
+            else mesh.triangleIndices.toMutableList()
+        val offset = faceIndex * 3
+        if (offset < 0 || offset + 2 >= indices.size) return false
+        val source = intArrayOf(indices[offset], indices[offset + 1], indices[offset + 2])
+        if (source.any { it !in mesh.positions.indices }) return false
+        if (mesh.positions.size >= 250_000 || indices.size / 3 >= 180_000) return false
+
+        val points = source.map { mesh.positions[it] }
+        val center = Vec3(
+            points.sumOf { it.x.toDouble() }.toFloat() / 3f,
+            points.sumOf { it.y.toDouble() }.toFloat() / 3f,
+            points.sumOf { it.z.toDouble() }.toFloat() / 3f
+        )
+        val hasUvs = mesh.texCoords0.size == mesh.positions.size
+        val hasTangents = mesh.tangents0.size == mesh.positions.size
+        val hasJoints = mesh.joints0.size == mesh.positions.size
+        val hasWeights = mesh.weights0.size == mesh.positions.size
+        val centerIndex = mesh.positions.size
+        mesh.positions.add(center)
+
+        if (hasUvs) {
+            val uv = source.map { mesh.texCoords0[it] }
+            mesh.texCoords0.add(Vec2(
+                uv.sumOf { it.x.toDouble() }.toFloat() / 3f,
+                uv.sumOf { it.y.toDouble() }.toFloat() / 3f
+            ))
+        }
+        if (hasTangents) {
+            val tangent = source.map { mesh.tangents0[it] }
+            val x = tangent.sumOf { it.x.toDouble() }.toFloat()
+            val y = tangent.sumOf { it.y.toDouble() }.toFloat()
+            val z = tangent.sumOf { it.z.toDouble() }.toFloat()
+            val length = kotlin.math.sqrt(x*x + y*y + z*z).coerceAtLeast(0.000001f)
+            mesh.tangents0.add(Vec4(x/length, y/length, z/length,
+                if (tangent.sumOf { it.w.toDouble() } >= 0.0) 1f else -1f))
+        }
+        if (hasJoints && hasWeights) {
+            val combined = linkedMapOf<Int, Float>()
+            source.forEach { vertex ->
+                val joints = mesh.joints0[vertex]
+                val weights = mesh.weights0[vertex]
+                val values = floatArrayOf(weights.x, weights.y, weights.z, weights.w)
+                for (slot in 0 until minOf(4, joints.size)) {
+                    if (values[slot] > 0f) combined[joints[slot]] =
+                        (combined[joints[slot]] ?: 0f) + values[slot] / 3f
+                }
+            }
+            val strongest = combined.entries.sortedByDescending { it.value }.take(4)
+            val total = strongest.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(0.000001f)
+            val jointSlots = IntArray(4)
+            val weightSlots = FloatArray(4)
+            strongest.forEachIndexed { slot, entry ->
+                jointSlots[slot] = entry.key
+                weightSlots[slot] = entry.value / total
+            }
+            mesh.joints0.add(jointSlots)
+            mesh.weights0.add(Vec4(weightSlots[0], weightSlots[1], weightSlots[2], weightSlots[3]))
+        }
+
+        indices[offset] = source[0]
+        indices[offset + 1] = source[1]
+        indices[offset + 2] = centerIndex
+        indices.add(source[1]); indices.add(source[2]); indices.add(centerIndex)
+        indices.add(source[2]); indices.add(source[0]); indices.add(centerIndex)
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(indices)
+        recalculateNormals(mesh)
+        return true
+    }
+
     fun deleteTriangle(mesh:MeshData,faceIndex:Int):Boolean {
         val indices=if(mesh.triangleIndices.isEmpty()) mesh.positions.indices.toMutableList() else mesh.triangleIndices.toMutableList()
         val offset=faceIndex*3
