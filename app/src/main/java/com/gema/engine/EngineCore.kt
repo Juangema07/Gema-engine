@@ -516,9 +516,23 @@ object TimelineEvaluator {
             val span = after.time - before.time
             val t = if (span <= 0f) 0f else ((time - before.time) / span).coerceIn(0f, 1f)
             node.transform.position = lerp(before.position, after.position, t)
-            node.transform.rotationEuler = lerp(before.rotation, after.rotation, t)
+            node.transform.rotationEuler = lerpRotationShortest(before.rotation, after.rotation, t)
             node.transform.scale = lerp(before.scale, after.scale, t)
         }
+    }
+
+    private fun lerpRotationShortest(a: Vec3, b: Vec3, t: Float): Vec3 = Vec3(
+        lerpAngle(a.x, b.x, t),
+        lerpAngle(a.y, b.y, t),
+        lerpAngle(a.z, b.z, t)
+    )
+
+    private fun lerpAngle(from: Float, to: Float, t: Float): Float {
+        var delta = (to - from) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        val value = from + delta * t.coerceIn(0f, 1f)
+        return ((value + 180f) % 360f + 360f) % 360f - 180f
     }
 
     private fun lerp(a: Vec3, b: Vec3, t: Float) = Vec3(
