@@ -3356,6 +3356,26 @@ class MainActivity : Activity() {
         }
         selectedId=project.scene.nodes.firstOrNull()?.id
     }
+    private fun applyWeightBrushAt(x: Float, y: Float, width: Float, height: Float) {
+        val node = selectedNode() ?: return
+        val mesh = node.mesh ?: return
+        val rig = project.rigs.firstOrNull {
+            it.boundMeshId == node.id || node.id in it.boundMeshIds
+        } ?: return
+        if (selectedBoneIndex !in rig.bones.indices) return
+        val hits = renderer.pickVerticesWithinRadius(
+            x, y, width, height, dp(weightBrushRadiusDp).toFloat()
+        )
+        if (hits.isEmpty()) return
+        hits.forEach { (vertexIndex, falloff) ->
+            val targetWeight = (weightBrushStrength * falloff).coerceIn(0f, 1f)
+            setVertexBoneWeight(mesh, vertexIndex, selectedBoneIndex, targetWeight)
+            selectedVertexIndex = vertexIndex
+        }
+        pushSceneToRenderer()
+        gizmoView?.invalidate()
+    }
+
     private fun setVertexBoneWeight(mesh:MeshData,vertexIndex:Int,boneIndex:Int,requestedWeight:Float) {
         if(vertexIndex !in mesh.positions.indices || boneIndex<0) return
         while(mesh.joints0.size<mesh.positions.size) mesh.joints0.add(IntArray(4))
@@ -4709,6 +4729,47 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             }
         }
         return nearest
+    }
+
+    fun pickVerticesWithinRadius(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        radiusPixels: Float
+    ): List<Pair<Int, Float>> {
+        val selected = items.firstOrNull { it.selected } ?: return emptyList()
+        if (width <= 0f || height <= 0f || radiusPixels <= 0f) return emptyList()
+        val radiusSquared = radiusPixels * radiusPixels
+        val visited = hashSetOf<Int>()
+        val hits = mutableListOf<Pair<Int, Float>>()
+        for (i in selected.sourceVertexIndices.indices) {
+            val sourceIndex = selected.sourceVertexIndices[i]
+            if (!visited.add(sourceIndex)) continue
+            val offset = i * 3
+            if (offset + 2 >= selected.vertices.size) continue
+            val local = Vec3(
+                selected.vertices[offset],
+                selected.vertices[offset + 1],
+                selected.vertices[offset + 2]
+            )
+            val transform = Transform(
+                position = selected.position,
+                rotationEuler = selected.rotation,
+                scale = selected.scale
+            )
+            val world = transformPointForPick(local, transform)
+            val screen = projectPoint(Transform(position = world), width, height) ?: continue
+            val dx = screen.first - x
+            val dy = screen.second - y
+            val distanceSquared = dx * dx + dy * dy
+            if (distanceSquared <= radiusSquared) {
+                val falloff = (1f - kotlin.math.sqrt(distanceSquared) / radiusPixels)
+                    .coerceIn(0f, 1f)
+                hits.add(sourceIndex to falloff)
+            }
+        }
+        return hits
     }
 
     fun pickVertex(x:Float,y:Float,width:Float,height:Float):Int? {
