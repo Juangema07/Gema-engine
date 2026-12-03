@@ -537,7 +537,7 @@ private class UvMapEditorView(
         canvas.clipRect(left, top, left + side, top + side)
         val indices = if (mesh.triangleIndices.isEmpty())
             mesh.positions.indices.toList() else mesh.triangleIndices
-        val triangleLimit = minOf(indices.size / 3, 20_000)
+        val triangleLimit = minOf(indices.size / 3, 6_000)
         paint.color = 0xff9b75d4.toInt()
         paint.strokeWidth = 1.1f * density
         for (face in 0 until triangleLimit) {
@@ -554,7 +554,7 @@ private class UvMapEditorView(
         }
 
         val selected = selectedProvider()
-        val pointLimit = minOf(mesh.texCoords0.size, 12_000)
+        val pointLimit = minOf(mesh.texCoords0.size, 8_000)
         for (index in 0 until pointLimit) {
             val point = uvToScreen(mesh.texCoords0[index])
             val isSelected = index == selected
@@ -589,7 +589,7 @@ private class UvMapEditorView(
             MotionEvent.ACTION_DOWN -> {
                 var best = -1
                 var bestDistance = (28f * density) * (28f * density)
-                val pointLimit = minOf(mesh.texCoords0.size, 25_000)
+                val pointLimit = minOf(mesh.texCoords0.size, 16_000)
                 for (index in 0 until pointLimit) {
                     val point = uvToScreen(mesh.texCoords0[index])
                     val dx = point.first - event.x
@@ -962,6 +962,7 @@ class MainActivity : Activity() {
         selectedVertexIndex = 0
         selectedEdgeIndex = 0
         selectedFaceIndex = 0
+        selectedUvIndex = 0
         clearMeshComponentSelection()
         currentTime = 0f
         externalAssets.clear()
