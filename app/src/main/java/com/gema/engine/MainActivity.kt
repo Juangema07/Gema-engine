@@ -728,6 +728,12 @@ private class UvMapEditorView(
 }
 
 class MainActivity : Activity() {
+    private data class ModifierPreviewCacheEntry(
+        val signature: Long,
+        val evaluatedMesh: MeshData?
+    )
+    private val modifierPreviewCache = mutableMapOf<String, ModifierPreviewCacheEntry>()
+
     private var project = EditorProject()
     private val autosaveFileName = "gema_autosave.gme"
     private var hasAutosave = false
@@ -2578,8 +2584,9 @@ class MainActivity : Activity() {
 
         val baseForPreview = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
         val hasEnabledModifiers = node.modifiers.any { it.enabled }
-        val evaluatedPreview = if (hasEnabledModifiers)
-            MeshModifierStack.evaluate(baseForPreview, node.modifiers) else baseForPreview
+        val previewResult = meshWithModifierPreview(node, baseForPreview)
+        val evaluatedPreview = if (hasEnabledModifiers && previewResult.second)
+            previewResult.first else if (hasEnabledModifiers) null else baseForPreview
         panel.addView(text(
             when {
                 !hasEnabledModifiers -> "Vista previa desactivada · se muestra la malla base."
@@ -3942,16 +3949,68 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun modifierInputSignature(node: SceneNode, mesh: MeshData): Long {
+        var hash = 1469598103934665603L
+        fun add(value: Long) {
+            hash = (hash xor value) * 1099511628211L
+        }
+        fun addFloat(value: Float) = add(value.toBits().toLong())
+        add(mesh.positions.size.toLong())
+        mesh.positions.forEach { point ->
+            addFloat(point.x); addFloat(point.y); addFloat(point.z)
+        }
+        add(mesh.triangleIndices.size.toLong())
+        mesh.triangleIndices.forEach { add(it.toLong()) }
+        add(mesh.texCoords0.size.toLong())
+        mesh.texCoords0.forEach { addFloat(it.x); addFloat(it.y) }
+        add(mesh.normals.size.toLong())
+        mesh.normals.forEach { addFloat(it.x); addFloat(it.y); addFloat(it.z) }
+        add(mesh.tangents0.size.toLong())
+        mesh.tangents0.forEach {
+            addFloat(it.x); addFloat(it.y); addFloat(it.z); addFloat(it.w)
+        }
+        add(mesh.joints0.size.toLong())
+        mesh.joints0.forEach { values -> values.forEach { add(it.toLong()) } }
+        add(mesh.weights0.size.toLong())
+        mesh.weights0.forEach {
+            addFloat(it.x); addFloat(it.y); addFloat(it.z); addFloat(it.w)
+        }
+        node.modifiers.forEach { modifier ->
+            add(modifier.type.hashCode().toLong())
+            add(if (modifier.enabled) 1L else 0L)
+            add(modifier.iterations.toLong())
+            addFloat(modifier.strength)
+        }
+        return hash
+    }
+
+    private fun meshWithModifierPreview(node: SceneNode, baseMesh: MeshData): Pair<MeshData, Boolean> {
+        if (node.modifiers.none { it.enabled }) {
+            modifierPreviewCache.remove(node.id)
+            return baseMesh to true
+        }
+        val signature = modifierInputSignature(node, baseMesh)
+        val cached = modifierPreviewCache[node.id]
+        val result = if (cached != null && cached.signature == signature) {
+            cached.evaluatedMesh
+        } else {
+            MeshModifierStack.evaluate(baseMesh, node.modifiers).also { evaluated ->
+                modifierPreviewCache[node.id] = ModifierPreviewCacheEntry(signature, evaluated)
+            }
+        }
+        return (result ?: baseMesh) to (result != null)
+    }
+
     private fun pushSceneToRenderer() {
         if (!::renderer.isInitialized) return
         renderer.lights=project.lights.map { it.copy(position=it.position.copy(),color=it.color.copy()) }
         renderer.effects=project.effects.copy()
+        val activeNodeIds = project.scene.nodes.map { it.id }.toSet()
+        modifierPreviewCache.keys.retainAll(activeNodeIds)
         renderer.items=project.scene.nodes.map { node ->
             val baseMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
                 else MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
-            val evaluatedMesh = if (node.modifiers.any { it.enabled })
-                MeshModifierStack.evaluate(baseMesh, node.modifiers) else null
-            val sourceMesh = evaluatedMesh ?: baseMesh
+            val sourceMesh = meshWithModifierPreview(node, baseMesh).first
             val transform = worldTransform(node)
             val rig = project.rigs.firstOrNull { it.boundMeshId == node.id || node.id in it.boundMeshIds }
             val mesh = if (rig != null) deformMeshForRig(sourceMesh, rig, transform) else sourceMesh
