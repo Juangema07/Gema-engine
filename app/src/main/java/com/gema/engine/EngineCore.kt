@@ -530,7 +530,7 @@ class PhysicsWorld(
 
         // Apply horizontal friction on every grounded step, not only during impact.
         val friction = body.friction.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-friction * 8f * fixedStep)
+        val damping = kotlin.math.exp(-friction * 2.5f * fixedStep)
         body.velocity.x *= damping
         body.velocity.z *= damping
         if (kotlin.math.abs(body.velocity.x) < 0.015f) body.velocity.x = 0f
