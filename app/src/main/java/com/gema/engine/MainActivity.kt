@@ -1241,13 +1241,17 @@ class MainActivity : Activity() {
             val a = indices[i]
             val b = indices[i + 1]
             val c = indices[i + 2]
+            if (a == b || b == c || c == a) return false
             for ((first, second) in listOf(a to b, b to c, c to a)) {
-                if (first == second) continue
                 val edge = edgeKey(first, second)
-                edgeUses[edge] = (edgeUses[edge] ?: 0) + 1
+                val uses = (edgeUses[edge] ?: 0) + 1
+                if (uses > 2) return false
+                edgeUses[edge] = uses
             }
         }
-        return edgeUses.values.any { it > 1 }
+        // Loop's edge rule supports manifold boundaries (one use) and interior
+        // edges (two uses), but not non-manifold edges with three or more faces.
+        return edgeUses.values.any { it == 2 }
     }
 
     private fun pickMeshEdgeAt(screenX:Float,screenY:Float,width:Float,height:Float):Int? {
