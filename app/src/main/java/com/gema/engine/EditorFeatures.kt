@@ -91,6 +91,18 @@ object ShaderLibrary {
     const val EXAMPLE_TOON_GSL = """shader ToonSurface {
     output = vec4(floor(uColor.r * 4.0) / 4.0, uColor.g, uColor.b, uColor.a);
 }"""
+    const val EXAMPLE_PULSE_GSL = """shader PulseSurface {
+    output = vec4(uColor.rgb * (0.75 + 0.25 * sin(uTime * 2.0)), uColor.a);
+}"""
+    const val EXAMPLE_PULSE_GLSL = """precision mediump float;
+uniform vec4 uColor;
+uniform float uTime;
+varying vec2 vTexCoord;
+varying vec3 vWorldPosition;
+void main() {
+    float pulse = 0.75 + 0.25 * sin(uTime * 2.0);
+    gl_FragColor = vec4(uColor.rgb * pulse, uColor.a);
+}"""
     const val DEFAULT_FRAGMENT = """precision mediump float;
 const float PI = 3.14159265359;
 uniform vec4 uColor;
@@ -126,6 +138,7 @@ uniform float uExposure;
 uniform float uSaturation;
 uniform float uContrast;
 uniform vec2 uViewport;
+uniform float uTime;
 varying vec2 vTexCoord;
 varying vec3 vNormal;
 varying vec3 vTangent;
@@ -304,6 +317,7 @@ void main() {
 /** Tiny beginner-friendly GSL expression compiler; output is validated and transpiled to GLSL ES. */
 object GslCompiler {
     private val generatedLightingHeader = """uniform vec3 uCameraPosition;
+uniform float uTime;
 uniform int uLightCount;
 uniform vec3 uLightPosition[4];
 uniform vec3 uLightColor[4];
@@ -321,7 +335,9 @@ varying vec3 vTangent;
 varying float vTangentHandedness;
 varying vec3 vWorldPosition;"""
     private val allowedNames = setOf(
-        "uColor", "vec2", "vec3", "vec4", "float", "floor", "ceil", "abs",
+        "uColor", "uTime", "uViewport", "uCameraPosition",
+        "vTexCoord", "vWorldPosition", "vNormal",
+        "vec2", "vec3", "vec4", "float", "floor", "ceil", "abs",
         "min", "max", "clamp", "mix", "sin", "cos", "pow", "sqrt", "step", "smoothstep",
         "r", "g", "b", "a", "x", "y", "z", "w", "xy", "xyz", "rgb", "rgba"
     )
