@@ -1650,6 +1650,22 @@ class MainActivity : Activity() {
                 }
             }
             val topologyRow=LinearLayout(this)
+            topologyRow.addView(btn("Subdividir · Loop", {
+                if (!hasSharedIndexedEdges(mesh)) {
+                    toast("La subdivisión Loop requiere una malla indexada con aristas compartidas y menos de 90 000 vértices estimados.")
+                } else {
+                    recordUndo()
+                    if (LoopSubdivision.apply(mesh, 1, 90_000)) {
+                        selectedVertexIndex = 0
+                        selectedFaceIndex = 0
+                        pushSceneToRenderer()
+                        toast("Subdivisión Loop aplicada")
+                        openEditor("Transform")
+                    } else {
+                        toast("No se pudo subdividir la malla. Revisa su topología y tamaño.")
+                    }
+                }
+            }))
             topologyRow.addView(btn("Recalcular normales", {
                 recordUndo(); MeshEditing.recalculateNormals(mesh); pushSceneToRenderer(); toast("Normales recalculadas")
             }))
@@ -1659,6 +1675,29 @@ class MainActivity : Activity() {
             panel.addView(topologyRow)
             panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir e inset. Aún faltan bevel, cortes de bucle, subdivisión y selección múltiple.",10f,MUTED))
         }
+    }
+
+    private fun hasSharedIndexedEdges(mesh: MeshData, maxVertices: Int = 90_000): Boolean {
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+        if (indices.size < 6 || indices.size % 3 != 0) return false
+        if (mesh.positions.size.toLong() + indices.size.toLong() > maxVertices) return false
+        if (indices.any { it !in mesh.positions.indices }) return false
+
+        val edgeUses = HashMap<Long, Int>()
+        fun edgeKey(first: Int, second: Int): Long {
+            val low = minOf(first, second)
+            val high = maxOf(first, second)
+            return (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
+        }
+        for (i in indices.indices step 3) {
+            val a = indices[i]
+            val b = indices[i + 1]
+            val c = indices[i + 2]
+            for (edge in listOf(edgeKey(a,b), edgeKey(b,c), edgeKey(c,a))) {
+                edgeUses[edge] = (edgeUses[edge] ?: 0) + 1
+            }
+        }
+        return edgeUses.values.any { it > 1 }
     }
 
     private fun axisButtons(title: String, update: (Int, Float) -> Unit) {
