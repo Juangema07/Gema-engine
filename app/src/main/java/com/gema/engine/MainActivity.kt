@@ -1191,6 +1191,65 @@ class MainActivity : Activity() {
         openEditor("Scene")
     }
 
+    private fun v4PageRoot(): LinearLayout = newRoot().apply {
+        setPadding(0, 0, 0, 0)
+    }
+
+    private fun v4Header(title: String, subtitle: String, actionLabel: String? = null, action: (() -> Unit)? = null): LinearLayout {
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            setBackgroundColor(0xff0b0a13.toInt())
+        }
+        header.addView(GemaLogoView(this), LinearLayout.LayoutParams(dp(34), dp(34)))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(text(title, 13f, TEXT, true))
+        titles.addView(text(subtitle, 8f, MUTED))
+        header.addView(titles, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(7) })
+        header.addView(text("STUDIO 3D  ·  V4", 8f, ACCENT, true).apply {
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = panelBackground(true)
+        }, LinearLayout.LayoutParams(-2, dp(28)).apply { rightMargin = dp(6) })
+        if (actionLabel != null && action != null) {
+            header.addView(compactBtn(actionLabel, action, true, 72),
+                LinearLayout.LayoutParams(dp(96), dp(36)))
+        }
+        return header
+    }
+
+    private fun v4NavigationRail(selected: String): LinearLayout {
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(8), dp(6), dp(6))
+            setBackgroundColor(0xff100e19.toInt())
+        }
+        val entries = listOf(
+            Triple("⌂  INICIO", "HOME", { showHome() }),
+            Triple("▤  PROYECTOS", "PROJECTS", { showProjects() }),
+            Triple("◇  RECURSOS", "ASSETS", { toast("La biblioteca de recursos se está preparando.") }),
+            Triple("⚙  AJUSTES", "SETTINGS", { toast("Los ajustes globales llegarán en una actualización posterior.") }),
+            Triple("ⓘ  ACERCA", "ABOUT", { toast("Gema Engine · estudio 3D móvil en desarrollo.") })
+        )
+        entries.forEach { (label, key, action) ->
+            val button = compactBtn(label, action, selected == key)
+            button.textSize = 9f
+            button.gravity = Gravity.CENTER_VERTICAL
+            rail.addView(button, LinearLayout.LayoutParams(-1, dp(38)).apply {
+                bottomMargin = dp(4)
+            })
+        }
+        rail.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        rail.addView(compactBtn("＋  NUEVO", { showNewProject() }, true),
+            LinearLayout.LayoutParams(-1, dp(40)))
+        return rail
+    }
+
+    private fun v4Footer(status: String = "LISTO"): TextView =
+        text("GEMA ENGINE V4  ·  ESTUDIO 3D     |     $status", 8f, MUTED).apply {
+            setPadding(dp(10), 0, dp(10), 0)
+            setBackgroundColor(0xff0b0a13.toInt())
+        }
+
     private fun showHome() {
         stopTasks()
         meshEditMode = false
@@ -1199,305 +1258,281 @@ class MainActivity : Activity() {
         editorOpen = false
         if (::glView.isInitialized) glView.onPause()
 
-        root = newRoot().apply { setPadding(dp(16), dp(10), dp(16), dp(8)) }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(GemaLogoView(this), LinearLayout.LayoutParams(dp(48), dp(48)))
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(text("GEMA ENGINE", 19f, TEXT, true))
-        brand.addView(text("MODELAR  ·  ANIMAR  ·  CREAR", 9f, MUTED, true))
-        header.addView(brand, LinearLayout.LayoutParams(0, dp(50), 1f))
-        val version = text("3D STUDIO", 9f, ACCENT, true).apply {
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = panelBackground(true)
-        }
-        header.addView(version)
-        root.addView(header)
+        root = v4PageRoot()
+        root.addView(v4Header("GEMA ENGINE", "Modela · Anima · Crea en un estudio 3D móvil",
+            "＋ NUEVO PROYECTO") { showNewProject() }, LinearLayout.LayoutParams(-1, dp(46)))
 
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(12))
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        body.addView(v4NavigationRail("HOME"), LinearLayout.LayoutParams(dp(150), -1))
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
+        body.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
+
+        val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        center.addView(main, LinearLayout.LayoutParams(0, -1, 1f))
 
         val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             background = panelBackground(true)
         }
-        hero.addView(text("ESTUDIO 3D PARA ANDROID", 9f, ACCENT, true))
-        hero.addView(text("Modela. Anima. Crea.", 25f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(5) })
-        hero.addView(text(
-            "Un espacio para construir modelos, preparar materiales y dar vida a tus escenas 3D.",
-            12f, MUTED
+        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heroText.addView(text("BIENVENIDO AL ESTUDIO", 8f, ACCENT, true))
+        heroText.addView(text("Construye tu próximo mundo.", 20f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(34)))
+        heroText.addView(text(
+            "Modelado, materiales, rigging y animación desde un espacio de trabajo unificado.",
+            10f, MUTED
         ))
-        hero.addView(ProjectArtworkView(this, "STUDIO"), LinearLayout.LayoutParams(-1, dp(128)).apply {
-            topMargin = dp(12)
-        })
-        val primaryActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        primaryActions.addView(btn("＋  Nuevo proyecto", { showNewProject() }, true),
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        primaryActions.addView(btn("Abrir archivo", { openDocument() }),
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(8) })
-        hero.addView(primaryActions, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
-        body.addView(hero)
+        hero.addView(heroText, LinearLayout.LayoutParams(0, -1, 1f))
+        hero.addView(ProjectArtworkView(this, "STUDIO"), LinearLayout.LayoutParams(dp(142), dp(96)))
+        main.addView(hero, LinearLayout.LayoutParams(-1, dp(112)))
 
-        homeSection(body, "Proyectos recientes", "Continúa en el dispositivo o abre un archivo compatible.")
-        val recent = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+        val workspaceTitle = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        workspaceTitle.addView(text("ESPACIOS DE TRABAJO", 10f, TEXT, true),
+            LinearLayout.LayoutParams(0, dp(34), 1f))
+        workspaceTitle.addView(compactBtn("VER TODOS", { showNewProject() }),
+            LinearLayout.LayoutParams(dp(78), dp(30)))
+        main.addView(workspaceTitle, LinearLayout.LayoutParams(-1, dp(36)))
+
+        val cards = WorkspaceCatalog.available.take(4)
+        for (index in cards.indices step 2) {
+            val row = LinearLayout(this).apply { gravity = Gravity.TOP }
+            row.addView(workspaceCard(cards[index]), LinearLayout.LayoutParams(0, -2, 1f))
+            if (index + 1 < cards.size) {
+                row.addView(workspaceCard(cards[index + 1]),
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(7) })
+            }
+            main.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = dp(6)
+            })
+        }
+        main.addView(text("ATAJOS   ·   Ctrl+S Guardar    Ctrl+Z Deshacer    G Mover    R Rotar    S Escalar",
+            8f, MUTED), LinearLayout.LayoutParams(-1, dp(24)).apply { topMargin = dp(4) })
+
+        val side = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(9), dp(8), dp(9), dp(8))
             background = panelBackground()
         }
-        recent.addView(ProjectArtworkView(this, if (hasAutosave && project.scene.nodes.isEmpty()) "EMPTY" else "MODEL"), LinearLayout.LayoutParams(dp(92), dp(92)))
-        val recentInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        recentInfo.addView(text(if (hasAutosave) project.name else "Aún no hay proyectos", 14f, TEXT, true))
-        recentInfo.addView(text(
-            if (hasAutosave) "Autoguardado local · " + project.scene.nodes.size + " objetos"
-            else "Crea un proyecto 3D o abre un modelo para empezar.",
-            10f, MUTED
-        ), LinearLayout.LayoutParams(-1, dp(40)))
-        recentInfo.addView(btn(
-            if (hasAutosave) "Continuar editando  →" else "Crear primer proyecto  →",
-            { if (hasAutosave) openEditor("Scene") else showNewProject() },
-            hasAutosave
-        ), LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
-        recent.addView(recentInfo, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
-        body.addView(recent)
-
-        homeSection(body, "Tu espacio de trabajo", "Cada área tiene herramientas propias y comparte el mismo proyecto 3D.")
-        val workspaces = WorkspaceCatalog.available
-        for (index in workspaces.indices step 2) {
-            val row = LinearLayout(this).apply { gravity = Gravity.TOP }
-            row.addView(workspaceCard(workspaces[index]), LinearLayout.LayoutParams(0, -2, 1f))
-            if (index + 1 < workspaces.size) {
-                row.addView(workspaceCard(workspaces[index + 1]),
-                    LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(9) })
-            } else {
-                row.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f).apply { leftMargin = dp(9) })
-            }
-            body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
-        }
-
-        homeSection(body, "Lo que viene después", "Primero consolidamos el editor 3D; luego crecerán los modos independientes.")
-        WorkspaceCatalog.planned.forEach { definition ->
-            val planned = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(11), dp(12), dp(11))
-                background = panelBackground()
-            }
-            planned.addView(text(definition.title + "  ·  PRÓXIMAMENTE", 13f, ACCENT, true))
-            planned.addView(text(definition.description, 10f, MUTED))
-            body.addView(planned, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        }
-
-        body.addView(text("GEMA ENGINE 0.3 DEV  ·  MOTOR 3D EN DESARROLLO", 9f, MUTED).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(22), 0, dp(10))
-        })
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val navigation = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        navigation.addView(btn("Inicio", { showHome() }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
-        navigation.addView(btn("Mis proyectos", { showProjects() }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
-        navigation.addView(btn("Crear", { showNewProject() }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
-        root.addView(navigation)
+        center.addView(side, LinearLayout.LayoutParams(dp(230), -1).apply { leftMargin = dp(10) })
+        side.addView(text("PROYECTO RECIENTE", 9f, ACCENT, true),
+            LinearLayout.LayoutParams(-1, dp(28)))
+        side.addView(ProjectArtworkView(this,
+            if (hasAutosave && project.scene.nodes.isNotEmpty()) "MODEL" else "EMPTY"
+        ), LinearLayout.LayoutParams(-1, dp(112)))
+        side.addView(text(if (hasAutosave) project.name else "Todavía no hay proyectos",
+            13f, TEXT, true), LinearLayout.LayoutParams(-1, dp(30)))
+        side.addView(text(
+            if (hasAutosave) project.scene.nodes.size.toString() + " objetos · " +
+                project.rigs.sumOf { it.bones.size } + " huesos"
+            else "Crea un proyecto o abre un modelo compatible.",
+            9f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(36)))
+        side.addView(compactBtn(
+            if (hasAutosave) "CONTINUAR" else "CREAR PROYECTO",
+            { if (hasAutosave) openEditor("Transform") else showNewProject() },
+            true
+        ), LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
+        side.addView(compactBtn("ABRIR ARCHIVO", { openDocument() }),
+            LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+        side.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        side.addView(text("ESTADO DEL MOTOR", 9f, ACCENT, true),
+            LinearLayout.LayoutParams(-1, dp(26)))
+        side.addView(text(
+            "Render 3D · OpenGL ES\nProyecto local · GME\nIntercambio · GLB / GLTF / OBJ",
+            9f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(66)))
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(v4Footer("MÓDULO 3D ACTIVO"), LinearLayout.LayoutParams(-1, dp(20)))
         setContentView(root)
+        applyImmersiveStudioMode()
     }
 
     private fun showProjects() {
         stopTasks()
         editorOpen = false
         if (::glView.isInitialized) glView.onPause()
-        root = newRoot()
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(btn("‹", { showHome() }), LinearLayout.LayoutParams(dp(48), dp(46)))
-        header.addView(text("Mis proyectos", 21f, TEXT, true),
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10) })
-        root.addView(header)
+        root = v4PageRoot()
+        root.addView(v4Header("MIS PROYECTOS", "Proyectos locales y archivos de intercambio",
+            "＋ NUEVO") { showNewProject() }, LinearLayout.LayoutParams(-1, dp(46)))
 
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(16), 0, dp(12))
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        body.addView(v4NavigationRail("PROJECTS"), LinearLayout.LayoutParams(dp(150), -1))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14), dp(12), dp(14), dp(10))
         }
-        body.addView(text("PROYECTOS EN ESTE DISPOSITIVO", 9f, ACCENT, true))
+        body.addView(content, LinearLayout.LayoutParams(0, -1, 1f))
+
+        val library = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(library, LinearLayout.LayoutParams(0, -1, 1f))
+        library.addView(text("BIBLIOTECA LOCAL", 10f, ACCENT, true),
+            LinearLayout.LayoutParams(-1, dp(28)))
         if (hasAutosave) {
             val projectCard = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setPadding(dp(10), dp(10), dp(10), dp(10))
                 background = panelBackground(true)
             }
-            projectCard.addView(ProjectArtworkView(this, if (project.scene.nodes.isEmpty()) "EMPTY" else "MODEL"), LinearLayout.LayoutParams(dp(104), dp(112)))
+            projectCard.addView(ProjectArtworkView(this,
+                if (project.scene.nodes.isEmpty()) "EMPTY" else "MODEL"
+            ), LinearLayout.LayoutParams(dp(132), dp(118)))
             val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             details.addView(text(project.name, 15f, TEXT, true))
             details.addView(text(
-                project.scene.nodes.size.toString() + " objetos  ·  " +
-                    project.rigs.sumOf { it.bones.size } + " huesos",
-                10f, MUTED
-            ), LinearLayout.LayoutParams(-1, dp(34)))
-            details.addView(btn("Abrir proyecto  →", { openEditor("Scene") }, true),
-                LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
-            projectCard.addView(details, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
-            body.addView(projectCard)
-            body.addView(text("El proyecto mostrado es el autoguardado local más reciente. Exporta archivos .gme para conservar varias versiones.",
-                10f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                project.scene.nodes.size.toString() + " objetos · " +
+                    project.rigs.sumOf { it.bones.size } + " huesos · " +
+                    project.scene.cameras.size + " cámaras",
+                9f, MUTED
+            ), LinearLayout.LayoutParams(-1, dp(28)))
+            details.addView(compactBtn("ABRIR PROYECTO", { openEditor("Transform") }, true),
+                LinearLayout.LayoutParams(dp(150), dp(36)).apply { topMargin = dp(5) })
+            projectCard.addView(details, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                leftMargin = dp(12)
+            })
+            library.addView(projectCard, LinearLayout.LayoutParams(-1, dp(140)))
+            library.addView(text(
+                "Esta versión conserva el autoguardado local más reciente. Exporta archivos .gme para guardar copias independientes.",
+                9f, MUTED
+            ), LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
         } else {
-            val empty = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(18), dp(22), dp(18), dp(22))
-                background = panelBackground()
-            }
-            empty.addView(ProjectArtworkView(this, "EMPTY"), LinearLayout.LayoutParams(-1, dp(140)))
-            empty.addView(text("Tu biblioteca está vacía", 16f, TEXT, true))
-            empty.addView(text("Cuando crees un proyecto, su última sesión quedará disponible aquí.",
-                11f, MUTED))
-            body.addView(empty)
+            library.addView(ProjectArtworkView(this, "EMPTY"),
+                LinearLayout.LayoutParams(-1, dp(150)))
+            library.addView(text("Tu biblioteca está vacía", 15f, TEXT, true))
+            library.addView(text("Crea un proyecto nuevo o abre un archivo GME, GLB, GLTF u OBJ.",
+                10f, MUTED))
         }
-        body.addView(btn("Abrir proyecto o modelo  ·  GME / GLB / GLTF / OBJ",
-            { openDocument() }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(16) })
-        body.addView(btn("Crear nuevo proyecto 3D", { showNewProject() }),
-            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        actions.addView(compactBtn("ABRIR ARCHIVO  ·  GME / GLB / GLTF / OBJ",
+            { openDocument() }, true), LinearLayout.LayoutParams(0, dp(38), 1f))
+        actions.addView(compactBtn("NUEVO PROYECTO", { showNewProject() }),
+            LinearLayout.LayoutParams(dp(138), dp(38)).apply { leftMargin = dp(6) })
+        library.addView(actions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(10) })
+
+        val detailsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = panelBackground()
+        }
+        content.addView(detailsPanel, LinearLayout.LayoutParams(dp(240), -1).apply { leftMargin = dp(12) })
+        detailsPanel.addView(text("FORMATOS COMPATIBLES", 9f, ACCENT, true))
+        detailsPanel.addView(text(
+            "Proyecto nativo\n.GME\n\nModelos 3D\n.GLB · .GLTF · .OBJ\n.STL · .PLY\n\nImportación FBX\nASCII parcial",
+            10f, TEXT
+        ), LinearLayout.LayoutParams(-1, dp(170)).apply { topMargin = dp(8) })
+        detailsPanel.addView(text("Los modelos importados se pueden incorporar a la escena y exportar desde el editor.",
+            9f, MUTED))
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(btn("Volver al inicio", { showHome() }))
+        root.addView(v4Footer("BIBLIOTECA LOCAL"), LinearLayout.LayoutParams(-1, dp(20)))
         setContentView(root)
+        applyImmersiveStudioMode()
     }
 
     private fun showNewProject() {
         stopTasks()
         editorOpen = false
         if (::glView.isInitialized) glView.onPause()
-        root = newRoot()
+        root = v4PageRoot()
+        root.addView(v4Header("CREAR PROYECTO", "Elige una base y configura tu nuevo espacio 3D",
+            "← VOLVER") { showHome() }, LinearLayout.LayoutParams(-1, dp(46)))
 
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(btn("‹", { showHome() }), LinearLayout.LayoutParams(dp(48), dp(46)))
-        header.addView(text("Nuevo proyecto", 20f, TEXT, true),
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10) })
-        root.addView(header)
-
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        val body = LinearLayout(this).apply {
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        body.addView(v4NavigationRail("HOME"), LinearLayout.LayoutParams(dp(150), -1))
+        val templatesArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(18))
+            setPadding(dp(12), dp(10), dp(12), dp(8))
         }
-        body.addView(text("Crear proyecto 3D", 24f, TEXT, true))
-        body.addView(text("Elige cómo quieres comenzar. Los modos de juego y composición se incorporarán después de completar el núcleo 3D.",
-            11f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        body.addView(templatesArea, LinearLayout.LayoutParams(0, -1, 1f))
+        templatesArea.addView(text("PLANTILLAS", 10f, ACCENT, true),
+            LinearLayout.LayoutParams(-1, dp(26)))
+        templatesArea.addView(text("Selecciona una plantilla inicial. Los espacios aún no implementados se muestran como próximos.",
+            9f, MUTED), LinearLayout.LayoutParams(-1, dp(24)))
 
-        body.addView(text("Nombre del proyecto", 12f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(14) })
-        val nameInput = EditText(this).apply {
-            setSingleLine(true)
-            setText("Mi proyecto")
-            hint = "Nombre del proyecto"
-            textSize = 14f
-            setTextColor(TEXT)
-            setHintTextColor(MUTED)
-            setPadding(dp(13), dp(8), dp(13), dp(8))
-            background = panelBackground()
-        }
-        body.addView(nameInput, LinearLayout.LayoutParams(-1, dp(50)))
-
-        body.addView(text("Plantillas iniciales", 16f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(15) })
         var selectedTemplate = "MODEL"
         val templateCards = mutableListOf<Pair<String, LinearLayout>>()
         fun addTemplateCard(id: String, title: String, description: String, art: String) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(9), dp(9), dp(9), dp(10))
-                tag = id
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 background = panelBackground(id == selectedTemplate)
                 setOnClickListener {
                     selectedTemplate = id
                     templateCards.forEach { (key, value) ->
                         value.background = panelBackground(key == selectedTemplate)
                         (value.getChildAt(3) as? TextView)?.text =
-                            if (key == selectedTemplate) "SELECCIONADO" else "LISTO PARA USAR"
+                            if (key == selectedTemplate) "SELECCIONADO" else "LISTO"
                     }
                 }
             }
-            card.addView(ProjectArtworkView(this, art), LinearLayout.LayoutParams(-1, dp(116)))
-            card.addView(text(title, 14f, TEXT, true),
-                LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
-            card.addView(text(description, 10f, MUTED).apply { minHeight = dp(32) })
-            card.addView(text(if (id == "MODEL") "SELECCIONADO" else "LISTO PARA USAR",
-                8f, ACCENT, true), LinearLayout.LayoutParams(-1, dp(22)).apply { topMargin = dp(4) })
+            card.addView(ProjectArtworkView(this, art), LinearLayout.LayoutParams(-1, dp(90)))
+            card.addView(text(title, 12f, TEXT, true),
+                LinearLayout.LayoutParams(-1, dp(28)).apply { topMargin = dp(4) })
+            card.addView(text(description, 9f, MUTED).apply { minHeight = dp(36) })
+            card.addView(text(if (id == selectedTemplate) "SELECCIONADO" else "LISTO",
+                8f, ACCENT, true), LinearLayout.LayoutParams(-1, dp(20)).apply { topMargin = dp(3) })
             templateCards.add(id to card)
         }
-        addTemplateCard("MODEL", "Modelado 3D", "Comienza con un cubo editable y una cámara.", "MODEL")
-        addTemplateCard("EMPTY", "Escena en blanco", "Crea una escena vacía con cámara y cuadrícula.", "EMPTY")
-        val templateRow = LinearLayout(this).apply { gravity = Gravity.TOP }
+        addTemplateCard("MODEL", "Modelado 3D", "Cubo editable, cámara y escena preparada.", "MODEL")
+        addTemplateCard("EMPTY", "Escena en blanco", "Escena limpia con cámara y cuadrícula.", "EMPTY")
+        val availableRow = LinearLayout(this).apply { gravity = Gravity.TOP }
         templateCards.forEachIndexed { index, pair ->
-            templateRow.addView(pair.second, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                if (index > 0) leftMargin = dp(9)
+            availableRow.addView(pair.second, LinearLayout.LayoutParams(0, 0, 1f).apply {
+                height = dp(166)
+                if (index > 0) leftMargin = dp(8)
             })
         }
-        body.addView(templateRow)
+        templatesArea.addView(availableRow, LinearLayout.LayoutParams(-1, dp(168)))
 
-        body.addView(text("Biblioteca de plantillas", 16f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(16) })
-        body.addView(text("Más puntos de partida se activarán cuando sus flujos de trabajo estén implementados.",
-            10f, MUTED))
-        val futureTemplates = listOf(
-            Triple("Personaje 3D", "Rig y malla de inicio", "CHARACTER"),
-            Triple("Entorno 3D", "Escena y elementos de entorno", "FOREST"),
-            Triple("Vehículo", "Modelo y jerarquía inicial", "CAR"),
-            Triple("Mundo Sci-Fi", "Escenario futurista", "SPACE")
-        )
-        for (index in futureTemplates.indices step 2) {
-            val row = LinearLayout(this).apply { gravity = Gravity.TOP }
-            for (offset in 0..1) {
-                val itemIndex = index + offset
-                if (itemIndex >= futureTemplates.size) {
-                    row.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f)
-                        .apply { leftMargin = dp(9) })
-                    continue
-                }
-                val item = futureTemplates[itemIndex]
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(9), dp(9), dp(9), dp(9))
-                    background = panelBackground()
-                    alpha = 0.68f
-                }
-                card.addView(ProjectArtworkView(this, item.third),
-                    LinearLayout.LayoutParams(-1, dp(92)))
-                card.addView(text(item.first, 12f, TEXT, true),
-                    LinearLayout.LayoutParams(-1, dp(28)).apply { topMargin = dp(4) })
-                card.addView(text(item.second, 9f, MUTED))
-                card.addView(text("PRÓXIMAMENTE", 8f, ACCENT, true),
-                    LinearLayout.LayoutParams(-1, dp(20)).apply { topMargin = dp(3) })
-                row.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    if (offset > 0) leftMargin = dp(9)
-                })
-            }
-            body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        templatesArea.addView(text("MÁS PLANTILLAS", 9f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(28)).apply { topMargin = dp(8) })
+        val upcoming = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("Juego 3D", "Personaje", "Carrera", "Mundo Sci-Fi").forEach { label ->
+            upcoming.addView(compactBtn(label, { toast("$label todavía no tiene una plantilla funcional.") }),
+                LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
         }
+        templatesArea.addView(upcoming)
+        templatesArea.addView(text("V4 · Primero consolidamos el modelado y la animación 3D. Los flujos de juego se habilitarán después.",
+            9f, MUTED), LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(8) })
 
-        val technicalInfo = LinearLayout(this).apply {
+        val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = panelBackground(true)
+        }
+        body.addView(settings, LinearLayout.LayoutParams(dp(260), -1).apply {
+            leftMargin = dp(4); rightMargin = dp(8); topMargin = dp(8); bottomMargin = dp(8)
+        })
+        settings.addView(text("CONFIGURACIÓN", 10f, ACCENT, true),
+            LinearLayout.LayoutParams(-1, dp(28)))
+        settings.addView(text("Nombre del proyecto", 9f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(24)))
+        val nameInput = EditText(this).apply {
+            setSingleLine(true)
+            setText("Mi proyecto")
+            hint = "Nombre del proyecto"
+            textSize = 12f
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
             background = panelBackground()
         }
-        technicalInfo.addView(text("CONFIGURACIÓN DEL PROYECTO", 9f, ACCENT, true))
-        technicalInfo.addView(text("Renderizador actual  ·  OpenGL ES 2.0", 12f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(3) })
-        technicalInfo.addView(text("Formato de trabajo  ·  Proyecto GME", 11f, MUTED))
-        technicalInfo.addView(text("Se abrirá el editor 3D al crear el proyecto. Puedes guardar copias adicionales desde Exportar.",
-            10f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        body.addView(technicalInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
-
-        body.addView(btn("Crear proyecto 3D  →", {
+        settings.addView(nameInput, LinearLayout.LayoutParams(-1, dp(40)))
+        settings.addView(text("Renderizador\nOpenGL ES 2.0\n\nFormato de proyecto\nGME · autoguardado local",
+            9f, MUTED), LinearLayout.LayoutParams(-1, dp(106)).apply { topMargin = dp(10) })
+        settings.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        settings.addView(compactBtn("CREAR PROYECTO  →", {
             startNewProject(nameInput.text.toString(), selectedTemplate)
-        }, true), LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(16) })
-        body.addView(btn("Abrir un proyecto existente", { openDocument() }),
-            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }, true), LinearLayout.LayoutParams(-1, dp(42)))
+        settings.addView(compactBtn("ABRIR PROYECTO EXISTENTE", { openDocument() }),
+            LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
+
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(v4Footer("NUEVO PROYECTO"), LinearLayout.LayoutParams(-1, dp(20)))
         setContentView(root)
+        applyImmersiveStudioMode()
     }
 
     private fun openEditor(tab: String = activeTab) {
