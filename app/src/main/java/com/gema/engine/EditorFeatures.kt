@@ -826,6 +826,37 @@ object MeshEditing {
         return true
     }
 
+    /** Disconnect one selected triangle by duplicating its corner vertices and attributes. */
+    fun splitTriangle(mesh: MeshData, faceIndex: Int): Boolean {
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toMutableList()
+            else mesh.triangleIndices.toMutableList()
+        val offset = faceIndex * 3
+        if (offset < 0 || offset + 2 >= indices.size) return false
+        val source = intArrayOf(indices[offset], indices[offset + 1], indices[offset + 2])
+        if (source.any { it !in mesh.positions.indices }) return false
+        if (mesh.positions.size + 3 > 250_000) return false
+        val hasNormals = mesh.normals.size == mesh.positions.size
+        val hasUvs = mesh.texCoords0.size == mesh.positions.size
+        val hasTangents = mesh.tangents0.size == mesh.positions.size
+        val hasJoints = mesh.joints0.size == mesh.positions.size
+        val hasWeights = mesh.weights0.size == mesh.positions.size
+        for (corner in 0..2) {
+            val sourceIndex = source[corner]
+            val newIndex = mesh.positions.size
+            mesh.positions.add(mesh.positions[sourceIndex].copy())
+            if (hasNormals) mesh.normals.add(mesh.normals[sourceIndex].copy())
+            if (hasUvs) mesh.texCoords0.add(mesh.texCoords0[sourceIndex].copy())
+            if (hasTangents) mesh.tangents0.add(mesh.tangents0[sourceIndex].copy())
+            if (hasJoints) mesh.joints0.add(mesh.joints0[sourceIndex].copyOf())
+            if (hasWeights) mesh.weights0.add(mesh.weights0[sourceIndex].copy())
+            indices[offset + corner] = newIndex
+        }
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(indices)
+        recalculateNormals(mesh)
+        return true
+    }
+
     fun mergeEdgeVertices(mesh:MeshData,edgeIndex:Int):Boolean {
         val edge=uniqueEdges(mesh).getOrNull(edgeIndex) ?: return false
         val first=mesh.positions.getOrNull(edge.first) ?: return false
