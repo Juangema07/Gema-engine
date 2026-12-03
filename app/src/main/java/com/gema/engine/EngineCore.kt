@@ -1078,18 +1078,23 @@ class PhysicsWorld(
     }
 
     private fun sphereBoxContact(sphere: WorldCollider, box: WorldCollider): Contact? {
-        val closest = clampToBox(sphere.center, box)
-        val delta = Vec3(closest.x - sphere.center.x, closest.y - sphere.center.y, closest.z - sphere.center.z)
-        val distanceSquared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z
-        val radiusSquared = sphere.radius * sphere.radius
-        if (distanceSquared >= radiusSquared) return null
-        if (distanceSquared < 0.0000001f) {
-            val relative = Vec3(
-                sphere.center.x-box.center.x,
-                sphere.center.y-box.center.y,
-                sphere.center.z-box.center.z
-            )
-            val local = Vec3(dot(relative,box.axisX),dot(relative,box.axisY),dot(relative,box.axisZ))
+        val relative = Vec3(
+            sphere.center.x-box.center.x,
+            sphere.center.y-box.center.y,
+            sphere.center.z-box.center.z
+        )
+        val local = Vec3(
+            dot(relative,box.axisX),
+            dot(relative,box.axisY),
+            dot(relative,box.axisZ)
+        )
+        val inside =
+            kotlin.math.abs(local.x) <= box.halfExtents.x &&
+            kotlin.math.abs(local.y) <= box.halfExtents.y &&
+            kotlin.math.abs(local.z) <= box.halfExtents.z
+        if (inside) {
+            // When the sphere center is inside a box, choose the nearest face
+            // and push the sphere out through that face instead of toward the box center.
             val px = box.halfExtents.x - kotlin.math.abs(local.x)
             val py = box.halfExtents.y - kotlin.math.abs(local.y)
             val pz = box.halfExtents.z - kotlin.math.abs(local.z)
@@ -1099,8 +1104,12 @@ class PhysicsWorld(
                 else -> Contact(box.axisZ * (if (local.z >= 0f) -1f else 1f), sphere.radius + pz)
             }
         }
+        val closest = clampToBox(sphere.center, box)
+        val delta = Vec3(closest.x-sphere.center.x, closest.y-sphere.center.y, closest.z-sphere.center.z)
+        val distanceSquared = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z
+        if (distanceSquared >= sphere.radius*sphere.radius) return null
         val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.000001f)
-        return Contact(Vec3(delta.x / distance, delta.y / distance, delta.z / distance), sphere.radius - distance)
+        return Contact(Vec3(delta.x/distance, delta.y/distance, delta.z/distance), sphere.radius-distance)
     }
 
     private fun closestPointOnSegment(point: Vec3, a: Vec3, b: Vec3): Vec3 {
