@@ -794,6 +794,7 @@ class MainActivity : Activity() {
     private var selectedFaceIndex = 0
     private var playing = false
     private var simulating = false
+    private var shaderPreviewPlaying = false
     private var currentTime = 0f
     private lateinit var root: LinearLayout
     private lateinit var renderer: GemaRenderer
@@ -866,8 +867,17 @@ class MainActivity : Activity() {
                 TimelineEvaluator.apply(clip, currentTime, project.scene)
                 updateTimelineUi()
             }
-            if (simulating || playing) { pushSceneToRenderer(); handler.postDelayed(this, 33L) }
-            else lastFrame = 0L
+            if (simulating || playing) {
+                pushSceneToRenderer()
+            } else if (shaderPreviewPlaying) {
+                requestViewportRender()
+            }
+
+            if (simulating || playing || shaderPreviewPlaying) {
+                handler.postDelayed(this, 33L)
+            } else {
+                lastFrame = 0L
+            }
         }
     }
 
@@ -4154,6 +4164,23 @@ class MainActivity : Activity() {
             setPadding(dp(12),dp(10),dp(12),dp(10))
         }
         panel.addView(editor,LinearLayout.LayoutParams(-1,dp(200)))
+        lateinit var previewTimeButton: Button
+        previewTimeButton = btn(
+            if (shaderPreviewPlaying) "Pausar tiempo de shader" else "Previsualizar tiempo de shader",
+            {
+                toggleShaderPreviewTime()
+                previewTimeButton.text = if (shaderPreviewPlaying)
+                    "Pausar tiempo de shader" else "Previsualizar tiempo de shader"
+                previewTimeButton.isSelected = shaderPreviewPlaying
+            },
+            shaderPreviewPlaying
+        )
+        panel.addView(previewTimeButton)
+        panel.addView(text(
+            "GSL incluye uTime, uViewport, vTexCoord, vWorldPosition y vNormal. Activa la vista previa para animar materiales sin reproducir la línea de tiempo.",
+            9f, MUTED
+        ))
+
         val actions=LinearLayout(this)
         actions.addView(btn("Validar y aplicar", {
             recordUndo()
@@ -4176,6 +4203,13 @@ class MainActivity : Activity() {
         actions.addView(btn("Ejemplo Toon", {
             val example = if (project.shaderMode == "GSL") ShaderLibrary.EXAMPLE_TOON_GSL else ShaderLibrary.EXAMPLE_TOON
             recordUndo(); editor.setText(example); project.shaderSource=example
+        }))
+        actions.addView(btn("Ejemplo animado", {
+            val example = if (project.shaderMode == "GSL")
+                ShaderLibrary.EXAMPLE_PULSE_GSL else ShaderLibrary.EXAMPLE_PULSE_GLSL
+            recordUndo()
+            editor.setText(example)
+            project.shaderSource = example
         }))
         actions.addView(btn("Restaurar", {
             val defaultSource = if (project.shaderMode == "GSL") ShaderLibrary.DEFAULT_GSL else ShaderLibrary.DEFAULT_FRAGMENT
@@ -4697,6 +4731,12 @@ class MainActivity : Activity() {
             updateDockButtons()
         }
     }
+    private fun toggleShaderPreviewTime() {
+        shaderPreviewPlaying = !shaderPreviewPlaying
+        updateLoop()
+        requestViewportRender()
+    }
+
     private fun togglePhysics() {
         if (!simulating) {
             physicsWorld.gravity = project.physicsGravity.copy()
@@ -4709,12 +4749,18 @@ class MainActivity : Activity() {
         if (activeTab == "Physics") openEditor("Physics")
     }
     private fun updateLoop() {
-        if (playing || simulating) { lastFrame=0L; handler.removeCallbacks(frameLoop); handler.post(frameLoop) }
-        else handler.removeCallbacks(frameLoop)
+        if (playing || simulating || shaderPreviewPlaying) {
+            lastFrame = 0L
+            handler.removeCallbacks(frameLoop)
+            handler.post(frameLoop)
+        } else {
+            handler.removeCallbacks(frameLoop)
+        }
     }
     private fun stopTasks() {
         playing = false
         simulating = false
+        shaderPreviewPlaying = false
         handler.removeCallbacks(frameLoop)
         physicsWorld.resetClock()
         updateTransportButtons()
@@ -5620,6 +5666,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     private var shaderError="Shader inválido"
     @Volatile var activeCamera: CameraData? = null
     private var frameNumber = 0L
+    private val renderStartNanos = System.nanoTime()
     private val textureLastUsed = HashMap<String, Long>()
     private val textureSizes = HashMap<String,Long>()
     private var textureMemoryBytes = 0L
@@ -6106,6 +6153,8 @@ private class GemaRenderer : GLSurfaceView.Renderer {
 
     private fun setFrameUniforms(shader:Int,frame:CameraFrame) {
         setVec3(uniformLocation(shader, "uCameraPosition"),frame.eye)
+        val elapsedSeconds = (System.nanoTime() - renderStartNanos).coerceAtLeast(0L) / 1_000_000_000.0
+        setFloat(uniformLocation(shader, "uTime"), elapsedSeconds.toFloat())
         val lightLimit = when (effects.quality.uppercase()) {
             "LOW" -> 1
             "HIGH" -> 4
