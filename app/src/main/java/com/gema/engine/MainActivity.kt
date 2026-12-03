@@ -825,7 +825,11 @@ class MainActivity : Activity() {
             val now = System.nanoTime()
             val dt = if (lastFrame == 0L) 1f / 30f else ((now - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.05f)
             lastFrame = now
-            if (simulating) physicsWorld.step(project.scene.nodes, dt)
+            if (simulating) physicsWorld.step(
+                project.scene.nodes,
+                dt,
+                joints = project.scene.physicsJoints
+            )
             if (playing) {
                 val clip = activeClip()
                 currentTime += dt
@@ -2935,10 +2939,100 @@ class MainActivity : Activity() {
             if (simulating) togglePhysics()
             openEditor("Physics")
         }))
+        panel.addView(text("UNIONES ENTRE CUERPOS", 8f, MUTED, true))
         panel.addView(text(
-            "Incluye cuerpos estáticos, cinemáticos y dinámicos, colliders compuestos BOX/SPHERE/CAPSULE, triggers, capas y máscaras, gravedad, masa, rebote, fricción y amortiguación. Las cajas rotadas usan una aproximación AABB; faltan joints completos, CCD y soft bodies.",
+            "Las uniones conectan dos cuerpos físicos usando puntos de anclaje locales. Punto fija los anclajes juntos; Distancia conserva una longitud; Resorte aplica fuerza elástica y amortiguación.",
             8f, MUTED
         ))
+        val jointRow = LinearLayout(this)
+        jointRow.addView(btn("＋ Punto", { choosePhysicsJointPartner(node, "FIXED") }, true))
+        jointRow.addView(btn("＋ Distancia", { choosePhysicsJointPartner(node, "DISTANCE") }))
+        jointRow.addView(btn("＋ Resorte", { choosePhysicsJointPartner(node, "SPRING") }))
+        panel.addView(jointRow)
+
+        val attachedJoints = project.scene.physicsJoints.filter {
+            it.bodyAId == node.id || it.bodyBId == node.id
+        }
+        attachedJoints.forEach { joint ->
+            val otherId = if (joint.bodyAId == node.id) joint.bodyBId else joint.bodyAId
+            val otherName = project.scene.nodes.firstOrNull { it.id == otherId }?.name ?: "Objeto eliminado"
+            val label = when (joint.type) {
+                "FIXED" -> "Punto"
+                "SPRING" -> "Resorte"
+                else -> "Distancia"
+            }
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(text(
+                label + "  ·  " + otherName + if (joint.type == "SPRING") "  ·  k %.0f".format(joint.stiffness) else "",
+                8f, TEXT
+            ), LinearLayout.LayoutParams(0, dp(30), 1f))
+            row.addView(btn("Quitar", {
+                recordUndo()
+                project.scene.physicsJoints.removeAll { it.id == joint.id }
+                openEditor("Physics")
+            }))
+            panel.addView(row)
+            if (joint.type == "SPRING") {
+                addPhysicsSlider(
+                    "Rigidez  %.1f".format(joint.stiffness),
+                    joint.stiffness.coerceIn(0f, 500f),
+                    500f,
+                    { "Rigidez  %.1f".format(it) }
+                ) { joint.stiffness = it }
+                addPhysicsSlider(
+                    "Amortiguación  %.1f".format(joint.damping),
+                    joint.damping.coerceIn(0f, 100f),
+                    100f,
+                    { "Amortiguación  %.1f".format(it) }
+                ) { joint.damping = it }
+            }
+        }
+        panel.addView(text(
+            "El solver usa pasos fijos y constraints de posición/impulso. Los joints de punto y distancia no bloquean todavía la orientación; las bisagras, motores, límites angulares y ragdoll multijoint necesitan un solver angular adicional.",
+            8f, MUTED
+        ))
+    }
+
+    private fun choosePhysicsJointPartner(source: SceneNode, type: String) {
+        val candidates = project.scene.nodes.filter {
+            it.id != source.id && it.physics != null && it.id !in emptySet<String>()
+        }
+        if (candidates.isEmpty()) {
+            toast("Añade otro cuerpo físico a la escena antes de crear una unión.")
+            return
+        }
+        val labels = candidates.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Conectar " + source.name)
+            .setItems(labels) { _, which ->
+                val target = candidates.getOrNull(which) ?: return@setItems
+                val dx = target.transform.position.x - source.transform.position.x
+                val dy = target.transform.position.y - source.transform.position.y
+                val dz = target.transform.position.z - source.transform.position.z
+                val length = kotlin.math.sqrt(dx*dx + dy*dy + dz*dz)
+                val title = when (type) {
+                    "FIXED" -> "Unión de punto"
+                    "SPRING" -> "Resorte"
+                    else -> "Unión de distancia"
+                }
+                recordUndo()
+                project.scene.physicsJoints.add(
+                    PhysicsJoint(
+                        id = UUID.randomUUID().toString(),
+                        name = title + " · " + source.name + " / " + target.name,
+                        type = type,
+                        bodyAId = source.id,
+                        bodyBId = target.id,
+                        restLength = if (type == "FIXED") 0f else length,
+                        stiffness = 35f,
+                        damping = 4f
+                    )
+                )
+                toast(title + " creada.")
+                openEditor("Physics")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun rigPanel() {
