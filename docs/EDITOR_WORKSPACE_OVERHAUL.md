@@ -21,7 +21,7 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 - The viewport remains full-size underneath the docks.
 - Scene hierarchy rows can collapse/expand child groups and show camera/light entries.
 - Inspector tab labels have been shortened and active tabs/toggles use a visible selected state.
-- The project home screen is reduced to new/open/recent project actions and the three main 3D workflows.
+- The project home screen uses a creative-workspace dashboard with a prominent new/open project action, a recent-project card and compact workflow tiles for modeling, rigging, materials, lighting/cameras, 2D and assets.
 - Landscape orientation and immersive system-bar handling are retained.
 - Hardware keyboard shortcuts: F focuses the selection; G/R/S choose move/rotate/scale.
 
@@ -29,9 +29,9 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 - Shading choices: Vertices, Wireframe, Solid, Material and Rendered.
 - Background, scene-light and grid switches have active/inactive visual states.
 - Front/Side/Top/Perspective presets center on the selected object; Focus frames it; Libre exits scene-camera view.
-- Camera and light helpers are drawn as small viewport glyphs and can be selected. Camera and point-light helpers can be moved with the transform gizmo. Directional-light rotation changes its direction vector.
+- Camera and light helpers are drawn as small viewport glyphs and can be selected. Their hierarchy rows expose Select, Rename, Duplicate and Delete actions. Camera and point-light helpers can be moved with the transform gizmo. Directional-light rotation changes its ray direction.
 - The transform gizmo is thinner and its drag hit region is kept away from the central pivot to reduce accidental camera/object gesture conflicts.
-- Rendered mode consumes only lights explicitly present in the scene. Material mode may use studio preview illumination; this is a viewport preview and does not create scene light objects.
+- Scene lights drive direct illumination in Material and Rendered modes when at least one scene light exists. Material mode falls back to studio preview lights only when the scene has no lights; Rendered mode never invents scene lights. Directional light vectors represent the direction travelled by light rays, so the shader uses the inverse vector as the direction from the surface toward the light.
 - The background switch changes the viewport clear color. It is not an HDRI sky system.
 
 ### Materials and exports
@@ -80,7 +80,7 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 
 - Advanced rigging does not yet have Blender's bone-heat solver, weight smoothing/mirroring, normalization or complete per-bone brush workflows. A manual radial vertex influence brush with adjustable radius/strength is available; automatic weighting remains a nearest-bone-segment distance heuristic.
 - The timeline shows keys and channels and supports scrubbing, but keyframe selection/move/scale editing and a Graph Editor/F-curves are still pending. The current transform key data stores position, rotation and scale together.
-- Camera/light glyphs are viewport overlays, not full 3D camera frustums or light-volume meshes. Point lights can be positioned; the current directional-light model stores its direction in the position vector.
+- Camera/light glyphs are viewport overlays, not full 3D camera frustums or light-volume meshes. Point lights can be positioned; directional lights store the direction travelled by their rays in the position vector. Projects saved before project format 4 are migrated by reversing the legacy directional vector once during load.
 - The renderer still has no real shadow-map pipeline, cascaded shadows, SSAO, bloom/exposure, HDRI cubemap loading, animated sky shaders, volumetric clouds/fog volumes, rain or GPU particle system.
 - The existing fog is a simple shader fog, not volumetric fog. The background toggle is a clear-color toggle.
 - MP4 encoding, video editing/timeline tracks for media and render queues are not implemented.
@@ -263,3 +263,22 @@ The Android workflow on this feature branch is now **manual-dispatch only**. Thi
 - Android's official GLSurfaceView API documents `RENDERMODE_WHEN_DIRTY` and `requestRender()` for event-driven rendering; it notes that allowing the CPU/GPU to idle when the viewport is unchanged can improve battery life and overall system performance: https://developer.android.com/reference/android/opengl/GLSurfaceView
 - Prisma3D's public Google Play listing describes its user-facing feature families as mesh creation, sculpting, materials/textures, timeline/keyframe animation, rigging/skinning, VFX and 3D import/export. This is a product feature inventory, not an engine API or technical implementation manual: https://play.google.com/store/apps/details?id=com.prisma3D.prisma3D
 - Gema Engine uses these references as feature/workflow targets, not as a claim of implementation parity. Rendering backends, solver maturity, available hardware APIs and device memory/bandwidth are materially different across desktop engines and Android phones.
+
+
+## Phase 4 — compact mobile workspace and scene-object workflow (December 2, 2026)
+
+### Implemented in source; not compiled or device-tested
+- Reworked the home screen from stacked form-like rows into a creative workspace dashboard: project creation/opening is prominent, recent work has its own compact card, and workflow shortcuts are organized into a two-column tile layout.
+- Reduced the default button height and the footprint of the main editor controls. The top bar now keeps only the three dock toggles beside the project title; playback, physics, focus, save and view presets live in the single horizontally scrollable viewport toolbar.
+- Removed the second camera-preset bar and the persistent bottom `GEMA 3D` footer. The viewport mode badge has moved away from the lower edge, and the hierarchy, inspector and timeline use smaller floating panels. The hierarchy starts hidden so the model gets the largest unobstructed viewport area.
+- Camera and light entries now expose the same practical outliner actions as mesh objects: select, rename, duplicate and delete. Deleting the active camera exits its camera view first. Empty scenes can still show camera/light entries in the hierarchy.
+- Fixed directional-light semantics: directional vectors now represent the direction travelled by rays, and the shader calculates the surface-to-light direction using the inverse vector. The point-light calculation remains based on the light's world position relative to each shaded point.
+- Scene lights are now used by Material preview whenever the scene contains lights. Studio preview lights remain a fallback for Material mode when no scene lights exist; Rendered mode only uses authored scene lights.
+- Increased the native `.gme` project version to 4 and migrate legacy directional-light vectors from earlier versions during load, preserving their previous lighting direction after the convention change.
+- These changes have not been compiled or verified on a physical Android device. No APK or release is produced as part of this interface task.
+
+### Remaining usability work
+- Replace the current index-based camera/light helper IDs with stable scene-object IDs before introducing hierarchy reordering or asynchronous scene operations.
+- Add selectable 3D camera frustums and light-direction/attenuation gizmos, while retaining low-cost overlay helpers for mobile preview.
+- Support touch-resizable and dockable inspector/outliner panels, plus a true hide/show overlay command for the viewport.
+- Add focused automated tests for legacy project migration, directional-light response, and add/duplicate/rename/delete operations for non-mesh scene objects.
