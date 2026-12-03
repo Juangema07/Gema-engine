@@ -2203,6 +2203,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildPanel() {
+        shaderPreviewButton = null
         panel.removeAllViews()
         physicsOverlayView?.invalidate()
         when (activeTab) {
@@ -4764,6 +4765,10 @@ class MainActivity : Activity() {
         playing = false
         simulating = false
         shaderPreviewPlaying = false
+        shaderPreviewButton?.apply {
+            text = "Previsualizar tiempo de shader"
+            isSelected = false
+        }
         handler.removeCallbacks(frameLoop)
         physicsWorld.resetClock()
         updateTransportButtons()
