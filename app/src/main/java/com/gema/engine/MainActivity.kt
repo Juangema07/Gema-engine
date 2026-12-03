@@ -966,6 +966,7 @@ class MainActivity : Activity() {
         "Transform" -> "Transformar"
         "Materials" -> "Materiales"
         "UV" -> "Editor UV"
+        "Modifiers" -> "Modificadores"
         "Animation" -> "Animación"
         "Physics" -> "Física"
         "Rig" -> "Rigging"
@@ -1548,7 +1549,7 @@ class MainActivity : Activity() {
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "Materials", "UV", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+        listOf("Scene", "Add", "Transform", "Materials", "UV", "Modifiers", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
             val label = editorTabLabel(name)
             val tabButton = btn(if (activeTab == name) "● " + label else label, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
@@ -1675,6 +1676,7 @@ class MainActivity : Activity() {
             "Transform" -> transformPanel()
             "Materials" -> materialsPanel()
             "UV" -> uvPanel()
+            "Modifiers" -> modifiersPanel()
             "Animation" -> animationPanel()
             "Physics" -> physicsPanel()
             "Rig" -> rigPanel()
@@ -1951,13 +1953,17 @@ class MainActivity : Activity() {
         }
         panel.addView(btn("Editar valores exactos", { transformDialog(node) }))
         panel.addView(btn(if (meshEditMode) "● Modo edición de malla" else "Modo objeto · activar edición de malla", {
-            meshEditMode = !meshEditMode
-            if (meshEditMode && node.mesh == null) node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
-            selectedVertexIndex = 0
-            selectedEdgeIndex = 0
-            selectedFaceIndex = 0
-            clearMeshComponentSelection()
-            openEditor("Transform")
+            if (!meshEditMode && node.modifiers.any { it.enabled }) {
+                toast("Aplica la pila de modificadores antes de editar la malla base.")
+            } else {
+                meshEditMode = !meshEditMode
+                if (meshEditMode && node.mesh == null) node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+                selectedVertexIndex = 0
+                selectedEdgeIndex = 0
+                selectedFaceIndex = 0
+                clearMeshComponentSelection()
+                openEditor("Transform")
+            }
         }, meshEditMode))
         if (meshEditMode) {
             val mesh = node.mesh ?: MeshFactory.create("CUBE").also { node.mesh = it }
@@ -2501,6 +2507,208 @@ class MainActivity : Activity() {
                 node.transform.scale = Vec3(v[6].coerceAtLeast(0.01f),v[7].coerceAtLeast(0.01f),v[8].coerceAtLeast(0.01f))
                 pushSceneToRenderer(); openEditor("Transform")
             }.show()
+    }
+
+    private fun modifierLabel(type: String): String = when (type) {
+        "SUBDIVISION" -> "Subdivisión uniforme"
+        "LOOP_SUBDIVISION" -> "Subdivisión Loop"
+        "SMOOTH" -> "Suavizado Laplaciano"
+        else -> type
+    }
+
+    private fun modifiersPanel() {
+        val node = selectedNode() ?: run {
+            section("Modificadores", "Selecciona un objeto")
+            return
+        }
+        section("Pila de modificadores", node.name)
+        panel.addView(text(
+            "Los modificadores se evalúan sobre una copia de la malla. La geometría original se conserva hasta que elijas Aplicar pila.",
+            10f, MUTED
+        ))
+
+        val addRow = LinearLayout(this)
+        addRow.addView(btn("+ Subdivisión", {
+            if (node.modifiers.size >= 12) {
+                toast("La pila está limitada a 12 modificadores.")
+            } else {
+                recordUndo()
+                node.modifiers.add(MeshModifier(
+                    type = "SUBDIVISION",
+                    name = "Subdivisión " + (node.modifiers.count { it.type == "SUBDIVISION" } + 1),
+                    iterations = 1
+                ))
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }
+        }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
+        addRow.addView(btn("+ Loop", {
+            if (node.modifiers.size >= 12) {
+                toast("La pila está limitada a 12 modificadores.")
+            } else {
+                recordUndo()
+                node.modifiers.add(MeshModifier(
+                    type = "LOOP_SUBDIVISION",
+                    name = "Loop " + (node.modifiers.count { it.type == "LOOP_SUBDIVISION" } + 1),
+                    iterations = 1
+                ))
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }
+        }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
+        addRow.addView(btn("+ Suavizado", {
+            if (node.modifiers.size >= 12) {
+                toast("La pila está limitada a 12 modificadores.")
+            } else {
+                recordUndo()
+                node.modifiers.add(MeshModifier(
+                    type = "SMOOTH",
+                    name = "Suavizado " + (node.modifiers.count { it.type == "SMOOTH" } + 1),
+                    iterations = 1,
+                    strength = 0.25f
+                ))
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }
+        }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
+        panel.addView(addRow)
+
+        if (node.modifiers.isEmpty()) {
+            panel.addView(text("Todavía no hay modificadores. Añade subdivisión o suavizado para generar una vista previa no destructiva.",
+                11f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            return
+        }
+
+        node.modifiers.forEachIndexed { index, modifier ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = panelBackground(modifier.enabled)
+            }
+            val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            heading.addView(text(
+                (index + 1).toString() + ".  " + modifier.name,
+                12f, if (modifier.enabled) TEXT else MUTED, true
+            ), LinearLayout.LayoutParams(0, dp(34), 1f))
+            heading.addView(btn(if (modifier.enabled) "Vista ON" else "Vista OFF", {
+                recordUndo()
+                modifier.enabled = !modifier.enabled
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }, modifier.enabled))
+            heading.addView(btn("×", {
+                recordUndo()
+                node.modifiers.removeAt(index)
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }))
+            card.addView(heading)
+
+            card.addView(text(modifierLabel(modifier.type), 10f, ACCENT, true))
+            val settings = LinearLayout(this)
+            settings.addView(btn("Iteraciones −", {
+                recordUndo()
+                modifier.iterations = (modifier.iterations - 1).coerceAtLeast(1)
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }))
+            settings.addView(text("Nivel " + modifier.iterations, 10f, TEXT).apply {
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            settings.addView(btn("Iteraciones +", {
+                recordUndo()
+                modifier.iterations = (modifier.iterations + 1).coerceAtMost(2)
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }))
+            card.addView(settings)
+
+            if (modifier.type == "SMOOTH") {
+                val strengthLabel = text("Fuerza  %.2f".format(modifier.strength), 10f, MUTED)
+                card.addView(strengthLabel)
+                card.addView(SeekBar(this).apply {
+                    max = 100
+                    progress = (modifier.strength * 100f).toInt().coerceIn(1, 100)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) {
+                                modifier.strength = (value / 100f).coerceIn(0.01f, 1f)
+                                strengthLabel.text = "Fuerza  %.2f".format(modifier.strength)
+                            }
+                        }
+                        override fun onStartTrackingTouch(seek: SeekBar?) { recordUndo() }
+                        override fun onStopTrackingTouch(seek: SeekBar?) {
+                            pushSceneToRenderer()
+                            saveAutosave()
+                        }
+                    })
+                })
+            }
+
+            val order = LinearLayout(this)
+            order.addView(btn("Subir", {
+                if (index > 0) {
+                    recordUndo()
+                    val item = node.modifiers.removeAt(index)
+                    node.modifiers.add(index - 1, item)
+                    pushSceneToRenderer()
+                    saveAutosave()
+                    openEditor("Modifiers")
+                }
+            }, index > 0))
+            order.addView(btn("Bajar", {
+                if (index < node.modifiers.lastIndex) {
+                    recordUndo()
+                    val item = node.modifiers.removeAt(index)
+                    node.modifiers.add(index + 1, item)
+                    pushSceneToRenderer()
+                    saveAutosave()
+                    openEditor("Modifiers")
+                }
+            }, index < node.modifiers.lastIndex))
+            card.addView(order)
+            panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+
+        panel.addView(text(
+            "La vista previa evalúa la pila en orden. Subdivisión, Loop y Suavizado están disponibles; cada operación tiene límites para proteger la memoria del móvil.",
+            9f, MUTED
+        ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        panel.addView(btn("Aplicar pila a la malla · destructivo", {
+            AlertDialog.Builder(this)
+                .setTitle("Aplicar modificadores")
+                .setMessage("Se reemplazará la malla base por el resultado evaluado y se vaciará la pila. Esta operación se puede deshacer.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Aplicar") { _, _ ->
+                    val snapshot = try { ProjectCodec.encode(project) } catch (_: Exception) { "" }
+                    if (snapshot.isBlank()) {
+                        toast("No se pudo crear un punto de restauración.")
+                    } else if (MeshModifierStack.applyToSource(node, project.primitiveKinds[node.id])) {
+                        undoHistory.addLast(snapshot)
+                        while (undoHistory.size > 12) undoHistory.removeFirst()
+                        redoHistory.clear()
+                        clearMeshComponentSelection()
+                        selectedVertexIndex = 0
+                        selectedEdgeIndex = 0
+                        selectedFaceIndex = 0
+                        meshEditMode = false
+                        pushSceneToRenderer()
+                        saveAutosave()
+                        toast("Pila aplicada a la malla.")
+                        openEditor("Modifiers")
+                    } else {
+                        toast("No se pudo evaluar la pila. Revisa los límites o la topología.")
+                    }
+                }
+                .show()
+        }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
     }
 
     private fun materialsPanel() {
@@ -3723,8 +3931,11 @@ class MainActivity : Activity() {
         renderer.lights=project.lights.map { it.copy(position=it.position.copy(),color=it.color.copy()) }
         renderer.effects=project.effects.copy()
         renderer.items=project.scene.nodes.map { node ->
-            val sourceMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
+            val baseMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
                 else MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            val evaluatedMesh = if (node.modifiers.any { it.enabled })
+                MeshModifierStack.evaluate(baseMesh, node.modifiers) else null
+            val sourceMesh = evaluatedMesh ?: baseMesh
             val transform = worldTransform(node)
             val rig = project.rigs.firstOrNull { it.boundMeshId == node.id || node.id in it.boundMeshIds }
             val mesh = if (rig != null) deformMeshForRig(sourceMesh, rig, transform) else sourceMesh
