@@ -173,11 +173,14 @@ data class SoftBodySettings(
     var solverIterations: Int = 8,
     var windDirection: Vec3 = Vec3(0f, 0f, 1f),
     var windStrength: Float = 0f,
+    var bending: Float = 0.18f,
     val pinnedVertices: MutableList<Int> = mutableListOf(),
     val restPositions: MutableList<Vec3> = mutableListOf(),
     val previousPositions: MutableList<Vec3> = mutableListOf(),
     val edgePairs: MutableList<Pair<Int, Int>> = mutableListOf(),
     val restLengths: MutableList<Float> = mutableListOf(),
+    val bendEdgePairs: MutableList<Pair<Int, Int>> = mutableListOf(),
+    val bendRestLengths: MutableList<Float> = mutableListOf(),
     var topologySignature: Int = 0
 )
 
@@ -315,6 +318,7 @@ object GmeCodec {
                     .put("solverIterations", soft.solverIterations)
                     .put("windDirection", vecToJson(soft.windDirection))
                     .put("windStrength", soft.windStrength.toDouble())
+                    .put("bending", soft.bending.toDouble())
                     .put("pinnedVertices", pins)
                     .put("restPositions", restPositions))
             }
@@ -518,6 +522,7 @@ object GmeCodec {
                     solverIterations = soft.optInt("solverIterations", 8).coerceIn(1, 24),
                     windDirection = soft.optJSONObject("windDirection")?.let { vecFromJson(it) } ?: Vec3(0f,0f,1f),
                     windStrength = soft.optDouble("windStrength", 0.0).toFloat().coerceIn(0f, 50f),
+                    bending = soft.optDouble("bending", 0.18).toFloat().coerceIn(0f, 1f),
                     pinnedVertices = pins,
                     restPositions = rest,
                     previousPositions = node.mesh?.positions?.map { it.copy() }?.toMutableList() ?: mutableListOf()
@@ -840,9 +845,20 @@ class PhysicsWorld(
 
         soft.edgePairs.clear()
         soft.restLengths.clear()
+        soft.bendEdgePairs.clear()
+        soft.bendRestLengths.clear()
         val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
             else mesh.triangleIndices
         val seen = linkedSetOf<Long>()
+        val edgeOpposites = linkedMapOf<Long, MutableList<Int>>()
+        fun recordOpposite(first: Int, second: Int, opposite: Int) {
+            if (first !in mesh.positions.indices || second !in mesh.positions.indices ||
+                opposite !in mesh.positions.indices) return
+            val a = min(first, second)
+            val b = max(first, second)
+            val key = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
+            edgeOpposites.getOrPut(key) { mutableListOf() }.add(opposite)
+        }
         fun addEdge(first: Int, second: Int) {
             if (first !in mesh.positions.indices || second !in mesh.positions.indices || first == second) return
             val a = min(first, second)
@@ -867,6 +883,29 @@ class PhysicsWorld(
             addEdge(a,b)
             addEdge(b,c)
             addEdge(c,a)
+            recordOpposite(a, b, c)
+            recordOpposite(b, c, a)
+            recordOpposite(c, a, b)
+        }
+        val seenBends = linkedSetOf<Long>()
+        edgeOpposites.values.filter { it.size >= 2 }.forEach { opposites ->
+            val first = opposites[0]
+            val second = opposites[1]
+            if (first == second) return@forEach
+            val a = min(first, second)
+            val b = max(first, second)
+            val key = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
+            if (!seenBends.add(key)) return@forEach
+            val p = soft.restPositions[a]
+            val q = soft.restPositions[b]
+            val dx = q.x - p.x
+            val dy = q.y - p.y
+            val dz = q.z - p.z
+            val length = kotlin.math.sqrt(dx*dx + dy*dy + dz*dz)
+            if (length > 0.000001f) {
+                soft.bendEdgePairs.add(a to b)
+                soft.bendRestLengths.add(length)
+            }
         }
         soft.topologySignature = signature
     }
@@ -953,6 +992,34 @@ class PhysicsWorld(
                         else -> {
                             a.x += cx*0.5f; a.y += cy*0.5f; a.z += cz*0.5f
                             b.x -= cx*0.5f; b.y -= cy*0.5f; b.z -= cz*0.5f
+                        }
+                    }
+                }
+                val bendStrength = soft.bending.coerceIn(0f, 1f) * 0.35f
+                soft.bendEdgePairs.forEachIndexed { bendIndex, edge ->
+                    val aIndex = edge.first
+                    val bIndex = edge.second
+                    val a = mesh.positions[aIndex]
+                    val b = mesh.positions[bIndex]
+                    val dx = b.x - a.x
+                    val dy = b.y - a.y
+                    val dz = b.z - a.z
+                    val length = kotlin.math.sqrt(dx*dx + dy*dy + dz*dz)
+                    if (length <= 0.000001f) return@forEachIndexed
+                    val rest = soft.bendRestLengths.getOrNull(bendIndex) ?: return@forEachIndexed
+                    val correction = (length - rest) / length * bendStrength
+                    val cx = dx * correction
+                    val cy = dy * correction
+                    val cz = dz * correction
+                    val aPinned = aIndex in pinned
+                    val bPinned = bIndex in pinned
+                    when {
+                        aPinned && bPinned -> Unit
+                        aPinned -> { b.x -= cx; b.y -= cy; b.z -= cz }
+                        bPinned -> { a.x += cx; a.y += cy; a.z += cz }
+                        else -> {
+                            a.x += cx * 0.5f; a.y += cy * 0.5f; a.z += cz * 0.5f
+                            b.x -= cx * 0.5f; b.y -= cy * 0.5f; b.z -= cz * 0.5f
                         }
                     }
                 }
