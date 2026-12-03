@@ -533,7 +533,8 @@ object ProjectCodec {
 
 data class UvIsland(
     val faceIndices: Set<Int>,
-    val vertexIndices: Set<Int>
+    val vertexIndices: Set<Int>,
+    val sharedVertexIndices: Set<Int> = emptySet()
 )
 
 /** UV0 island analysis and lightweight layout operations for triangle meshes. */
@@ -659,16 +660,30 @@ object UvEditing {
                 if (index in mesh.positions.indices) vertices.add(index)
             }
         }
-        return groups.map { (root, vertices) ->
+        val rawIslands = groups.map { (root, vertices) ->
             UvIsland(
                 faceIndices = (0 until faceCount).filter { find(it) == root }.toSet(),
                 vertexIndices = vertices
             )
         }.sortedBy { island -> island.vertexIndices.minOrNull() ?: Int.MAX_VALUE }
+        val vertexOwners = linkedMapOf<Int, Int>()
+        rawIslands.forEach { island ->
+            island.vertexIndices.forEach { vertex ->
+                vertexOwners[vertex] = (vertexOwners[vertex] ?: 0) + 1
+            }
+        }
+        return rawIslands.map { island ->
+            island.copy(
+                sharedVertexIndices = island.vertexIndices.filterTo(linkedSetOf()) {
+                    (vertexOwners[it] ?: 0) > 1
+                }
+            )
+        }
     }
 
     fun translate(mesh: MeshData, island: UvIsland, deltaU: Float, deltaV: Float): Boolean {
-        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty()) return false
+        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty() ||
+            island.sharedVertexIndices.isNotEmpty()) return false
         island.vertexIndices.forEach { index ->
             val uv = mesh.texCoords0.getOrNull(index) ?: return@forEach
             uv.x += deltaU
@@ -678,7 +693,8 @@ object UvEditing {
     }
 
     fun scale(mesh: MeshData, island: UvIsland, factor: Float): Boolean {
-        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty()) return false
+        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty() ||
+            island.sharedVertexIndices.isNotEmpty()) return false
         val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
         if (points.isEmpty()) return false
         val centerU = (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f
@@ -693,7 +709,8 @@ object UvEditing {
     }
 
     fun rotate(mesh: MeshData, island: UvIsland, degrees: Float): Boolean {
-        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty()) return false
+        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty() ||
+            island.sharedVertexIndices.isNotEmpty()) return false
         val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
         if (points.isEmpty()) return false
         val centerU = (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f
@@ -719,6 +736,7 @@ object UvEditing {
         if (mesh.texCoords0.size != mesh.positions.size) return false
         val islands = islands(mesh)
         if (islands.isEmpty()) return false
+        if (islands.any { it.sharedVertexIndices.isNotEmpty() }) return false
         val assignedVertices = linkedSetOf<Int>()
         islands.forEach { island ->
             if (island.vertexIndices.any { !assignedVertices.add(it) }) return false
