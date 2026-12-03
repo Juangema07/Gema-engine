@@ -441,172 +441,266 @@ object GmeCodec {
 /** Simple fixed-step rigid sphere simulation with ground and pair contacts. */
 class PhysicsWorld(
     var gravity: Vec3 = Vec3(0f, -9.81f, 0f),
-    var solverIterations: Int = 4
+    var solverIterations: Int = 8
 ) {
+    private val fixedStep = 1f / 120f
+    private val maxSubSteps = 12
+    private var accumulatedTime = 0f
+
+    /**
+     * Accumulates render-frame time and advances the simulation at a fixed 120 Hz.
+     * This avoids making collision response depend on the device's frame rate.
+     */
     fun step(nodes: List<SceneNode>, deltaSeconds: Float, floorY: Float = 0f) {
-        val dt = deltaSeconds.coerceIn(0f, 1f / 15f)
+        if (deltaSeconds <= 0f) return
+        accumulatedTime = (accumulatedTime + deltaSeconds.coerceIn(0f, 0.1f))
+            .coerceAtMost(fixedStep * maxSubSteps)
+
+        var subSteps = 0
+        while (accumulatedTime >= fixedStep && subSteps < maxSubSteps) {
+            simulateSubStep(nodes, fixedStep, floorY)
+            accumulatedTime -= fixedStep
+            subSteps++
+        }
+    }
+
+    fun resetClock() {
+        accumulatedTime = 0f
+    }
+
+    private fun simulateSubStep(nodes: List<SceneNode>, dt: Float, floorY: Float) {
         nodes.forEach { node ->
             val body = node.physics ?: return@forEach
             if (body.isStatic) return@forEach
-            if (body.useGravity) body.velocity = body.velocity + gravity * dt
+
+            if (body.useGravity) {
+                body.velocity.x += gravity.x * dt
+                body.velocity.y += gravity.y * dt
+                body.velocity.z += gravity.z * dt
+            }
+
             node.transform.position = node.transform.position + body.velocity * dt
-            resolveGround(node,body,floorY)
+            resolveGround(node, body, floorY)
         }
-        repeat(solverIterations.coerceIn(1,8)) {
+
+        repeat(solverIterations.coerceIn(1, 12)) {
             for (i in nodes.indices) {
-                val a=nodes[i]
-                val bodyA=a.physics ?: continue
-                for (j in i+1 until nodes.size) {
-                    val b=nodes[j]
-                    val bodyB=b.physics ?: continue
-                    resolvePair(a,bodyA,b,bodyB)
+                val a = nodes[i]
+                val bodyA = a.physics ?: continue
+                for (j in i + 1 until nodes.size) {
+                    val b = nodes[j]
+                    val bodyB = b.physics ?: continue
+                    resolvePair(a, bodyA, b, bodyB)
                 }
             }
         }
     }
 
-    private fun halfExtents(node:SceneNode,body:PhysicsBody)=Vec3(
-        kotlin.math.abs(node.transform.scale.x)*body.colliderRadius,
-        kotlin.math.abs(node.transform.scale.y)*body.colliderRadius,
-        kotlin.math.abs(node.transform.scale.z)*body.colliderRadius
+    private fun halfExtents(node: SceneNode, body: PhysicsBody) = Vec3(
+        kotlin.math.abs(node.transform.scale.x) * body.colliderRadius,
+        kotlin.math.abs(node.transform.scale.y) * body.colliderRadius,
+        kotlin.math.abs(node.transform.scale.z) * body.colliderRadius
     )
 
-    private fun radius(node:SceneNode,body:PhysicsBody):Float {
-        if(body.collisionShape=="BOX") return halfExtents(node,body).y
-        val scale=maxOf(kotlin.math.abs(node.transform.scale.x),
-            kotlin.math.abs(node.transform.scale.y),kotlin.math.abs(node.transform.scale.z))
-        return body.colliderRadius*scale
-    }
-
-    private fun resolveGround(node:SceneNode,body:PhysicsBody,floorY:Float) {
-        val r=radius(node,body)
-        val bottom=node.transform.position.y-r
-        if(bottom>=floorY) return
-        node.transform.position.y=floorY+r
-        if(body.velocity.y<0f) {
-            body.velocity.y=-body.velocity.y*body.restitution.coerceIn(0f,1f)
-            val damping=1f-body.friction.coerceIn(0f,1f)*0.12f
-            body.velocity.x*=damping
-            body.velocity.z*=damping
-            if(kotlin.math.abs(body.velocity.y)<0.08f) body.velocity.y=0f
-        }
-    }
-
-    private data class Contact(val normal:Vec3,val penetration:Float)
-
-    private fun sphereBoxContact(sphere:SceneNode,sphereBody:PhysicsBody,box:SceneNode,boxBody:PhysicsBody):Contact? {
-        val s=sphere.transform.position
-        val b=box.transform.position
-        val h=halfExtents(box,boxBody)
-        val q=Vec3(
-            s.x.coerceIn(b.x-h.x,b.x+h.x),
-            s.y.coerceIn(b.y-h.y,b.y+h.y),
-            s.z.coerceIn(b.z-h.z,b.z+h.z)
+    private fun radius(node: SceneNode, body: PhysicsBody): Float {
+        val scale = maxOf(
+            kotlin.math.abs(node.transform.scale.x),
+            kotlin.math.abs(node.transform.scale.y),
+            kotlin.math.abs(node.transform.scale.z)
         )
-        val delta=Vec3(q.x-s.x,q.y-s.y,q.z-s.z)
-        val distanceSquared=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
-        val r=radius(sphere,sphereBody)
-        if(distanceSquared>=r*r) return null
-        if(distanceSquared<0.0000001f) {
-            val px=h.x-kotlin.math.abs(s.x-b.x)
-            val py=h.y-kotlin.math.abs(s.y-b.y)
-            val pz=h.z-kotlin.math.abs(s.z-b.z)
-            return when(minOf(px,py,pz)) {
-                px -> Contact(Vec3(if(s.x>=b.x) -1f else 1f,0f,0f),r+px)
-                py -> Contact(Vec3(0f,if(s.y>=b.y) -1f else 1f,0f),r+py)
-                else -> Contact(Vec3(0f,0f,if(s.z>=b.z) -1f else 1f),r+pz)
-            }
-        }
-        val distance=kotlin.math.sqrt(distanceSquared)
-        return Contact(Vec3(delta.x/distance,delta.y/distance,delta.z/distance),r-distance)
+        return body.colliderRadius * scale
     }
 
-    private fun findContact(a:SceneNode,bodyA:PhysicsBody,b:SceneNode,bodyB:PhysicsBody):Contact? {
-        val aBox=bodyA.collisionShape=="BOX"
-        val bBox=bodyB.collisionShape=="BOX"
-        if(!aBox && !bBox) {
-            val pa=a.transform.position; val pb=b.transform.position
-            val delta=Vec3(pb.x-pa.x,pb.y-pa.y,pb.z-pa.z)
-            val distanceSquared=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
-            val minDistance=radius(a,bodyA)+radius(b,bodyB)
-            if(distanceSquared>=minDistance*minDistance) return null
-            val distance=kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.0001f)
-            return Contact(Vec3(delta.x/distance,delta.y/distance,delta.z/distance),minDistance-distance)
-        }
-        if(!aBox && bBox) return sphereBoxContact(a,bodyA,b,bodyB)
-        if(aBox && !bBox) {
-            val contact=sphereBoxContact(b,bodyB,a,bodyA) ?: return null
-            return Contact(Vec3(-contact.normal.x,-contact.normal.y,-contact.normal.z),contact.penetration)
-        }
-        val pa=a.transform.position; val pb=b.transform.position
-        val ah=halfExtents(a,bodyA); val bh=halfExtents(b,bodyB)
-        val dx=pb.x-pa.x; val dy=pb.y-pa.y; val dz=pb.z-pa.z
-        val ox=ah.x+bh.x-kotlin.math.abs(dx)
-        val oy=ah.y+bh.y-kotlin.math.abs(dy)
-        val oz=ah.z+bh.z-kotlin.math.abs(dz)
-        if(ox<=0f || oy<=0f || oz<=0f) return null
-        return when(minOf(ox,oy,oz)) {
-            ox -> Contact(Vec3(if(dx>=0f) 1f else -1f,0f,0f),ox)
-            oy -> Contact(Vec3(0f,if(dy>=0f) 1f else -1f,0f),oy)
-            else -> Contact(Vec3(0f,0f,if(dz>=0f) 1f else -1f),oz)
+    private fun supportHeight(node: SceneNode, body: PhysicsBody): Float {
+        return if (body.collisionShape == "BOX") halfExtents(node, body).y else radius(node, body)
+    }
+
+    private fun resolveGround(node: SceneNode, body: PhysicsBody, floorY: Float) {
+        val support = supportHeight(node, body)
+        val bottom = node.transform.position.y - support
+        if (bottom >= floorY) return
+
+        node.transform.position.y = floorY + support
+        if (body.velocity.y < 0f) {
+            val impactSpeed = -body.velocity.y
+            val restitution = body.restitution.coerceIn(0f, 1f)
+            body.velocity.y = if (impactSpeed < 0.35f) 0f else impactSpeed * restitution
+
+            // Ground friction damps horizontal motion while the collider remains in contact.
+            val friction = body.friction.coerceIn(0f, 1f)
+            val damping = (1f - friction * 8f * fixedStep).coerceIn(0f, 1f)
+            body.velocity.x *= damping
+            body.velocity.z *= damping
+            if (kotlin.math.abs(body.velocity.x) < 0.015f) body.velocity.x = 0f
+            if (kotlin.math.abs(body.velocity.z) < 0.015f) body.velocity.z = 0f
         }
     }
 
-    private fun resolvePair(a:SceneNode,bodyA:PhysicsBody,b:SceneNode,bodyB:PhysicsBody) {
-        if(bodyA.isStatic && bodyB.isStatic) return
-        val contact=findContact(a,bodyA,b,bodyB) ?: return
-        val nx=contact.normal.x; val ny=contact.normal.y; val nz=contact.normal.z
-        val invMassA=if(bodyA.isStatic) 0f else 1f/bodyA.mass.coerceAtLeast(0.001f)
-        val invMassB=if(bodyB.isStatic) 0f else 1f/bodyB.mass.coerceAtLeast(0.001f)
-        val invTotal=invMassA+invMassB
-        if(invTotal<=0f) return
-        val correction=contact.penetration*0.82f/invTotal
-        if(invMassA>0f) {
-            a.transform.position.x-=nx*correction*invMassA
-            a.transform.position.y-=ny*correction*invMassA
-            a.transform.position.z-=nz*correction*invMassA
-        }
-        if(invMassB>0f) {
-            b.transform.position.x+=nx*correction*invMassB
-            b.transform.position.y+=ny*correction*invMassB
-            b.transform.position.z+=nz*correction*invMassB
-        }
-        val relative=Vec3(bodyB.velocity.x-bodyA.velocity.x,bodyB.velocity.y-bodyA.velocity.y,bodyB.velocity.z-bodyA.velocity.z)
-        val velocityAlongNormal=relative.x*nx+relative.y*ny+relative.z*nz
-        if(velocityAlongNormal>0f) return
-        val restitution=min(bodyA.restitution,bodyB.restitution).coerceIn(0f,1f)
-        val impulseMagnitude=-(1f+restitution)*velocityAlongNormal/invTotal
-        val ix=nx*impulseMagnitude; val iy=ny*impulseMagnitude; val iz=nz*impulseMagnitude
-        if(invMassA>0f) {
-            bodyA.velocity.x-=ix*invMassA
-            bodyA.velocity.y-=iy*invMassA
-            bodyA.velocity.z-=iz*invMassA
-        }
-        if(invMassB>0f) {
-            bodyB.velocity.x+=ix*invMassB
-            bodyB.velocity.y+=iy*invMassB
-            bodyB.velocity.z+=iz*invMassB
-        }
-        val tangent=Vec3(relative.x-velocityAlongNormal*nx,relative.y-velocityAlongNormal*ny,relative.z-velocityAlongNormal*nz)
-        val tangentLength=kotlin.math.sqrt(tangent.x*tangent.x+tangent.y*tangent.y+tangent.z*tangent.z)
-        if(tangentLength>0.0001f) {
-            val tx=tangent.x/tangentLength; val ty=tangent.y/tangentLength; val tz=tangent.z/tangentLength
-            val friction=min(bodyA.friction,bodyB.friction).coerceIn(0f,1f)
-            val frictionImpulse=min(impulseMagnitude*friction,tangentLength/invTotal)
-            if(invMassA>0f) {
-                bodyA.velocity.x+=tx*frictionImpulse*invMassA
-                bodyA.velocity.y+=ty*frictionImpulse*invMassA
-                bodyA.velocity.z+=tz*frictionImpulse*invMassA
+    private data class Contact(val normal: Vec3, val penetration: Float)
+
+    private fun sphereBoxContact(
+        sphere: SceneNode,
+        sphereBody: PhysicsBody,
+        box: SceneNode,
+        boxBody: PhysicsBody
+    ): Contact? {
+        val s = sphere.transform.position
+        val b = box.transform.position
+        val h = halfExtents(box, boxBody)
+        val q = Vec3(
+            s.x.coerceIn(b.x - h.x, b.x + h.x),
+            s.y.coerceIn(b.y - h.y, b.y + h.y),
+            s.z.coerceIn(b.z - h.z, b.z + h.z)
+        )
+        val delta = Vec3(q.x - s.x, q.y - s.y, q.z - s.z)
+        val distanceSquared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z
+        val r = radius(sphere, sphereBody)
+        if (distanceSquared >= r * r) return null
+
+        if (distanceSquared < 0.0000001f) {
+            val px = h.x - kotlin.math.abs(s.x - b.x)
+            val py = h.y - kotlin.math.abs(s.y - b.y)
+            val pz = h.z - kotlin.math.abs(s.z - b.z)
+            return when (minOf(px, py, pz)) {
+                px -> Contact(Vec3(if (s.x >= b.x) -1f else 1f, 0f, 0f), r + px)
+                py -> Contact(Vec3(0f, if (s.y >= b.y) -1f else 1f, 0f), r + py)
+                else -> Contact(Vec3(0f, 0f, if (s.z >= b.z) -1f else 1f), r + pz)
             }
-            if(invMassB>0f) {
-                bodyB.velocity.x-=tx*frictionImpulse*invMassB
-                bodyB.velocity.y-=ty*frictionImpulse*invMassB
-                bodyB.velocity.z-=tz*frictionImpulse*invMassB
+        }
+
+        val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.0001f)
+        return Contact(
+            Vec3(delta.x / distance, delta.y / distance, delta.z / distance),
+            r - distance
+        )
+    }
+
+    private fun findContact(
+        a: SceneNode,
+        bodyA: PhysicsBody,
+        b: SceneNode,
+        bodyB: PhysicsBody
+    ): Contact? {
+        val aBox = bodyA.collisionShape == "BOX"
+        val bBox = bodyB.collisionShape == "BOX"
+
+        if (!aBox && !bBox) {
+            val pa = a.transform.position
+            val pb = b.transform.position
+            val delta = Vec3(pb.x - pa.x, pb.y - pa.y, pb.z - pa.z)
+            val distanceSquared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z
+            val minimumDistance = radius(a, bodyA) + radius(b, bodyB)
+            if (distanceSquared >= minimumDistance * minimumDistance) return null
+            val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.0001f)
+            return Contact(
+                Vec3(delta.x / distance, delta.y / distance, delta.z / distance),
+                minimumDistance - distance
+            )
+        }
+
+        if (!aBox && bBox) return sphereBoxContact(a, bodyA, b, bodyB)
+        if (aBox && !bBox) {
+            val contact = sphereBoxContact(b, bodyB, a, bodyA) ?: return null
+            return Contact(
+                Vec3(-contact.normal.x, -contact.normal.y, -contact.normal.z),
+                contact.penetration
+            )
+        }
+
+        // Box contacts are axis-aligned AABBs. Rotated-box SAT is not implemented yet.
+        val pa = a.transform.position
+        val pb = b.transform.position
+        val ah = halfExtents(a, bodyA)
+        val bh = halfExtents(b, bodyB)
+        val dx = pb.x - pa.x
+        val dy = pb.y - pa.y
+        val dz = pb.z - pa.z
+        val ox = ah.x + bh.x - kotlin.math.abs(dx)
+        val oy = ah.y + bh.y - kotlin.math.abs(dy)
+        val oz = ah.z + bh.z - kotlin.math.abs(dz)
+        if (ox <= 0f || oy <= 0f || oz <= 0f) return null
+        return when (minOf(ox, oy, oz)) {
+            ox -> Contact(Vec3(if (dx >= 0f) 1f else -1f, 0f, 0f), ox)
+            oy -> Contact(Vec3(0f, if (dy >= 0f) 1f else -1f, 0f), oy)
+            else -> Contact(Vec3(0f, 0f, if (dz >= 0f) 1f else -1f), oz)
+        }
+    }
+
+    private fun resolvePair(a: SceneNode, bodyA: PhysicsBody, b: SceneNode, bodyB: PhysicsBody) {
+        if (bodyA.isStatic && bodyB.isStatic) return
+        val contact = findContact(a, bodyA, b, bodyB) ?: return
+        val nx = contact.normal.x
+        val ny = contact.normal.y
+        val nz = contact.normal.z
+        val inverseMassA = if (bodyA.isStatic) 0f else 1f / bodyA.mass.coerceAtLeast(0.001f)
+        val inverseMassB = if (bodyB.isStatic) 0f else 1f / bodyB.mass.coerceAtLeast(0.001f)
+        val inverseMassTotal = inverseMassA + inverseMassB
+        if (inverseMassTotal <= 0f) return
+
+        val penetration = (contact.penetration - 0.001f).coerceAtLeast(0f)
+        val correction = penetration * 0.8f / inverseMassTotal
+        if (inverseMassA > 0f) {
+            a.transform.position.x -= nx * correction * inverseMassA
+            a.transform.position.y -= ny * correction * inverseMassA
+            a.transform.position.z -= nz * correction * inverseMassA
+        }
+        if (inverseMassB > 0f) {
+            b.transform.position.x += nx * correction * inverseMassB
+            b.transform.position.y += ny * correction * inverseMassB
+            b.transform.position.z += nz * correction * inverseMassB
+        }
+
+        val relative = Vec3(
+            bodyB.velocity.x - bodyA.velocity.x,
+            bodyB.velocity.y - bodyA.velocity.y,
+            bodyB.velocity.z - bodyA.velocity.z
+        )
+        val velocityAlongNormal = relative.x * nx + relative.y * ny + relative.z * nz
+        if (velocityAlongNormal > 0f) return
+
+        val restitution = min(bodyA.restitution, bodyB.restitution).coerceIn(0f, 1f)
+        val impulseMagnitude = -(1f + restitution) * velocityAlongNormal / inverseMassTotal
+        val ix = nx * impulseMagnitude
+        val iy = ny * impulseMagnitude
+        val iz = nz * impulseMagnitude
+        if (inverseMassA > 0f) {
+            bodyA.velocity.x -= ix * inverseMassA
+            bodyA.velocity.y -= iy * inverseMassA
+            bodyA.velocity.z -= iz * inverseMassA
+        }
+        if (inverseMassB > 0f) {
+            bodyB.velocity.x += ix * inverseMassB
+            bodyB.velocity.y += iy * inverseMassB
+            bodyB.velocity.z += iz * inverseMassB
+        }
+
+        val tangent = Vec3(
+            relative.x - velocityAlongNormal * nx,
+            relative.y - velocityAlongNormal * ny,
+            relative.z - velocityAlongNormal * nz
+        )
+        val tangentLength = kotlin.math.sqrt(
+            tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z
+        )
+        if (tangentLength > 0.0001f) {
+            val tx = tangent.x / tangentLength
+            val ty = tangent.y / tangentLength
+            val tz = tangent.z / tangentLength
+            val friction = min(bodyA.friction, bodyB.friction).coerceIn(0f, 1f)
+            val frictionImpulse = min(impulseMagnitude * friction, tangentLength / inverseMassTotal)
+            if (inverseMassA > 0f) {
+                bodyA.velocity.x += tx * frictionImpulse * inverseMassA
+                bodyA.velocity.y += ty * frictionImpulse * inverseMassA
+                bodyA.velocity.z += tz * frictionImpulse * inverseMassA
+            }
+            if (inverseMassB > 0f) {
+                bodyB.velocity.x -= tx * frictionImpulse * inverseMassB
+                bodyB.velocity.y -= ty * frictionImpulse * inverseMassB
+                bodyB.velocity.z -= tz * frictionImpulse * inverseMassB
             }
         }
     }
 }
-
 /** Linear transform interpolation between neighboring keys. */
 object TimelineEvaluator {
     fun apply(clip: AnimationClip, timeSeconds: Float, scene: SceneDocument) {
