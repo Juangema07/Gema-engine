@@ -1067,6 +1067,9 @@ object MeshModifierStack {
             val position = representatives[pointKey] ?: return@forEach
             vertexIndices.forEach { mesh.positions[it] = position.copy() }
         }
+        // The original tangent frame no longer matches the smoothed surface.
+        // Clear it so the renderer can derive a new frame from UVs and normals.
+        mesh.tangents0.clear()
         MeshEditing.recalculateNormals(mesh)
         return true
     }
