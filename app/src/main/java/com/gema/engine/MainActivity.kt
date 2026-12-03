@@ -1435,27 +1435,156 @@ class MainActivity : Activity() {
         actions.addView(btn("Eliminar", { deleteSelected() }))
         panel.addView(actions)
         project.scene.nodes.forEach { node ->
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(2), dp(6), dp(2)) }
-            row.addView(text((if (node.id == selectedId) "◆  " else "◇  ") + node.name, 13f,
-                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId), LinearLayout.LayoutParams(0, dp(38), 1f))
+            val depth = hierarchyDepth(node)
+            val parentName = node.parentId?.let { parentId ->
+                project.scene.nodes.firstOrNull { it.id == parentId }?.name
+            }
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6 + depth * 14), dp(2), dp(6), dp(2))
+            }
+            val prefix = if (depth == 0) "◇  " else "└  "
+            val suffix = parentName?.let { "  ·  " + it } ?: ""
+            row.addView(text((if (node.id == selectedId) "◆  " else prefix) + node.name + suffix, 12f,
+                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId),
+                LinearLayout.LayoutParams(0, dp(38), 1f))
             row.addView(btn("⋯", { objectActions(node) }))
-            row.setOnClickListener { selectedId = node.id; openEditor("Scene") }
-            row.setBackgroundColor(if (node.id == selectedId) 0xff263a4e.toInt() else Color.TRANSPARENT)
+            row.setOnClickListener {
+                if (selectedId != node.id) {
+                    meshEditMode = false
+                    clearMeshComponentSelection()
+                }
+                selectedId = node.id
+                openEditor("Scene")
+            }
+            row.setBackgroundColor(if (node.id == selectedId) 0xff291c40.toInt() else Color.TRANSPARENT)
             panel.addView(row)
         }
         panel.addView(text("Cámaras: " + project.scene.cameras.size + "  ·  Luces: " + project.lights.size +
             "  ·  Armatures: " + project.rigs.size, 10f, MUTED))
     }
 
+    private fun hierarchyDepth(node: SceneNode): Int {
+        var parentId = node.parentId
+        var depth = 0
+        val visited = mutableSetOf(node.id)
+        while (parentId != null && visited.add(parentId)) {
+            val parent = project.scene.nodes.firstOrNull { it.id == parentId } ?: break
+            depth++
+            parentId = parent.parentId
+        }
+        return depth.coerceAtMost(7)
+    }
+
+    private fun canBecomeParent(child: SceneNode, candidate: SceneNode): Boolean {
+        var current: SceneNode? = candidate
+        val visited = mutableSetOf<String>()
+        while (current != null) {
+            if (current.id == child.id || !visited.add(current.id)) return false
+            current = current.parentId?.let { id ->
+                project.scene.nodes.firstOrNull { it.id == id }
+            }
+        }
+        return true
+    }
+
+    private fun changeNodeParent(node: SceneNode, parentId: String?) {
+        if (parentId == node.id) {
+            toast("Un objeto no puede ser padre de sí mismo.")
+            return
+        }
+        val parent = parentId?.let { id -> project.scene.nodes.firstOrNull { it.id == id } }
+        if (parent != null && !canBecomeParent(node, parent)) {
+            toast("Esa relación crearía un ciclo en la jerarquía.")
+            return
+        }
+
+        val worldBefore = worldTransform(node)
+        val local = if (parent == null) {
+            Transform(
+                worldBefore.position.copy(),
+                worldBefore.rotationEuler.copy(),
+                worldBefore.scale.copy()
+            )
+        } else {
+            val parentWorld = worldTransform(parent)
+            val inverse = FloatArray(16)
+            if (!Matrix.invertM(inverse, 0, transformMatrix(parentWorld), 0)) {
+                toast("No se pudo calcular la transformación del nuevo padre.")
+                return
+            }
+            val position = FloatArray(4)
+            Matrix.multiplyMV(position, 0, inverse, 0,
+                floatArrayOf(
+                    worldBefore.position.x, worldBefore.position.y, worldBefore.position.z, 1f
+                ), 0)
+            Transform(
+                position = Vec3(position[0], position[1], position[2]),
+                rotationEuler = Vec3(
+                    worldBefore.rotationEuler.x - parentWorld.rotationEuler.x,
+                    worldBefore.rotationEuler.y - parentWorld.rotationEuler.y,
+                    worldBefore.rotationEuler.z - parentWorld.rotationEuler.z
+                ),
+                scale = Vec3(
+                    worldBefore.scale.x / parentWorld.scale.x.coerceAtLeast(0.0001f),
+                    worldBefore.scale.y / parentWorld.scale.y.coerceAtLeast(0.0001f),
+                    worldBefore.scale.z / parentWorld.scale.z.coerceAtLeast(0.0001f)
+                )
+            )
+        }
+
+        recordUndo()
+        node.parentId = parentId
+        node.transform = local
+        pushSceneToRenderer()
+        saveAutosave()
+        toast(if (parent == null) "Objeto devuelto a la raíz." else "Jerarquía actualizada.")
+        openEditor("Scene")
+    }
+
+    private fun setNodeParent(node: SceneNode) {
+        val candidates = project.scene.nodes.filter { it.id != node.id && canBecomeParent(node, it) }
+        val labels = mutableListOf("Sin padre · mover a raíz")
+        candidates.forEach { candidate ->
+            labels.add(
+                if (candidate.id == node.parentId) candidate.name + " · actual"
+                else candidate.name
+            )
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Elegir padre para " + node.name)
+            .setItems(labels.toTypedArray()) { _, choice ->
+                if (choice == 0) changeNodeParent(node, null)
+                else candidates.getOrNull(choice - 1)?.let { changeNodeParent(node, it.id) }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun objectActions(node: SceneNode) {
         AlertDialog.Builder(this).setTitle(node.name)
-            .setItems(arrayOf("Seleccionar", "Renombrar", "Duplicar", "Eliminar", "Añadir física")) { _, choice ->
+            .setItems(arrayOf(
+                "Seleccionar", "Renombrar", "Duplicar", "Eliminar",
+                "Establecer padre", "Quitar padre", "Añadir física"
+            )) { _, choice ->
                 when (choice) {
-                    0 -> selectedId = node.id
+                    0 -> {
+                        if (selectedId != node.id) {
+                            meshEditMode = false
+                            clearMeshComponentSelection()
+                        }
+                        selectedId = node.id
+                    }
                     1 -> renameNode(node)
                     2 -> duplicateNode(node)
                     3 -> deleteSceneNode(node)
-                    4 -> node.physics = node.physics ?: PhysicsBody()
+                    4 -> setNodeParent(node)
+                    5 -> changeNodeParent(node, null)
+                    6 -> {
+                        recordUndo()
+                        node.physics = node.physics ?: PhysicsBody()
+                        saveAutosave()
+                    }
                 }
                 openEditor("Scene")
             }.show()
