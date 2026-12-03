@@ -3845,6 +3845,43 @@ class MainActivity : Activity() {
                 })
             })
         }
+        panel.addView(text("CORRECCIÓN DE COLOR", 8f, MUTED, true))
+        fun colorGradeSlider(
+            label: String,
+            value: Float,
+            minimum: Float,
+            maximum: Float,
+            setter: (Float) -> Unit
+        ) {
+            val valueLabel = text(label + "  %.2f".format(value), 8f, MUTED)
+            panel.addView(valueLabel)
+            panel.addView(SeekBar(this).apply {
+                max = 100
+                progress = (((value - minimum) / (maximum - minimum)) * 100f).toInt().coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val normalized = progress / 100f
+                        val updated = minimum + (maximum - minimum) * normalized
+                        setter(updated)
+                        valueLabel.text = label + "  %.2f".format(updated)
+                        pushSceneToRenderer()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
+                })
+            })
+        }
+        colorGradeSlider("Exposición (EV)", effects.exposure, -4f, 4f) {
+            effects.exposure = it
+        }
+        colorGradeSlider("Saturación", effects.saturation, 0f, 2f) {
+            effects.saturation = it
+        }
+        colorGradeSlider("Contraste", effects.contrast, 0.5f, 1.5f) {
+            effects.contrast = it
+        }
+
         toggle("Wireframe", { effects.wireframe }) { effects.wireframe = it }
         toggle("Contorno de selección", { effects.outlines }) { effects.outlines = it }
 
