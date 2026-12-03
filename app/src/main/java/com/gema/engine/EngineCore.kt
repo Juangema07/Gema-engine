@@ -893,35 +893,45 @@ class PhysicsWorld(
     private fun resolveCompoundPair(a: SceneNode, bodyA: PhysicsBody, b: SceneNode, bodyB: PhysicsBody) {
         val collidersA = collidersFor(a, bodyA)
         val collidersB = collidersFor(b, bodyB)
-        collidersA.forEach { colliderA ->
-            collidersB.forEach { colliderB ->
-                val contact = findContact(colliderA, colliderB) ?: return@forEach
+        for (colliderA in collidersA) {
+            for (colliderB in collidersB) {
+                val contact = findContact(colliderA, colliderB) ?: continue
                 if (colliderA.trigger || colliderB.trigger) {
                     triggerPairs.add(TriggerOverlap(a.id, b.id, colliderA.name, colliderB.name))
                 } else {
-                    resolveContact(bodyA, bodyB, contact)
+                    resolveContact(a, bodyA, b, bodyB, contact)
                 }
             }
         }
     }
 
-    private fun resolveContact(bodyA: PhysicsBody, bodyB: PhysicsBody, contact: Contact) {
+    private fun resolveContact(a: SceneNode, bodyA: PhysicsBody, b: SceneNode, bodyB: PhysicsBody, contact: Contact) {
         val invA = inverseMass(bodyA)
         val invB = inverseMass(bodyB)
         val invTotal = invA + invB
         if (invTotal <= 0f) return
-        val n = contact.normal
+
         val penetration = (contact.penetration - 0.002f).coerceAtLeast(0f)
         val correction = penetration * 0.78f / invTotal
-        // Position correction is handled in the caller's nodes in resolvePairPositions below.
-        // This method is intentionally kept for velocity response only.
+        if (invA > 0f) {
+            a.transform.position.x -= contact.normal.x * correction * invA
+            a.transform.position.y -= contact.normal.y * correction * invA
+            a.transform.position.z -= contact.normal.z * correction * invA
+        }
+        if (invB > 0f) {
+            b.transform.position.x += contact.normal.x * correction * invB
+            b.transform.position.y += contact.normal.y * correction * invB
+            b.transform.position.z += contact.normal.z * correction * invB
+        }
+
+        val n = contact.normal
         val relative = Vec3(
             bodyB.velocity.x - bodyA.velocity.x,
             bodyB.velocity.y - bodyA.velocity.y,
             bodyB.velocity.z - bodyA.velocity.z
         )
         val normalSpeed = relative.x*n.x + relative.y*n.y + relative.z*n.z
-        if (normalSpeed > 0f) return
+        if (normalSpeed >= 0f) return
         val restitution = min(bodyA.restitution, bodyB.restitution).coerceIn(0f, 1f)
         val impulse = -(1f + restitution) * normalSpeed / invTotal
         val ix = n.x * impulse
@@ -937,6 +947,7 @@ class PhysicsWorld(
             bodyB.velocity.y += iy * invB
             bodyB.velocity.z += iz * invB
         }
+
         val tangent = Vec3(
             relative.x - normalSpeed*n.x,
             relative.y - normalSpeed*n.y,
@@ -957,25 +968,6 @@ class PhysicsWorld(
                 bodyB.velocity.y -= ty*frictionImpulse*invB
                 bodyB.velocity.z -= tz*frictionImpulse*invB
             }
-        }
-    }
-
-    private fun resolvePairPositions(a: SceneNode, bodyA: PhysicsBody, b: SceneNode, bodyB: PhysicsBody, contact: Contact) {
-        val invA = inverseMass(bodyA)
-        val invB = inverseMass(bodyB)
-        val total = invA + invB
-        if (total <= 0f) return
-        val penetration = (contact.penetration - 0.002f).coerceAtLeast(0f)
-        val correction = penetration * 0.78f / total
-        if (invA > 0f) {
-            a.transform.position.x -= contact.normal.x * correction * invA
-            a.transform.position.y -= contact.normal.y * correction * invA
-            a.transform.position.z -= contact.normal.z * correction * invA
-        }
-        if (invB > 0f) {
-            b.transform.position.x += contact.normal.x * correction * invB
-            b.transform.position.y += contact.normal.y * correction * invB
-            b.transform.position.z += contact.normal.z * correction * invB
         }
     }
 
