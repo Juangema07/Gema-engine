@@ -500,6 +500,8 @@ class MainActivity : Activity() {
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
     private var meshMultiSelectEnabled = false
+    private var meshBevelWidth = 0.15f
+    private var meshSplitPosition = 0.5f
     private val selectedVertexIndices = linkedSetOf<Int>()
     private val selectedEdgeIndices = linkedSetOf<Int>()
     private val selectedFaceIndices = linkedSetOf<Int>()
@@ -1834,18 +1836,46 @@ class MainActivity : Activity() {
                         }
                     },true))
                     panel.addView(navigation)
+                    val bevelLabel = text("Ancho del bisel  ·  %.2f".format(meshBevelWidth), 10f, MUTED)
+                    panel.addView(bevelLabel)
+                    panel.addView(SeekBar(this).apply {
+                        max = 38
+                        progress = ((meshBevelWidth - 0.02f) * 100f).toInt().coerceIn(0, 38)
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                                meshBevelWidth = 0.02f + value / 100f
+                                bevelLabel.text = "Ancho del bisel  ·  %.2f".format(meshBevelWidth)
+                            }
+                            override fun onStartTrackingTouch(seek: SeekBar?) {}
+                            override fun onStopTrackingTouch(seek: SeekBar?) {}
+                        })
+                    })
+                    val splitLabel = text("Posición de división  ·  %.2f".format(meshSplitPosition), 10f, MUTED)
+                    panel.addView(splitLabel)
+                    panel.addView(SeekBar(this).apply {
+                        max = 80
+                        progress = ((meshSplitPosition - 0.1f) * 100f).toInt().coerceIn(0, 80)
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                                meshSplitPosition = 0.1f + value / 100f
+                                splitLabel.text = "Posición de división  ·  %.2f".format(meshSplitPosition)
+                            }
+                            override fun onStartTrackingTouch(seek: SeekBar?) {}
+                            override fun onStopTrackingTouch(seek: SeekBar?) {}
+                        })
+                    })
                     val edgeTools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
                     edgeTools.addView(btn("Biselar arista", {
                         applyMeshTopologyEdit(
                             "Bisel aplicado a la arista.",
                             "El bisel requiere una arista interior compartida por exactamente dos caras con orientación consistente."
-                        ) { MeshEditing.bevelEdge(mesh, selectedEdgeIndex, 0.15f) }
+                        ) { MeshEditing.bevelEdge(mesh, selectedEdgeIndex, meshBevelWidth) }
                     }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
                     edgeTools.addView(btn("Dividir arista", {
                         applyMeshTopologyEdit(
-                            "Arista dividida por el punto medio.",
+                            "Arista dividida en la posición elegida.",
                             "No se pudo dividir: selecciona una arista de borde o manifold válida."
-                        ) { MeshEditing.splitEdge(mesh, selectedEdgeIndex, 0.5f) }
+                        ) { MeshEditing.splitEdge(mesh, selectedEdgeIndex, meshSplitPosition) }
                     }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
                     panel.addView(edgeTools)
                     if (meshMultiSelectEnabled && selectedEdgeIndices.isNotEmpty()) {
