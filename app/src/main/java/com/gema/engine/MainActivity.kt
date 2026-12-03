@@ -3913,7 +3913,7 @@ class MainActivity : Activity() {
         val unavailable = listOf(
             "Sombras proyectadas y cascadas",
             "Oclusión ambiental en pantalla (SSAO)",
-            "Bloom y exposición HDR",
+            "Bloom HDR",
             "Sky HDRI e imagen de fondo",
             "Cielo animado y nubes volumétricas",
             "Lluvia, niebla volumétrica y partículas GPU"
