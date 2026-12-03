@@ -483,14 +483,22 @@ private class UvMapEditorView(
     context: android.content.Context,
     private val meshProvider: () -> MeshData?,
     private val selectedProvider: () -> Int,
+    private val selectionModeProvider: () -> String,
+    private val islandsProvider: () -> List<UvIsland>,
+    private val selectedIslandProvider: () -> Int,
     private val onStartEdit: () -> Unit,
     private val onSelectVertex: (Int) -> Unit,
+    private val onSelectIsland: (Int) -> Unit,
     private val onMoveUv: (Int, Float, Float) -> Unit,
+    private val onMoveIsland: (Float, Float) -> Unit,
     private val onFinishEdit: () -> Unit
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var activeIndex = -1
+    private var activeIslandIndex = -1
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
     private var left = 0f
     private var top = 0f
     private var side = 0f
@@ -538,6 +546,39 @@ private class UvMapEditorView(
         val indices = if (mesh.triangleIndices.isEmpty())
             mesh.positions.indices.toList() else mesh.triangleIndices
         val triangleLimit = minOf(indices.size / 3, 6_000)
+        val islands = islandsProvider()
+        val selectedIsland = islands.getOrNull(selectedIslandProvider())
+        val selectedFaces = if (selectionModeProvider() == "ISLAND")
+            selectedIsland?.faceIndices.orEmpty() else emptySet()
+        val selectedIslandVertices = if (selectionModeProvider() == "ISLAND")
+            selectedIsland?.vertexIndices.orEmpty() else emptySet()
+
+        selectedFaces.filter { it < triangleLimit }.forEach { face ->
+            val offset = face * 3
+            val points = listOf(
+                mesh.texCoords0.getOrNull(indices[offset]),
+                mesh.texCoords0.getOrNull(indices[offset + 1]),
+                mesh.texCoords0.getOrNull(indices[offset + 2])
+            )
+            if (points.any { it == null }) return@forEach
+            val pa = uvToScreen(points[0]!!)
+            val pb = uvToScreen(points[1]!!)
+            val pc = uvToScreen(points[2]!!)
+            val path = Path().apply {
+                moveTo(pa.first, pa.second)
+                lineTo(pb.first, pb.second)
+                lineTo(pc.first, pc.second)
+                close()
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = 0x557f35db
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f * density
+            paint.color = 0xffe4c8ff.toInt()
+            canvas.drawPath(path, paint)
+        }
+
         paint.color = 0xff9b75d4.toInt()
         paint.strokeWidth = 1.1f * density
         for (face in 0 until triangleLimit) {
@@ -558,11 +599,16 @@ private class UvMapEditorView(
         for (index in 0 until pointLimit) {
             val point = uvToScreen(mesh.texCoords0[index])
             val isSelected = index == selected
+            val isIslandMember = index in selectedIslandVertices
             paint.style = Paint.Style.FILL
-            paint.color = if (isSelected) 0xfff5eaff.toInt() else 0xffa978ef.toInt()
+            paint.color = when {
+                isSelected -> 0xffffffff.toInt()
+                isIslandMember -> 0xffe1baff.toInt()
+                else -> 0xffa978ef.toInt()
+            }
             canvas.drawCircle(
                 point.first, point.second,
-                (if (isSelected) 5.5f else 2.8f) * density, paint
+                (if (isSelected) 5.5f else if (isIslandMember) 4f else 2.8f) * density, paint
             )
             if (isSelected) {
                 paint.style = Paint.Style.STROKE
@@ -587,6 +633,44 @@ private class UvMapEditorView(
         updateBounds()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (selectionModeProvider() == "ISLAND") {
+                    val indices = if (mesh.triangleIndices.isEmpty())
+                        mesh.positions.indices.toList() else mesh.triangleIndices
+                    val islands = islandsProvider()
+                    fun sign(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float =
+                        (px - bx) * (ay - by) - (ax - bx) * (py - by)
+                    fun contains(px: Float, py: Float, a: Pair<Float, Float>,
+                        b: Pair<Float, Float>, c: Pair<Float, Float>): Boolean {
+                        val d1 = sign(px, py, a.first, a.second, b.first, b.second)
+                        val d2 = sign(px, py, b.first, b.second, c.first, c.second)
+                        val d3 = sign(px, py, c.first, c.second, a.first, a.second)
+                        val hasNegative = d1 < 0f || d2 < 0f || d3 < 0f
+                        val hasPositive = d1 > 0f || d2 > 0f || d3 > 0f
+                        return !(hasNegative && hasPositive)
+                    }
+                    val triangleLimit = minOf(indices.size / 3, 6_000)
+                    var hitIsland = -1
+                    for (face in 0 until triangleLimit) {
+                        val offset = face * 3
+                        val aUv = mesh.texCoords0.getOrNull(indices[offset]) ?: continue
+                        val bUv = mesh.texCoords0.getOrNull(indices[offset + 1]) ?: continue
+                        val cUv = mesh.texCoords0.getOrNull(indices[offset + 2]) ?: continue
+                        if (contains(event.x, event.y, uvToScreen(aUv), uvToScreen(bUv), uvToScreen(cUv))) {
+                            hitIsland = islands.indexOfFirst { face in it.faceIndices }
+                            if (hitIsland >= 0) break
+                        }
+                    }
+                    if (hitIsland < 0) return false
+                    activeIslandIndex = hitIsland
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    onStartEdit()
+                    onSelectIsland(hitIsland)
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                    return true
+                }
+
                 var best = -1
                 var bestDistance = (28f * density) * (28f * density)
                 val pointLimit = minOf(mesh.texCoords0.size, 16_000)
@@ -609,6 +693,15 @@ private class UvMapEditorView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (activeIslandIndex >= 0) {
+                    val deltaU = (event.x - lastTouchX) / side
+                    val deltaV = -(event.y - lastTouchY) / side
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    onMoveIsland(deltaU, deltaV)
+                    invalidate()
+                    return true
+                }
                 if (activeIndex !in mesh.texCoords0.indices) return false
                 val uv = screenToUv(event.x, event.y)
                 onMoveUv(activeIndex, uv.first, uv.second)
@@ -616,7 +709,8 @@ private class UvMapEditorView(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (activeIndex >= 0) onFinishEdit()
+                if (activeIndex >= 0 || activeIslandIndex >= 0) onFinishEdit()
+                activeIslandIndex = -1
                 activeIndex = -1
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
