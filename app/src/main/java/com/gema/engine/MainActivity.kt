@@ -2793,6 +2793,31 @@ class MainActivity : Activity() {
             { "Escala de gravedad  %.2f".format(it) }
         ) { soft.gravityScale = it }
 
+        panel.addView(text("VIENTO UNIFORME SIMPLE", 8f, MUTED, true))
+        val windDirections = LinearLayout(this)
+        listOf(
+            "Sin viento" to Vec3(0f, 0f, 1f),
+            "X+" to Vec3(1f, 0f, 0f),
+            "X−" to Vec3(-1f, 0f, 0f),
+            "Z+" to Vec3(0f, 0f, 1f),
+            "Z−" to Vec3(0f, 0f, -1f)
+        ).forEach { (label, direction) ->
+            windDirections.addView(btn(label, {
+                recordUndo()
+                soft.windDirection = direction.copy()
+                soft.windStrength = if (label == "Sin viento") 0f else soft.windStrength.coerceAtLeast(2f)
+                openEditor("Physics")
+            }, if (label == "Sin viento") soft.windStrength == 0f else
+                soft.windStrength > 0f && soft.windDirection == direction),
+                LinearLayout.LayoutParams(0, dp(28), 1f))
+        }
+        panel.addView(windDirections)
+        addSoftSlider(
+            "Fuerza del viento  %.1f".format(soft.windStrength),
+            soft.windStrength.coerceIn(0f, 50f), 50f,
+            { "Fuerza del viento  %.1f".format(it) }
+        ) { soft.windStrength = it }
+
         panel.addView(text(
             "Iteraciones del solver: " + soft.solverIterations,
             8f, MUTED
