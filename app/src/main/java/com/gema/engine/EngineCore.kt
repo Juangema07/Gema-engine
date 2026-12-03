@@ -772,20 +772,25 @@ class PhysicsWorld(
                         val ib = sourceIndices[offset + 1]
                         val ic = sourceIndices[offset + 2]
                         if (ia in mesh.positions.indices && ib in mesh.positions.indices && ic in mesh.positions.indices) {
-                            triangles.add(Triple(
-                                toWorld(mesh.positions[ia]),
-                                toWorld(mesh.positions[ib]),
-                                toWorld(mesh.positions[ic])
-                            ))
+                            val a = toWorld(mesh.positions[ia])
+                            val b = toWorld(mesh.positions[ib])
+                            val d = toWorld(mesh.positions[ic])
+                            val ab = b - a
+                            val ad = d - a
+                            val crossX = ab.y * ad.z - ab.z * ad.y
+                            val crossY = ab.z * ad.x - ab.x * ad.z
+                            val crossZ = ab.x * ad.y - ab.y * ad.x
+                            val areaSquared = crossX*crossX + crossY*crossY + crossZ*crossZ
+                            if (areaSquared > 0.0000000001f) triangles.add(Triple(a, b, d))
                         }
                         offset += 3
                     }
                 }
                 val allPoints = triangles.flatMap { listOf(it.first, it.second, it.third) }
                 val center = if (allPoints.isEmpty()) transform.position.copy() else Vec3(
-                    allPoints.map { it.x }.average().toFloat(),
-                    allPoints.map { it.y }.average().toFloat(),
-                    allPoints.map { it.z }.average().toFloat()
+                    (allPoints.maxOf { it.x } + allPoints.minOf { it.x }) * 0.5f,
+                    (allPoints.maxOf { it.y } + allPoints.minOf { it.y }) * 0.5f,
+                    (allPoints.maxOf { it.z } + allPoints.minOf { it.z }) * 0.5f
                 )
                 val halfExtents = if (allPoints.isEmpty()) Vec3() else Vec3(
                     (allPoints.maxOf { it.x } - allPoints.minOf { it.x }) * 0.5f,
