@@ -659,6 +659,17 @@ class PhysicsWorld(
         val triangles: List<Triple<Vec3, Vec3, Vec3>> = emptyList()
     )
     private data class Contact(val normal: Vec3, val penetration: Float)
+    private data class BroadphaseBody(
+        val node: SceneNode,
+        val body: PhysicsBody,
+        val colliders: List<WorldCollider>,
+        val minX: Float,
+        val maxX: Float,
+        val minY: Float,
+        val maxY: Float,
+        val minZ: Float,
+        val maxZ: Float
+    )
 
     fun step(
         nodes: List<SceneNode>,
@@ -1094,18 +1105,34 @@ class PhysicsWorld(
 
         solveSpringJoints(nodes, joints, dt)
         repeat(solverIterations.coerceIn(1, 20)) {
-            for (i in nodes.indices) {
-                val a = nodes[i]
-                val bodyA = a.physics ?: continue
-                if (bodyA.collisionMask == 0) continue
-                for (j in i + 1 until nodes.size) {
-                    val b = nodes[j]
-                    val bodyB = b.physics ?: continue
-                    if (bodyB.collisionMask == 0) continue
+            // Rebuild the broad phase each solver pass because positional corrections
+            // can move bodies. The sweep-and-prune pass avoids testing every body pair.
+            val broadphase = ArrayList<BroadphaseBody>()
+            nodes.forEach { node ->
+                val body = node.physics ?: return@forEach
+                if (body.collisionMask == 0) return@forEach
+                buildBroadphaseBody(node, body)?.let(broadphase::add)
+            }
+            broadphase.sortBy { it.minX }
+
+            for (i in broadphase.indices) {
+                val a = broadphase[i]
+                for (j in i + 1 until broadphase.size) {
+                    val b = broadphase[j]
+                    if (b.minX > a.maxX) break
+                    if (a.minY > b.maxY || a.maxY < b.minY ||
+                        a.minZ > b.maxZ || a.maxZ < b.minZ) continue
+
+                    val bodyA = a.body
+                    val bodyB = b.body
                     if ((bodyA.collisionMask and bodyB.collisionLayer) == 0 ||
                         (bodyB.collisionMask and bodyA.collisionLayer) == 0) continue
                     if (isStatic(bodyA) && isStatic(bodyB)) continue
-                    resolveCompoundPair(a, bodyA, b, bodyB)
+
+                    resolveCompoundPair(
+                        a.node, bodyA, a.colliders,
+                        b.node, bodyB, b.colliders
+                    )
                 }
             }
             solvePositionalJoints(nodes, joints)
@@ -1688,9 +1715,37 @@ class PhysicsWorld(
             minA.z <= maxB.z && maxA.z >= minB.z
     }
 
-    private fun resolveCompoundPair(a: SceneNode, bodyA: PhysicsBody, b: SceneNode, bodyB: PhysicsBody) {
-        val collidersA = collidersFor(a, bodyA)
-        val collidersB = collidersFor(b, bodyB)
+    private fun buildBroadphaseBody(node: SceneNode, body: PhysicsBody): BroadphaseBody? {
+        val colliders = collidersFor(node, body)
+        if (colliders.isEmpty()) return null
+
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+
+        colliders.forEach { collider ->
+            val (minimum, maximum) = colliderWorldAabb(collider)
+            minX = minOf(minX, minimum.x)
+            maxX = maxOf(maxX, maximum.x)
+            minY = minOf(minY, minimum.y)
+            maxY = maxOf(maxY, maximum.y)
+            minZ = minOf(minZ, minimum.z)
+            maxZ = maxOf(maxZ, maximum.z)
+        }
+        return BroadphaseBody(node, body, colliders, minX, maxX, minY, maxY, minZ, maxZ)
+    }
+
+    private fun resolveCompoundPair(
+        a: SceneNode,
+        bodyA: PhysicsBody,
+        collidersA: List<WorldCollider>,
+        b: SceneNode,
+        bodyB: PhysicsBody,
+        collidersB: List<WorldCollider>
+    ) {
         for (colliderA in collidersA) {
             for (colliderB in collidersB) {
                 if (!worldBoundsOverlap(colliderA, colliderB)) continue
