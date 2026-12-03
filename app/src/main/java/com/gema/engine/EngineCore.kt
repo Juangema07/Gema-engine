@@ -642,7 +642,8 @@ class PhysicsWorld(
         val trigger: Boolean,
         val axisX: Vec3 = Vec3(1f, 0f, 0f),
         val axisY: Vec3 = Vec3(0f, 1f, 0f),
-        val axisZ: Vec3 = Vec3(0f, 0f, 1f)
+        val axisZ: Vec3 = Vec3(0f, 0f, 1f),
+        val triangles: List<Triple<Vec3, Vec3, Vec3>> = emptyList()
     )
     private data class Contact(val normal: Vec3, val penetration: Float)
 
@@ -745,6 +746,41 @@ class PhysicsWorld(
                     collider.name, "CAPSULE", center,
                     Vec3(radius, radius + halfSegment, radius), radius, a, b, collider.isTrigger
                 )
+            }
+            "MESH" -> {
+                val mesh = node.mesh
+                val sourceIndices = mesh?.let {
+                    if (it.triangleIndices.isEmpty()) it.positions.indices.toList() else it.triangleIndices
+                } ?: emptyList()
+                val triangles = mutableListOf<Triple<Vec3, Vec3, Vec3>>()
+                if (mesh != null) {
+                    fun toWorld(local: Vec3): Vec3 {
+                        val scaled = Vec3(local.x * scale.x, local.y * scale.y, local.z * scale.z)
+                        return transform.position + rotate(scaled, transform.rotationEuler)
+                    }
+                    var offset = 0
+                    while (offset + 2 < sourceIndices.size && triangles.size < 20000) {
+                        val ia = sourceIndices[offset]
+                        val ib = sourceIndices[offset + 1]
+                        val ic = sourceIndices[offset + 2]
+                        if (ia in mesh.positions.indices && ib in mesh.positions.indices && ic in mesh.positions.indices) {
+                            triangles.add(Triple(
+                                toWorld(mesh.positions[ia]),
+                                toWorld(mesh.positions[ib]),
+                                toWorld(mesh.positions[ic])
+                            ))
+                        }
+                        offset += 3
+                    }
+                }
+                val allPoints = triangles.flatMap { listOf(it.first, it.second, it.third) }
+                val center = if (allPoints.isEmpty()) transform.position.copy() else Vec3(
+                    allPoints.map { it.x }.average().toFloat(),
+                    allPoints.map { it.y }.average().toFloat(),
+                    allPoints.map { it.z }.average().toFloat()
+                )
+                WorldCollider(collider.name, "MESH", center, Vec3(), 0f, center, center,
+                    collider.isTrigger, triangles = triangles)
             }
             else -> {
                 val hx = (kotlin.math.abs(collider.size.x * scale.x) * 0.5f).coerceAtLeast(0.005f)
@@ -1053,6 +1089,7 @@ class PhysicsWorld(
     private fun minWorldY(collider: WorldCollider): Float = when (collider.shape) {
         "SPHERE" -> collider.center.y - collider.radius
         "CAPSULE" -> minOf(collider.segmentStart.y, collider.segmentEnd.y) - collider.radius
+        "MESH" -> collider.triangles.minOfOrNull { minOf(it.first.y, it.second.y, it.third.y) } ?: collider.center.y
         else -> {
             val verticalExtent =
                 kotlin.math.abs(collider.axisX.y) * collider.halfExtents.x +
@@ -1211,6 +1248,71 @@ class PhysicsWorld(
         return point to clampToBox(point, box)
     }
 
+    private fun closestPointOnTriangle(point: Vec3, a: Vec3, b: Vec3, c: Vec3): Vec3 {
+        val ab = b - a
+        val ac = c - a
+        val ap = point - a
+        val d1 = dot(ab, ap)
+        val d2 = dot(ac, ap)
+        if (d1 <= 0f && d2 <= 0f) return a
+        val bp = point - b
+        val d3 = dot(ab, bp)
+        val d4 = dot(ac, bp)
+        if (d3 >= 0f && d4 <= d3) return b
+        val vc = d1 * d4 - d3 * d2
+        if (vc <= 0f && d1 >= 0f && d3 <= 0f) {
+            val v = d1 / (d1 - d3)
+            return a + ab * v
+        }
+        val cp = point - c
+        val d5 = dot(ab, cp)
+        val d6 = dot(ac, cp)
+        if (d6 >= 0f && d5 <= d6) return c
+        val vb = d5 * d2 - d1 * d6
+        if (vb <= 0f && d2 >= 0f && d6 <= 0f) {
+            val w = d2 / (d2 - d6)
+            return a + ac * w
+        }
+        val va = d3 * d6 - d5 * d4
+        if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f) {
+            val w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+            return b + (c - b) * w
+        }
+        val denominator = 1f / (va + vb + vc).coerceAtLeast(0.000001f)
+        val v = vb * denominator
+        val w = vc * denominator
+        return a + ab * v + ac * w
+    }
+
+    private fun meshSphereContact(mesh: WorldCollider, sphere: WorldCollider): Contact? {
+        var best: Contact? = null
+        mesh.triangles.forEach { triangle ->
+            val closest = closestPointOnTriangle(sphere.center, triangle.first, triangle.second, triangle.third)
+            val delta = sphere.center - closest
+            val distanceSquared = dot(delta, delta)
+            if (distanceSquared >= sphere.radius * sphere.radius) return@forEach
+            val distance = kotlin.math.sqrt(distanceSquared).coerceAtLeast(0.000001f)
+            val candidate = Contact(contactNormal(delta), sphere.radius - distance)
+            if (best == null || candidate.penetration > best!!.penetration) best = candidate
+        }
+        return best
+    }
+
+    private fun meshCapsuleContact(mesh: WorldCollider, capsule: WorldCollider): Contact? {
+        val samples = listOf(capsule.segmentStart, (capsule.segmentStart + capsule.segmentEnd) * 0.5f, capsule.segmentEnd)
+        var best: Contact? = null
+        samples.forEach { sample ->
+            val probe = WorldCollider(
+                "Capsule mesh probe", "SPHERE", sample,
+                Vec3(capsule.radius, capsule.radius, capsule.radius), capsule.radius,
+                sample, sample, capsule.trigger
+            )
+            val candidate = meshSphereContact(mesh, probe)
+            if (candidate != null && (best == null || candidate.penetration > best!!.penetration)) best = candidate
+        }
+        return best
+    }
+
     private fun capsuleSphereContact(capsule: WorldCollider, sphere: WorldCollider): Contact? {
         val closest = closestPointOnSegment(sphere.center, capsule.segmentStart, capsule.segmentEnd)
         val delta = Vec3(sphere.center.x - closest.x, sphere.center.y - closest.y, sphere.center.z - closest.z)
@@ -1299,6 +1401,10 @@ class PhysicsWorld(
     }
 
     private fun findContact(a: WorldCollider, b: WorldCollider): Contact? = when {
+        a.shape == "MESH" && b.shape == "SPHERE" -> meshSphereContact(a, b)
+        a.shape == "SPHERE" && b.shape == "MESH" -> meshSphereContact(b, a)?.let { Contact(it.normal * -1f, it.penetration) }
+        a.shape == "MESH" && b.shape == "CAPSULE" -> meshCapsuleContact(a, b)
+        a.shape == "CAPSULE" && b.shape == "MESH" -> meshCapsuleContact(b, a)?.let { Contact(it.normal * -1f, it.penetration) }
         a.shape == "SPHERE" && b.shape == "SPHERE" -> {
             val delta = Vec3(b.center.x-a.center.x,b.center.y-a.center.y,b.center.z-a.center.z)
             val distanceSquared = delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
