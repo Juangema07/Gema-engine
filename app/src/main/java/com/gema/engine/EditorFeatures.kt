@@ -860,6 +860,189 @@ object MeshEditing {
     }
 
     /**
+     * Split one selected triangle into four while also splitting the same
+     * geometric edges on adjacent triangles. UV/material seams retain their
+     * per-corner attributes, but no neighboring triangle is left with a T-junction.
+     */
+    fun subdivideFace(mesh: MeshData, faceIndex: Int): Boolean {
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        val faceCount = source.size / 3
+        if (faceIndex !in 0 until faceCount) return false
+        if (faceCount * 4 > 180_000 || mesh.positions.size + faceCount * 3 > 250_000) return false
+
+        data class PointKey(val x: Long, val y: Long, val z: Long)
+        data class EdgeKey(val first: PointKey, val second: PointKey)
+        val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+        fun pointKey(index: Int): PointKey {
+            val point = mesh.positions[index]
+            return PointKey(
+                kotlin.math.round(point.x / tolerance).toLong(),
+                kotlin.math.round(point.y / tolerance).toLong(),
+                kotlin.math.round(point.z / tolerance).toLong()
+            )
+        }
+        fun edgeKey(a: Int, b: Int): EdgeKey {
+            val first = pointKey(a)
+            val second = pointKey(b)
+            val compare = compareValuesBy(
+                first, second,
+                { it.x }, { it.y }, { it.z }
+            )
+            return if (compare <= 0) EdgeKey(first, second) else EdgeKey(second, first)
+        }
+
+        val selectedOffset = faceIndex * 3
+        val selected = intArrayOf(
+            source[selectedOffset],
+            source[selectedOffset + 1],
+            source[selectedOffset + 2]
+        )
+        if (selected.any { it !in mesh.positions.indices }) return false
+        val markedEdges = setOf(
+            edgeKey(selected[0], selected[1]),
+            edgeKey(selected[1], selected[2]),
+            edgeKey(selected[2], selected[0])
+        )
+
+        val originalCount = mesh.positions.size
+        val hasUvs = mesh.texCoords0.size == originalCount
+        val hasTangents = mesh.tangents0.size == originalCount
+        val hasJoints = mesh.joints0.size == originalCount
+        val hasWeights = mesh.weights0.size == originalCount
+        val output = ArrayList<Int>(source.size + faceCount * 9)
+
+        fun midpoint(a: Int, b: Int): Int {
+            val pa = mesh.positions[a]
+            val pb = mesh.positions[b]
+            val index = mesh.positions.size
+            mesh.positions.add(Vec3(
+                (pa.x + pb.x) * 0.5f,
+                (pa.y + pb.y) * 0.5f,
+                (pa.z + pb.z) * 0.5f
+            ))
+            if (hasUvs) {
+                val ua = mesh.texCoords0[a]
+                val ub = mesh.texCoords0[b]
+                mesh.texCoords0.add(Vec2((ua.x + ub.x) * 0.5f, (ua.y + ub.y) * 0.5f))
+            }
+            if (hasTangents) {
+                val ta = mesh.tangents0[a]
+                val tb = mesh.tangents0[b]
+                val tangent = Vec3(ta.x + tb.x, ta.y + tb.y, ta.z + tb.z)
+                val length = kotlin.math.sqrt(
+                    tangent.x*tangent.x + tangent.y*tangent.y + tangent.z*tangent.z
+                ).coerceAtLeast(0.000001f)
+                mesh.tangents0.add(Vec4(
+                    tangent.x/length, tangent.y/length, tangent.z/length,
+                    if (ta.w + tb.w >= 0f) 1f else -1f
+                ))
+            }
+            if (hasJoints && hasWeights) {
+                val influences = linkedMapOf<Int, Float>()
+                fun collect(vertex: Int) {
+                    val joints = mesh.joints0[vertex]
+                    val weights = mesh.weights0[vertex]
+                    val values = floatArrayOf(weights.x, weights.y, weights.z, weights.w)
+                    for (slot in 0 until minOf(4, joints.size)) {
+                        if (values[slot] > 0f) {
+                            influences[joints[slot]] =
+                                (influences[joints[slot]] ?: 0f) + values[slot] * 0.5f
+                        }
+                    }
+                }
+                collect(a)
+                collect(b)
+                val strongest = influences.entries.sortedByDescending { it.value }.take(4)
+                val total = strongest.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(0.000001f)
+                val jointSlots = IntArray(4)
+                val weightSlots = FloatArray(4)
+                strongest.forEachIndexed { slot, entry ->
+                    jointSlots[slot] = entry.key
+                    weightSlots[slot] = entry.value / total
+                }
+                mesh.joints0.add(jointSlots)
+                mesh.weights0.add(Vec4(
+                    weightSlots[0], weightSlots[1], weightSlots[2], weightSlots[3]
+                ))
+            }
+            return index
+        }
+
+        fun tri(a: Int, b: Int, c: Int) {
+            output.add(a)
+            output.add(b)
+            output.add(c)
+        }
+
+        for (offset in source.indices step 3) {
+            if (offset + 2 >= source.size) break
+            val a = source[offset]
+            val b = source[offset + 1]
+            val d = source[offset + 2]
+            if (a !in 0 until originalCount || b !in 0 until originalCount || d !in 0 until originalCount) continue
+            val splitAB = edgeKey(a, b) in markedEdges
+            val splitBD = edgeKey(b, d) in markedEdges
+            val splitDA = edgeKey(d, a) in markedEdges
+            val count = listOf(splitAB, splitBD, splitDA).count { it }
+
+            if (count == 0) {
+                tri(a, b, d)
+                continue
+            }
+            val ab = if (splitAB) midpoint(a, b) else -1
+            val bd = if (splitBD) midpoint(b, d) else -1
+            val da = if (splitDA) midpoint(d, a) else -1
+
+            when (count) {
+                1 -> when {
+                    splitAB -> {
+                        tri(a, ab, d)
+                        tri(ab, b, d)
+                    }
+                    splitBD -> {
+                        tri(b, bd, a)
+                        tri(bd, d, a)
+                    }
+                    else -> {
+                        tri(d, da, b)
+                        tri(da, a, b)
+                    }
+                }
+                2 -> when {
+                    splitAB && splitBD -> {
+                        tri(a, ab, d)
+                        tri(ab, bd, d)
+                        tri(ab, b, bd)
+                    }
+                    splitBD && splitDA -> {
+                        tri(b, bd, a)
+                        tri(bd, da, a)
+                        tri(bd, d, da)
+                    }
+                    else -> {
+                        tri(d, da, b)
+                        tri(da, ab, b)
+                        tri(da, a, ab)
+                    }
+                }
+                else -> {
+                    tri(a, ab, da)
+                    tri(ab, b, bd)
+                    tri(da, bd, d)
+                    tri(ab, bd, da)
+                }
+            }
+        }
+
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(output)
+        mesh.normals.clear()
+        recalculateNormals(mesh)
+        return true
+    }
+
+    /**
      * Uniform triangle subdivision. Shared geometric edges reuse a midpoint;
      * UV seams remain split so texture coordinates are not welded together.
      * Each source triangle becomes four triangles.
