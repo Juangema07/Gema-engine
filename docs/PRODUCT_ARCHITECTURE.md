@@ -12,12 +12,12 @@ Es el foco actual y el modo de entrada por defecto.
 
 - Escena, jerarquía, primitivas y edición de malla.
 - Transformaciones, pivotes, selección y herramientas de modelado.
-- Materiales PBR, texturas, luces y previsualización.
+- UV0, detección y transformación de islas, proyección planar/cúbica y empaquetado básico; materiales PBR, texturas, luces y previsualización.
 - Rigging y animación.
 - Importación y exportación con glTF/GLB, OBJ, STL y PLY.
 - Guardado local y formato de proyecto GME.
 
-La prioridad es completar los flujos de modelado y hacerlos fiables en Android antes de ampliar el producto.
+La prioridad es completar los flujos de modelado y hacerlos fiables en Android antes de ampliar el producto. El editor UV actual trabaja con TEXCOORD_0 y un empaquetado de cuadrícula; no equivale todavía a un sistema UV profesional.
 
 ## Etapa 2 — Espacios creativos separados
 
