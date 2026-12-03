@@ -54,7 +54,7 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 
 ### Mesh topology
 - Capsule primitive now uses an indexed ring mesh with a duplicated UV seam rather than duplicating each triangle corner. Current generated topology uses 223 control vertices and 416 triangles.
-- Mesh Edit Mode offers one- and two-level uniform triangle subdivision. Each input triangle becomes four triangles per level; UV seams remain split and skin weights are interpolated.
+- Mesh Edit Mode offers one- and two-level uniform triangle subdivision of the whole mesh, plus a selected-face operation that also splits adjacent triangles along shared geometric edges. Each fully subdivided triangle becomes four triangles; UV seams remain split and skin weights are interpolated.
 - Mesh Edit Mode also offers one- and three-pass Laplacian smoothing. Coincident triangle-soup vertices are grouped geometrically so UV/material seam duplicates move together.
 - Subdivision here is not Blender's full selected-edge/quad-aware Subdivide operator, Loop subdivision or Catmull-Clark modifier stack. It uniformly subdivides the current triangle representation.
 
@@ -75,7 +75,7 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 
 ## Known limits — not presented as completed
 
-- Advanced rigging does not yet have Blender's bone-heat solver, surface brush painting, smoothing, mirroring or weight normalization tools. The current automatic weighting is a distance heuristic.
+- Advanced rigging does not yet have Blender's bone-heat solver, weight smoothing/mirroring, normalization or complete per-bone brush workflows. A manual radial vertex influence brush with adjustable radius/strength is available; automatic weighting remains a nearest-bone-segment distance heuristic.
 - The timeline shows keys and channels and supports scrubbing, but keyframe selection/move/scale editing and a Graph Editor/F-curves are still pending. The current transform key data stores position, rotation and scale together.
 - Camera/light glyphs are viewport overlays, not full 3D camera frustums or light-volume meshes. Point lights can be positioned; the current directional-light model stores its direction in the position vector.
 - The renderer still has no real shadow-map pipeline, cascaded shadows, SSAO, bloom/exposure, HDRI cubemap loading, animated sky shaders, volumetric clouds/fog volumes, rain or GPU particle system.
