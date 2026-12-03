@@ -440,6 +440,84 @@ private class TransformGizmoView(
     }
 }
 
+private data class SceneHelperMarker(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val transform: Transform
+)
+
+private class SceneHelperOverlay(
+    context: android.content.Context,
+    private val markerProvider: () -> List<SceneHelperMarker>,
+    private val projector: (Transform, Float, Float) -> Pair<Float, Float>?,
+    private val onSelect: (String) -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+        textSize = 9f * density
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        markerProvider().forEach { marker ->
+            val point = projector(marker.transform, width.toFloat(), height.toFloat()) ?: return@forEach
+            val x = point.first
+            val y = point.second
+            val camera = marker.kind == "CAMERA"
+            paint.color = if (camera) 0xffb58ee8.toInt() else 0xffffc65b.toInt()
+            if (camera) {
+                canvas.drawRect(x - 7f * density, y - 5f * density,
+                    x + 5f * density, y + 5f * density, paint)
+                val lens = Path().apply {
+                    moveTo(x + 5f * density, y - 3f * density)
+                    lineTo(x + 11f * density, y - 7f * density)
+                    lineTo(x + 11f * density, y + 7f * density)
+                    lineTo(x + 5f * density, y + 3f * density)
+                }
+                canvas.drawPath(lens, paint)
+            } else {
+                canvas.drawCircle(x, y, 6f * density, paint)
+                for (i in 0 until 8) {
+                    val angle = i * Math.PI / 4.0
+                    val dx = kotlin.math.cos(angle).toFloat()
+                    val dy = kotlin.math.sin(angle).toFloat()
+                    canvas.drawLine(
+                        x + dx * 8f * density, y + dy * 8f * density,
+                        x + dx * 12f * density, y + dy * 12f * density, paint
+                    )
+                }
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = 0xffeeeeee.toInt()
+            canvas.drawText(marker.name.take(16), x + 13f * density, y - 7f * density, paint)
+            paint.style = Paint.Style.STROKE
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) return false
+        val hit = markerProvider().mapNotNull { marker ->
+            val point = projector(marker.transform, width.toFloat(), height.toFloat()) ?: return@mapNotNull null
+            val dx = point.first - event.x
+            val dy = point.second - event.y
+            val distance = dx * dx + dy * dy
+            if (distance <= 28f * density * 28f * density) marker to distance else null
+        }.minByOrNull { it.second } ?: return false
+        parent?.requestDisallowInterceptTouchEvent(true)
+        onSelect(hit.first.id)
+        performClick()
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
 private class KeyframeLaneView(
     context: android.content.Context,
     private val keyTimes: List<Float>,
@@ -1082,12 +1160,30 @@ class MainActivity : Activity() {
             bottomMargin = dp(7)
         })
 
+        helperOverlayView = SceneHelperOverlay(
+            this,
+            {
+                project.scene.cameras.mapIndexed { index, camera ->
+                    SceneHelperMarker("CAMERA:$index", camera.name, "CAMERA", camera.transform.copy(
+                        position = camera.transform.position.copy(),
+                        rotationEuler = camera.transform.rotationEuler.copy(),
+                        scale = camera.transform.scale.copy()
+                    ))
+                } + project.lights.mapIndexed { index, light ->
+                    val markerPosition = if (light.kind == "DIRECTIONAL") light.position * 3f else light.position.copy()
+                    SceneHelperMarker("LIGHT:$index", light.name, "LIGHT", Transform(position = markerPosition))
+                }
+            },
+            { transform, width, height -> renderer.projectPoint(transform, width, height) },
+            { id -> selectHelper(id) }
+        )
+        canvas.addView(helperOverlayView, FrameLayout.LayoutParams(-1, -1))
         gizmoView = TransformGizmoView(
             this,
             { transformMode },
-            { selectedNode() != null && !meshEditMode },
-            { selectedNode()?.let { renderer.projectPoint(worldTransform(it), glView.width.toFloat(), glView.height.toFloat()) } },
-            { selectedNode()?.let { renderer.projectAxes(worldTransform(it), glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
+            { selectedGizmoTransform() != null && !meshEditMode },
+            { selectedGizmoTransform()?.let { renderer.projectPoint(it, glView.width.toFloat(), glView.height.toFloat()) } },
+            { selectedGizmoTransform()?.let { renderer.projectAxes(it, glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
             { snapRemainders.fill(0f); recordUndo() },
             { axis, delta -> applyGizmoDelta(axis, delta) }
         )
