@@ -2519,6 +2519,7 @@ class MainActivity : Activity() {
         "SUBDIVISION" -> "Subdivisión uniforme"
         "LOOP_SUBDIVISION" -> "Subdivisión Loop"
         "SMOOTH" -> "Suavizado Laplaciano"
+        "MIRROR" -> "Espejo"
         else -> type
     }
 
@@ -2580,6 +2581,22 @@ class MainActivity : Activity() {
                 openEditor("Modifiers")
             }
         }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
+        addRow.addView(btn("+ Espejo", {
+            if (node.modifiers.size >= 12) {
+                toast("La pila está limitada a 12 modificadores.")
+            } else {
+                recordUndo()
+                node.modifiers.add(MeshModifier(
+                    type = "MIRROR",
+                    name = "Espejo",
+                    axis = "X",
+                    mergeCenter = true
+                ))
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("Modifiers")
+            }
+        }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) })
         panel.addView(addRow)
 
         val baseForPreview = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
@@ -2632,8 +2649,34 @@ class MainActivity : Activity() {
             card.addView(heading)
 
             card.addView(text(modifierLabel(modifier.type), 10f, ACCENT, true))
-            val settings = LinearLayout(this)
-            settings.addView(btn("Iteraciones −", {
+            if (modifier.type == "MIRROR") {
+                val mirrorSettings = LinearLayout(this)
+                mirrorSettings.addView(btn("Eje  " + modifier.axis, {
+                    recordUndo()
+                    modifier.axis = when (modifier.axis) {
+                        "X" -> "Y"
+                        "Y" -> "Z"
+                        else -> "X"
+                    }
+                    pushSceneToRenderer()
+                    saveAutosave()
+                    openEditor("Modifiers")
+                }, true), LinearLayout.LayoutParams(0, dp(42), 1f))
+                mirrorSettings.addView(btn(
+                    if (modifier.mergeCenter) "Soldar centro: ON" else "Soldar centro: OFF",
+                    {
+                        recordUndo()
+                        modifier.mergeCenter = !modifier.mergeCenter
+                        pushSceneToRenderer()
+                        saveAutosave()
+                        openEditor("Modifiers")
+                    },
+                    modifier.mergeCenter
+                ), LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(7) })
+                card.addView(mirrorSettings)
+            } else {
+                val settings = LinearLayout(this)
+                settings.addView(btn("Iteraciones −", {
                 recordUndo()
                 modifier.iterations = (modifier.iterations - 1).coerceAtLeast(1)
                 pushSceneToRenderer()
@@ -2650,7 +2693,8 @@ class MainActivity : Activity() {
                 saveAutosave()
                 openEditor("Modifiers")
             }))
-            card.addView(settings)
+                card.addView(settings)
+            }
 
             if (modifier.type == "SMOOTH") {
                 val strengthLabel = text("Fuerza  %.2f".format(modifier.strength), 10f, MUTED)
@@ -3980,6 +4024,8 @@ class MainActivity : Activity() {
             add(if (modifier.enabled) 1L else 0L)
             add(modifier.iterations.toLong())
             addFloat(modifier.strength)
+            add(modifier.axis.hashCode().toLong())
+            add(if (modifier.mergeCenter) 1L else 0L)
         }
         return hash
     }
