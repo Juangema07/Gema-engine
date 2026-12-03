@@ -766,8 +766,19 @@ class PhysicsWorld(
                 val triangles = mutableListOf<Triple<Vec3, Vec3, Vec3>>()
                 if (mesh != null) {
                     fun toWorld(local: Vec3): Vec3 {
-                        val rotatedLocal = rotate(local, collider.rotationEuler)
-                        val offset = rotatedLocal + collider.center
+                        // Mesh vertices keep their authored local coordinates; rotate around
+                        // the fitted collider center without adding that center a second time.
+                        val relative = Vec3(
+                            local.x - collider.center.x,
+                            local.y - collider.center.y,
+                            local.z - collider.center.z
+                        )
+                        val rotated = rotate(relative, collider.rotationEuler)
+                        val offset = Vec3(
+                            collider.center.x + rotated.x,
+                            collider.center.y + rotated.y,
+                            collider.center.z + rotated.z
+                        )
                         val scaled = Vec3(offset.x * scale.x, offset.y * scale.y, offset.z * scale.z)
                         return transform.position + rotate(scaled, transform.rotationEuler)
                     }
