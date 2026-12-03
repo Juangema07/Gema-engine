@@ -1129,9 +1129,12 @@ class PhysicsWorld(
                         (bodyB.collisionMask and bodyA.collisionLayer) == 0) continue
                     if (isStatic(bodyA) && isStatic(bodyB)) continue
 
+                    // The sweep list is a conservative snapshot for this pass.
+                    // Refresh each surviving candidate's colliders after earlier contacts
+                    // may have corrected its transform during this solver iteration.
                     resolveCompoundPair(
-                        a.node, bodyA, a.colliders,
-                        b.node, bodyB, b.colliders
+                        a.node, bodyA, collidersFor(a.node, bodyA),
+                        b.node, bodyB, collidersFor(b.node, bodyB)
                     )
                 }
             }
