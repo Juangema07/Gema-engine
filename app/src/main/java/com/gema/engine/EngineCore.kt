@@ -1399,6 +1399,95 @@ class PhysicsWorld(
         return best
     }
 
+    /** Triangle-vs-oriented-box SAT contact for static mesh surfaces. */
+    private fun meshBoxContact(mesh: WorldCollider, box: WorldCollider): Contact? {
+        val boxWorldExtents = Vec3(
+            kotlin.math.abs(box.axisX.x) * box.halfExtents.x + kotlin.math.abs(box.axisY.x) * box.halfExtents.y + kotlin.math.abs(box.axisZ.x) * box.halfExtents.z,
+            kotlin.math.abs(box.axisX.y) * box.halfExtents.x + kotlin.math.abs(box.axisY.y) * box.halfExtents.y + kotlin.math.abs(box.axisZ.y) * box.halfExtents.z,
+            kotlin.math.abs(box.axisX.z) * box.halfExtents.x + kotlin.math.abs(box.axisY.z) * box.halfExtents.y + kotlin.math.abs(box.axisZ.z) * box.halfExtents.z
+        )
+        val broadDelta = box.center - mesh.center
+        if (kotlin.math.abs(broadDelta.x) > mesh.halfExtents.x + boxWorldExtents.x ||
+            kotlin.math.abs(broadDelta.y) > mesh.halfExtents.y + boxWorldExtents.y ||
+            kotlin.math.abs(broadDelta.z) > mesh.halfExtents.z + boxWorldExtents.z) return null
+
+        val boxAxes = listOf(box.axisX, box.axisY, box.axisZ)
+        val boxExtents = listOf(box.halfExtents.x, box.halfExtents.y, box.halfExtents.z)
+        var best: Contact? = null
+        mesh.triangles.forEach { triangle ->
+            val a = triangle.first
+            val b = triangle.second
+            val d = triangle.third
+            val triangleMinX = minOf(a.x, b.x, d.x)
+            val triangleMaxX = maxOf(a.x, b.x, d.x)
+            val triangleMinY = minOf(a.y, b.y, d.y)
+            val triangleMaxY = maxOf(a.y, b.y, d.y)
+            val triangleMinZ = minOf(a.z, b.z, d.z)
+            val triangleMaxZ = maxOf(a.z, b.z, d.z)
+            if (box.center.x + boxWorldExtents.x < triangleMinX ||
+                box.center.x - boxWorldExtents.x > triangleMaxX ||
+                box.center.y + boxWorldExtents.y < triangleMinY ||
+                box.center.y - boxWorldExtents.y > triangleMaxY ||
+                box.center.z + boxWorldExtents.z < triangleMinZ ||
+                box.center.z - boxWorldExtents.z > triangleMaxZ) return@forEach
+
+            val edge0 = b - a
+            val edge1 = d - b
+            val edge2 = a - d
+            val triangleNormal = Vec3(
+                edge0.y * (d.z-a.z) - edge0.z * (d.y-a.y),
+                edge0.z * (d.x-a.x) - edge0.x * (d.z-a.z),
+                edge0.x * (d.y-a.y) - edge0.y * (d.x-a.x)
+            )
+            val candidates = mutableListOf<Vec3>(box.axisX, box.axisY, box.axisZ, triangleNormal)
+            val triangleEdges = listOf(edge0, edge1, edge2)
+            boxAxes.forEach { boxAxis ->
+                triangleEdges.forEach { edge ->
+                    candidates.add(Vec3(
+                        boxAxis.y * edge.z - boxAxis.z * edge.y,
+                        boxAxis.z * edge.x - boxAxis.x * edge.z,
+                        boxAxis.x * edge.y - boxAxis.y * edge.x
+                    ))
+                }
+            }
+            val triangleCenter = (a + b + d) * (1f / 3f)
+            val centerDelta = box.center - triangleCenter
+            var minimumOverlap = Float.POSITIVE_INFINITY
+            var bestAxis: Vec3? = null
+            for (candidate in candidates) {
+                val lengthSquared = dot(candidate, candidate)
+                if (lengthSquared <= 0.0000001f) continue
+                val axis = candidate * (1f / kotlin.math.sqrt(lengthSquared))
+                val boxCenterProjection = dot(box.center, axis)
+                val boxRadius = boxExtents.indices.sumOf { index ->
+                    (boxExtents[index] * kotlin.math.abs(dot(axis, boxAxes[index]))).toDouble()
+                }.toFloat()
+                val pa = dot(a, axis)
+                val pb = dot(b, axis)
+                val pd = dot(d, axis)
+                val triangleMinimum = minOf(pa, pb, pd)
+                val triangleMaximum = maxOf(pa, pb, pd)
+                val boxMinimum = boxCenterProjection - boxRadius
+                val boxMaximum = boxCenterProjection + boxRadius
+                val overlap = minOf(boxMaximum, triangleMaximum) - maxOf(boxMinimum, triangleMinimum)
+                if (overlap <= 0f) {
+                    minimumOverlap = -1f
+                    break
+                }
+                if (overlap < minimumOverlap) {
+                    minimumOverlap = overlap
+                    bestAxis = if (dot(centerDelta, axis) >= 0f) axis else axis * -1f
+                }
+            }
+            if (minimumOverlap > 0f) {
+                val axis = bestAxis ?: return@forEach
+                val candidate = Contact(axis, minimumOverlap)
+                if (best == null || candidate.penetration > best!!.penetration) best = candidate
+            }
+        }
+        return best
+    }
+
     private fun meshCapsuleContact(mesh: WorldCollider, capsule: WorldCollider): Contact? {
         val samples = listOf(capsule.segmentStart, (capsule.segmentStart + capsule.segmentEnd) * 0.5f, capsule.segmentEnd)
         var best: Contact? = null
@@ -1506,6 +1595,8 @@ class PhysicsWorld(
         a.shape == "SPHERE" && b.shape == "MESH" -> meshSphereContact(b, a)?.let { Contact(it.normal * -1f, it.penetration) }
         a.shape == "MESH" && b.shape == "CAPSULE" -> meshCapsuleContact(a, b)
         a.shape == "CAPSULE" && b.shape == "MESH" -> meshCapsuleContact(b, a)?.let { Contact(it.normal * -1f, it.penetration) }
+        a.shape == "MESH" && b.shape == "BOX" -> meshBoxContact(a, b)
+        a.shape == "BOX" && b.shape == "MESH" -> meshBoxContact(b, a)?.let { Contact(it.normal * -1f, it.penetration) }
         a.shape == "SPHERE" && b.shape == "SPHERE" -> {
             val delta = Vec3(b.center.x-a.center.x,b.center.y-a.center.y,b.center.z-a.center.z)
             val distanceSquared = delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
