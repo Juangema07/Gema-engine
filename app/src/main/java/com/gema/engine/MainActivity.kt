@@ -260,7 +260,7 @@ private class TransformGizmoView(
         val cx = pivot.first
         val cy = pivot.second
         val mode = modeProvider()
-        paint.strokeWidth = 3.5f * density
+        paint.strokeWidth = 2.4f * density
         paint.color = 0xfff15b65.toInt()
         if (mode == "ROTATE") {
             for(index in 0..2) {
@@ -273,7 +273,7 @@ private class TransformGizmoView(
             }
             paint.style = Paint.Style.FILL
             paint.color = 0xffffffff.toInt()
-            canvas.drawCircle(cx, cy, 5f * density, paint)
+            canvas.drawCircle(cx, cy, 4f * density, paint)
             paint.style = Paint.Style.STROKE
             return
         }
@@ -288,13 +288,13 @@ private class TransformGizmoView(
             canvas.drawLine(axis.startX, axis.startY, axis.endX, axis.endY, paint)
             if (mode == "SCALE") {
                 paint.style = Paint.Style.FILL
-                val size = 9f * density
+                val size = 7f * density
                 canvas.drawRect(axis.endX-size,axis.endY-size,axis.endX+size,axis.endY+size,paint)
                 paint.style = Paint.Style.STROKE
             } else {
                 val angle = kotlin.math.atan2(axis.endY-axis.startY,axis.endX-axis.startX)
-                val wing = 13f*density
-                val back = 15f*density
+                val wing = 10f*density
+                val back = 11f*density
                 val cosine = kotlin.math.cos(angle).toFloat()
                 val sine = kotlin.math.sin(angle).toFloat()
                 val leftX = axis.endX-cosine*back+kotlin.math.cos(angle+Math.PI/2).toFloat()*wing
@@ -1222,6 +1222,7 @@ class MainActivity : Activity() {
                         renderer.setViewPreset(preset, target.first, target.second)
                     }
                 }
+                if (activeTab == "Camera") buildPanel()
                 gizmoView?.invalidate()
                 helperOverlayView?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(28), 1f))
@@ -2293,6 +2294,9 @@ class MainActivity : Activity() {
         )
         val swatches = LinearLayout(this)
         colors.forEach { color ->
+            val selectedColor = kotlin.math.abs(node.material.baseColor.x - Color.red(color) / 255f) < 0.01f &&
+                kotlin.math.abs(node.material.baseColor.y - Color.green(color) / 255f) < 0.01f &&
+                kotlin.math.abs(node.material.baseColor.z - Color.blue(color) / 255f) < 0.01f
             val b = btn("●", {
                 recordUndo()
                 node.material.baseColor = Vec3(
@@ -2301,7 +2305,8 @@ class MainActivity : Activity() {
                     Color.blue(color) / 255f
                 )
                 pushSceneToRenderer()
-            })
+                buildPanel()
+            }, selectedColor)
             b.setTextColor(color)
             swatches.addView(b, LinearLayout.LayoutParams(0, dp(30), 1f))
         }
