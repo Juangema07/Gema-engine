@@ -51,7 +51,7 @@ private const val SURFACE_2 = 0xff5a5a5a.toInt()
 private const val ACCENT = 0xffffa34a.toInt()
 private const val TEXT = 0xfff0f0f0.toInt()
 private const val MUTED = 0xffc2c2c2.toInt()
-private const val PANEL_OVERLAY = 0xe6383838.toInt()
+private const val PANEL_OVERLAY = 0xd6383838.toInt()
 
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
@@ -76,7 +76,7 @@ private class SketchCanvasView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(0xff0c131b.toInt())
+        canvas.drawColor(0xff707070.toInt())
         if (!layer.visible) return
         layer.strokes.forEach { stroke ->
             if (stroke.points.isEmpty()) return@forEach
