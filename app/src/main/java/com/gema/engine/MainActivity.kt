@@ -1603,21 +1603,6 @@ class MainActivity : Activity() {
         style(timelineToggleButton, ::timelineDock.isInitialized && timelineDock.visibility == View.VISIBLE)
     }
 
-    private fun selectedViewTarget(): Pair<Vec3, Float> {
-        val node = selectedNode() ?: return Vec3() to 1f
-        val transform = worldTransform(node)
-        val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
-        val localRadius = mesh.positions.maxOfOrNull {
-            kotlin.math.sqrt(it.x * it.x + it.y * it.y + it.z * it.z)
-        } ?: 1f
-        val maxScale = maxOf(
-            kotlin.math.abs(transform.scale.x),
-            kotlin.math.abs(transform.scale.y),
-            kotlin.math.abs(transform.scale.z)
-        )
-        return transform.position to (localRadius * maxScale).coerceAtLeast(0.35f)
-    }
-
     private fun buildSceneTree() {
         if (!::sceneTree.isInitialized) return
         sceneTree.removeAllViews()
