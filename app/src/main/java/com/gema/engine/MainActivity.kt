@@ -573,7 +573,8 @@ private class PhysicsColliderOverlay(
         val t = marker.transform
         val center = marker.collider.center
         val colliderLocal = if (marker.collider.shape.equals("MESH", true)) {
-            val rotated = rotate(local, marker.collider.rotationEuler)
+            val relative = Vec3(local.x-center.x, local.y-center.y, local.z-center.z)
+            val rotated = rotate(relative, marker.collider.rotationEuler)
             Vec3(center.x + rotated.x, center.y + rotated.y, center.z + rotated.z)
         } else {
             val offset = Vec3(local.x-center.x, local.y-center.y, local.z-center.z)
