@@ -613,6 +613,7 @@ class MainActivity : Activity() {
     private var meshSelectionMode = "VERTEX"
     private var selectedBoneIndex = 0
     private var weightPaintMode = false
+    private var rigWorkflowMode = "SIMPLE"
     private var selectedVertexIndex = 0
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
@@ -2500,68 +2501,180 @@ class MainActivity : Activity() {
     }
 
     private fun rigPanel() {
-        section("Rigging y esqueletos", "Jerarquía de huesos, vinculación y pesos por vértice")
-        val actions=LinearLayout(this)
-        actions.addView(btn("+ Crear armature", {
-            recordUndo()
-            project.rigs.add(EditorRig("Armature " + (project.rigs.size+1)))
-            addBone(recordHistory=false)
-            openEditor("Rig")
-        }, true))
-        actions.addView(btn("+ Añadir hueso", { addBone(); openEditor("Rig") }))
-        panel.addView(actions)
-        panel.addView(btn(if(weightPaintMode) "● Pintura de pesos activa · toca vértices" else "Activar pintura de pesos", {
-            weightPaintMode=!weightPaintMode
-            meshEditMode=false
-            toast(if(weightPaintMode) "Toca un vértice del modelo para editar su influencia" else "Pintura de pesos desactivada")
-            openEditor("Rig")
-        },weightPaintMode))
+        section("Esqueleto y rigging", "Tres flujos según cuánto control necesites")
+        val modes = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("SIMPLE" to "Simple", "INTERMEDIATE" to "Intermedio", "ADVANCED" to "Avanzado").forEach { (mode, label) ->
+            modes.addView(btn(label, {
+                rigWorkflowMode = mode
+                if (mode != "ADVANCED") weightPaintMode = false
+                openEditor("Rig")
+            }, rigWorkflowMode == mode), LinearLayout.LayoutParams(0, dp(30), 1f))
+        }
+        panel.addView(modes)
+
+        when (rigWorkflowMode) {
+            "SIMPLE" -> {
+                panel.addView(text(
+                    "Crea una estructura humana con pelvis, columna, cabeza, brazos, antebrazos, muñecas, piernas, rodillas y tobillos.",
+                    8f, MUTED
+                ))
+                panel.addView(btn("Crear esqueleto humano", { createHumanoidRig() }, true))
+            }
+            "INTERMEDIATE" -> {
+                panel.addView(text(
+                    "Añade huesos uno a uno. Cada hueso nuevo se conecta al anterior; después puedes calcular influencias por cercanía.",
+                    8f, MUTED
+                ))
+                val actions = LinearLayout(this)
+                actions.addView(btn("+ Crear armature", {
+                    recordUndo()
+                    project.rigs.add(EditorRig("Armature " + (project.rigs.size + 1)))
+                    openEditor("Rig")
+                }, true))
+                actions.addView(btn("+ Hueso conectado", { addBone(); openEditor("Rig") }))
+                panel.addView(actions)
+            }
+            else -> {
+                panel.addView(text(
+                    "Modo avanzado: selecciona un hueso y edita el peso del vértice seleccionado. El pincel térmico por superficie aún no está implementado.",
+                    8f, MUTED
+                ))
+                panel.addView(btn(
+                    if (weightPaintMode) "● Selección de vértices para pesos" else "Activar edición de pesos",
+                    {
+                        weightPaintMode = !weightPaintMode
+                        meshEditMode = false
+                        toast(if (weightPaintMode) "Toca vértices en la malla para editar su influencia." else "Edición de pesos desactivada.")
+                        openEditor("Rig")
+                    },
+                    weightPaintMode
+                ))
+            }
+        }
+
+        if (project.rigs.isEmpty()) {
+            panel.addView(text("Todavía no hay armatures en esta escena.", 8f, MUTED))
+            if (rigWorkflowMode != "SIMPLE") {
+                panel.addView(btn("Crear armature vacío", {
+                    recordUndo()
+                    project.rigs.add(EditorRig("Armature " + (project.rigs.size + 1)))
+                    openEditor("Rig")
+                }))
+            }
+            return
+        }
+
         project.rigs.forEach { rig ->
-            panel.addView(text(rig.name + "  ·  " + rig.bones.size + " huesos",13f,ACCENT,true))
-            rig.bones.forEachIndexed { index,bone ->
-                val boneRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-                boneRow.addView(text("  " + (index+1) + ". " + bone.name + "  ·  padre " + bone.parentIndex,11f,TEXT),
-                    LinearLayout.LayoutParams(0,dp(38),1f))
-                boneRow.addView(btn("Editar", {
-                    val proxy=bone.proxyNodeId?.let { id -> project.scene.nodes.firstOrNull { it.id==id } }
-                    if (proxy!=null) {
-                        selectedId=proxy.id
-                        openEditor("Transform")
-                    } else toast("Este hueso no tiene un nodo editable asociado.")
+            panel.addView(text(rig.name + "  ·  " + rig.bones.size + " huesos", 9f, ACCENT, true))
+            rig.bones.forEachIndexed { index, bone ->
+                val boneRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                boneRow.addView(text(
+                    (index + 1).toString() + ". " + bone.name + "  ·  padre " + bone.parentIndex,
+                    8f, TEXT
+                ), LinearLayout.LayoutParams(0, dp(30), 1f))
+                boneRow.addView(btn("Seleccionar", {
+                    val proxy = bone.proxyNodeId?.let { id -> project.scene.nodes.firstOrNull { it.id == id } }
+                    if (proxy != null) {
+                        selectedId = proxy.id
+                        selectedHelperId = null
+                        pushSceneToRenderer()
+                        openEditor("Rig")
+                    }
                 }))
                 panel.addView(boneRow)
             }
-            val boundNames=rig.boundMeshIds.mapNotNull { id -> project.scene.nodes.firstOrNull { it.id==id }?.name }
-            panel.addView(text("Mallas vinculadas: " + boundNames.joinToString().ifBlank { "ninguna" },10f,MUTED))
-            val row=LinearLayout(this)
-            row.addView(btn("Vincular seleccionada", {
-                val node=selectedNode()
-                if (node?.mesh==null) toast("Selecciona una malla con geometría.")
+
+            val boundNames = rig.boundMeshIds.mapNotNull { id ->
+                project.scene.nodes.firstOrNull { it.id == id }?.name
+            }
+            panel.addView(text(
+                "Mallas vinculadas: " + boundNames.joinToString().ifBlank { "ninguna" },
+                8f, MUTED
+            ))
+
+            val bindingRow = LinearLayout(this)
+            bindingRow.addView(btn("Vincular malla", {
+                val node = selectedNode()
+                if (node?.mesh == null) toast("Selecciona una malla primero.")
                 else {
                     recordUndo()
-                    if (rig.boundMeshId==null) rig.boundMeshId=node.id
+                    if (rig.boundMeshId == null) rig.boundMeshId = node.id
                     if (node.id !in rig.boundMeshIds) rig.boundMeshIds.add(node.id)
-                    bindRigToMesh(rig,node)
+                    bindRigToMesh(rig, node)
                     openEditor("Rig")
                 }
             }))
-            row.addView(btn("Auto-pesos", {
-                val node=selectedNode()
-                if (node==null || node.mesh==null) toast("Selecciona una malla primero.")
+            bindingRow.addView(btn("Auto-pesos", {
+                val node = selectedNode()
+                if (node?.mesh == null) toast("Selecciona una malla primero.")
+                else if (rig.bones.isEmpty()) toast("Añade huesos al armature.")
                 else {
                     recordUndo()
+                    if (rig.boundMeshId == null) rig.boundMeshId = node.id
                     if (node.id !in rig.boundMeshIds) rig.boundMeshIds.add(node.id)
-                    if (rig.boundMeshId==null) rig.boundMeshId=node.id
-                    bindRigToMesh(rig,node)
-                    autoWeightMesh(rig,node)
+                    bindRigToMesh(rig, node)
+                    autoWeightMesh(rig, node)
                     pushSceneToRenderer()
-                    toast("Pesos automáticos asignados a " + node.mesh!!.positions.size + " vértices.")
+                    toast("Pesos por cercanía calculados para " + node.mesh!!.positions.size + " vértices.")
                 }
             }, true))
-            panel.addView(row)
-            panel.addView(btn("Limpiar pesos de malla seleccionada", {
-                val node=selectedNode()
-                if (node?.mesh==null) toast("Selecciona una malla primero.")
+            panel.addView(bindingRow)
+
+            if (rigWorkflowMode == "ADVANCED") {
+                val weightMesh = selectedNode()?.mesh
+                if (weightMesh != null && rig.bones.isNotEmpty()) {
+                    selectedBoneIndex = selectedBoneIndex.coerceIn(0, rig.bones.lastIndex)
+                    panel.addView(text(
+                        "Influencia · " + rig.bones[selectedBoneIndex].name,
+                        8.5f, ACCENT, true
+                    ))
+                    val boneControls = LinearLayout(this)
+                    boneControls.addView(btn("◀", {
+                        selectedBoneIndex = (selectedBoneIndex - 1).coerceAtLeast(0)
+                        openEditor("Rig")
+                    }))
+                    boneControls.addView(btn("▶", {
+                        selectedBoneIndex = (selectedBoneIndex + 1).coerceAtMost(rig.bones.lastIndex)
+                        openEditor("Rig")
+                    }))
+                    panel.addView(boneControls)
+                    if (weightMesh.positions.isNotEmpty()) {
+                        val vertexIndex = selectedVertexIndex.coerceIn(0, weightMesh.positions.lastIndex)
+                        val current = weightMesh.weights0.getOrNull(vertexIndex)
+                        val joints = weightMesh.joints0.getOrNull(vertexIndex)
+                        val currentWeight = if (current == null || joints == null) 0f else {
+                            val values = floatArrayOf(current.x, current.y, current.z, current.w)
+                            joints.indices.filter { joints[it] == selectedBoneIndex }
+                                .sumOf { values[it].toDouble() }.toFloat()
+                        }
+                        val label = text(
+                            "Vértice " + (vertexIndex + 1) + " · peso " + "%.2f".format(currentWeight),
+                            8f, MUTED
+                        )
+                        panel.addView(label)
+                        panel.addView(SeekBar(this).apply {
+                            max = 100
+                            progress = (currentWeight * 100).toInt()
+                            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                                override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                                    if (fromUser) label.text = "Vértice " + (vertexIndex + 1) +
+                                        " · peso " + "%.2f".format(value / 100f)
+                                }
+                                override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                                override fun onStopTrackingTouch(s: SeekBar?) {
+                                    setVertexBoneWeight(weightMesh, vertexIndex, selectedBoneIndex,
+                                        (s?.progress ?: 0) / 100f)
+                                    pushSceneToRenderer()
+                                    openEditor("Rig")
+                                }
+                            })
+                        })
+                    }
+                }
+            }
+            panel.addView(btn("Limpiar pesos de la malla seleccionada", {
+                val node = selectedNode()
+                if (node?.mesh == null) toast("Selecciona una malla primero.")
                 else {
                     recordUndo()
                     node.mesh!!.joints0.clear()
@@ -2570,43 +2683,11 @@ class MainActivity : Activity() {
                     toast("Pesos eliminados.")
                 }
             }))
-            val weightMesh=selectedNode()?.mesh
-            if(weightMesh!=null && rig.bones.isNotEmpty()) {
-                selectedBoneIndex=selectedBoneIndex.coerceIn(0,rig.bones.lastIndex)
-                panel.addView(text("Pintura de pesos · " + rig.bones[selectedBoneIndex].name,11f,ACCENT,true))
-                val boneControls=LinearLayout(this)
-                boneControls.addView(btn("◀ Hueso", { selectedBoneIndex=(selectedBoneIndex-1).coerceAtLeast(0); openEditor("Rig") }))
-                boneControls.addView(btn("Hueso ▶", { selectedBoneIndex=(selectedBoneIndex+1).coerceAtMost(rig.bones.lastIndex); openEditor("Rig") }))
-                panel.addView(boneControls)
-                if(weightMesh.positions.isNotEmpty()) {
-                    val vertexIndex=selectedVertexIndex.coerceIn(0,weightMesh.positions.lastIndex)
-                    val current=weightMesh.weights0.getOrNull(vertexIndex)
-                    val joints=weightMesh.joints0.getOrNull(vertexIndex)
-                    val currentWeight=if(current==null || joints==null) 0f else {
-                        val values=floatArrayOf(current.x,current.y,current.z,current.w)
-                        joints.indices.filter { joints[it]==selectedBoneIndex }.sumOf { values[it].toDouble() }.toFloat()
-                    }
-                    panel.addView(text("Vértice " + (vertexIndex+1) + " · peso " + "%.2f".format(currentWeight),10f,MUTED))
-                    panel.addView(SeekBar(this).apply {
-                        max=100; progress=(currentWeight*100).toInt()
-                        setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                            override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) {
-                                if(u) panelWeightPreview.text="Peso propuesto: %.2f".format(v/100f)
-                            }
-                            override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                            override fun onStopTrackingTouch(s:SeekBar?) {
-                                setVertexBoneWeight(weightMesh,vertexIndex,selectedBoneIndex,(s?.progress ?: 0)/100f)
-                                pushSceneToRenderer()
-                                openEditor("Rig")
-                            }
-                        })
-                    })
-                    panelWeightPreview=text("Peso propuesto: %.2f".format(currentWeight),10f,MUTED)
-                    panel.addView(panelWeightPreview)
-                }
-            }
         }
-        panel.addView(text("Skinning CPU disponible para mallas con cuatro influencias. Los pesos automáticos son una aproximación inicial; para rigs complejos ajusta los pesos antes de producción.",10f,MUTED))
+        panel.addView(text(
+            "Los auto-pesos actuales distribuyen influencia por distancia a los segmentos de hueso. El pincel térmico de Blender, suavizado por calor y simetría todavía requieren una implementación dedicada.",
+            8f, MUTED
+        ))
     }
 
     private fun aimCameraAt(camera:CameraData,target:Vec3) {
@@ -3176,6 +3257,75 @@ class MainActivity : Activity() {
         for(i in weights.indices) weights[i]/=total
         mesh.joints0[vertexIndex]=joints
         mesh.weights0[vertexIndex]=Vec4(weights[0],weights[1],weights[2],weights[3])
+    }
+
+    private fun createRigBone(
+        rig: EditorRig,
+        name: String,
+        localHead: Vec3,
+        localTail: Vec3,
+        parentIndex: Int
+    ): RigBone {
+        val parent = rig.bones.getOrNull(parentIndex)
+        val bone = RigBone(
+            name = name,
+            parentIndex = parent?.let { parentIndex } ?: -1,
+            head = Vec3(),
+            tail = localTail.copy(),
+            restTransform = Transform(position = localHead.copy())
+        )
+        val id = UUID.randomUUID().toString()
+        val proxy = SceneNode(
+            id,
+            rig.name + " / " + name,
+            bone.restTransform.copy(
+                position = bone.restTransform.position.copy(),
+                rotationEuler = bone.restTransform.rotationEuler.copy(),
+                scale = bone.restTransform.scale.copy()
+            ),
+            boneSegmentMesh(bone.tail),
+            MaterialData("Bone", Vec3(0.96f, 0.58f, 0.25f)),
+            parentId = parent?.proxyNodeId
+        )
+        bone.proxyNodeId = id
+        rig.bones.add(bone)
+        project.scene.nodes.add(proxy)
+        project.primitiveKinds[id] = "BONE_PROXY"
+        return bone
+    }
+
+    private fun createHumanoidRig() {
+        recordUndo()
+        val rig = EditorRig("Humanoid " + (project.rigs.size + 1))
+        project.rigs.add(rig)
+
+        val pelvis = createRigBone(rig, "Pelvis", Vec3(0f, 0.78f, 0f), Vec3(0f, 0.20f, 0f), -1)
+        val spineLow = createRigBone(rig, "Spine", Vec3(0f, 0.20f, 0f), Vec3(0f, 0.28f, 0f), 0)
+        val chest = createRigBone(rig, "Chest", Vec3(0f, 0.28f, 0f), Vec3(0f, 0.30f, 0f), 1)
+        val neck = createRigBone(rig, "Neck", Vec3(0f, 0.30f, 0f), Vec3(0f, 0.16f, 0f), 2)
+        createRigBone(rig, "Head", Vec3(0f, 0.16f, 0f), Vec3(0f, 0.28f, 0f), 3)
+
+        val leftShoulder = createRigBone(rig, "Left Upper Arm", Vec3(-0.04f, 0.25f, 0f), Vec3(-0.29f, -0.03f, 0f), 2)
+        createRigBone(rig, "Left Forearm", leftShoulder.tail.copy(), Vec3(-0.25f, -0.03f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Left Wrist", Vec3(-0.25f, -0.03f, 0f), Vec3(-0.10f, -0.02f, 0f), rig.bones.lastIndex)
+
+        val rightShoulder = createRigBone(rig, "Right Upper Arm", Vec3(0.04f, 0.25f, 0f), Vec3(0.29f, -0.03f, 0f), 2)
+        createRigBone(rig, "Right Forearm", rightShoulder.tail.copy(), Vec3(0.25f, -0.03f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Right Wrist", Vec3(0.25f, -0.03f, 0f), Vec3(0.10f, -0.02f, 0f), rig.bones.lastIndex)
+
+        val leftThigh = createRigBone(rig, "Left Thigh", Vec3(-0.10f, -0.02f, 0f), Vec3(0f, -0.38f, 0f), 0)
+        createRigBone(rig, "Left Shin", leftThigh.tail.copy(), Vec3(0f, -0.36f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Left Ankle", Vec3(0f, -0.36f, 0f), Vec3(0.08f, -0.04f, 0.10f), rig.bones.lastIndex)
+
+        val rightThigh = createRigBone(rig, "Right Thigh", Vec3(0.10f, -0.02f, 0f), Vec3(0f, -0.38f, 0f), 0)
+        createRigBone(rig, "Right Shin", rightThigh.tail.copy(), Vec3(0f, -0.36f, 0f), rig.bones.lastIndex)
+        createRigBone(rig, "Right Ankle", Vec3(0f, -0.36f, 0f), Vec3(-0.08f, -0.04f, 0.10f), rig.bones.lastIndex)
+
+        selectedId = pelvis.proxyNodeId
+        selectedHelperId = null
+        pushSceneToRenderer()
+        toast("Esqueleto humano básico creado. Vincula una malla y calcula sus pesos.")
+        openEditor("Rig")
     }
 
     private fun addBone(recordHistory: Boolean = true) {
