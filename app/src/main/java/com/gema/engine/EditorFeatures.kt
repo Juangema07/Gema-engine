@@ -1077,10 +1077,12 @@ object MeshEditing {
         val hasTangents = mesh.tangents0.size == sourceCount
         val hasJoints = mesh.joints0.size == sourceCount
         val hasWeights = mesh.weights0.size == sourceCount
-        val midpoint = appendInterpolatedVertex(
-            mesh, edge.first, edge.second, amount.coerceIn(0.1f, 0.9f),
-            hasUvs, hasTangents, hasJoints, hasWeights
-        )
+        val midpointByFace = adjacent.associate { face ->
+            face.faceIndex to appendInterpolatedVertex(
+                mesh, face.startIndex, face.endIndex, amount.coerceIn(0.1f, 0.9f),
+                hasUvs, hasTangents, hasJoints, hasWeights
+            )
+        }
         val affected = adjacent.map { it.faceIndex }.toSet()
         val next = mutableListOf<Int>()
         for (face in 0 until source.size / 3) {
@@ -1092,6 +1094,7 @@ object MeshEditing {
                 continue
             }
             val hit = adjacent.first { it.faceIndex == face }
+            val midpoint = midpointByFace[face] ?: return false
             next.add(hit.startIndex); next.add(midpoint); next.add(hit.thirdIndex)
             next.add(midpoint); next.add(hit.endIndex); next.add(hit.thirdIndex)
         }
