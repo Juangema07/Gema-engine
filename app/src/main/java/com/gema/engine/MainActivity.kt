@@ -2720,6 +2720,11 @@ class MainActivity : Activity() {
         }
         val current = node.softBody
         panel.addView(btn(
+            if (simulating) "Ⅱ Pausar simulación" else "▶ Simular escena",
+            { togglePhysics() },
+            simulating
+        ))
+        panel.addView(btn(
             if (current == null) "＋ Activar simulación de tela" else if (current.enabled) "Tela · Simulación activa" else "Tela · Simulación pausada",
             {
                 recordUndo()
