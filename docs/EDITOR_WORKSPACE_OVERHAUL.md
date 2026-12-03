@@ -156,7 +156,7 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - A `MESH` collision shape now reads the selected node's actual indexed triangle geometry, applies its object transform and collider-local offset, and builds a static triangle surface.
 - Static mesh colliders are visible in the Physics overlay as the source mesh wireframe.
 - The Physics inspector exposes `Malla` alongside Box, Sphere and Capsule. It only allows this shape on static bodies; dynamic/kinematic bodies are directed to primitive colliders.
-- The custom solver now resolves static triangle-mesh contacts against sphere and capsule colliders, including trigger overlap handling through the existing contact pipeline.
+- The custom solver now resolves static triangle-mesh contacts against sphere, capsule and oriented-box colliders, including trigger overlap handling through the existing contact pipeline.
 - Mesh queries have an object bounds rejection and per-triangle bounds rejection before closest-point testing. The current implementation caps generated collision triangles at 20,000.
 - Mesh collision uses the actual model geometry rather than a generated bounding box. It is intentionally a static-world option; dynamic concave mesh simulation is not supported.
 - Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
@@ -173,7 +173,7 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 ### Current limitations
 - Mesh-to-mesh, mesh-to-oriented-box and dynamic concave mesh contacts are not implemented.
 - Mesh collision is triangle iteration with AABB rejection, not a BVH acceleration structure. Large levels should be simplified and profiled.
-- Triangle contacts are two-sided and sphere/capsule focused; they are not a complete replacement for a production collision library.
+- Triangle contacts are two-sided and use sphere, capsule and oriented-box narrow-phase tests; they are not a complete replacement for a production collision library.
 - The solver remains a custom lightweight Kotlin solver. It is not Chaos, PhysX, Jolt or Blender's simulation backend.
 - Soft body is still a lightweight position-based edge-constraint approximation with gravity, uniform wind, pins, a floor and bending constraints derived from shared triangle edges. Self-collision, cloth-to-mesh collision, fluid simulation and cached simulation playback are not yet implemented.
 - Fracture/destruction, particles with collision, volumetric fog/clouds, HDR environment lighting and a production shadow-map pipeline remain future systems.
