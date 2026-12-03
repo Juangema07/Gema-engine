@@ -163,13 +163,16 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - Existing face tools include triangle extrude, inset, delete, selected-face subdivision, global triangle subdivision, smoothing and normal recalculation.
 - The cloth panel exposes a bending-strength control. Bending links are derived from opposite vertices across shared triangle edges and are rebuilt when mesh topology changes.
 - Physics world gravity and solver iteration quality are now project settings saved in the native project file; older projects default to Earth gravity and eight solver iterations.
+- Added an automatic compound-box approximation for dynamic or static bodies. It partitions source triangles into up to six slices along the mesh's longest bounds axis and generates independently editable boxes from occupied slices.
+- The approximation is exposed in the Physics inspector as "Aproximar malla con 6 cajas". It adds the generated shapes without deleting existing colliders.
+- The compound-box generator is explicitly an inexpensive bounds-based approximation, not a true convex hull or V-HACD decomposition. Concave openings and thin details may be filled by the generated boxes and should be corrected in the collider inspector.
 
 ### Physics design rules drawn from engine documentation
 - Primitive shapes are preferred for moving bodies because they are cheaper and more stable.
 - Exact triangle meshes are intended for static scene geometry; dynamic concave collision should use compound primitives or a convex approximation.
 - Multiple colliders may be attached to one body to build a compound approximation.
 - Collision mesh preprocessing should remove invalid triangles and duplicate points before any future accelerated broad-phase/mesh cooking stage.
-- A proper convex decomposition (e.g. V-HACD-style) is a separate feature; this branch does not claim to implement it.
+- A proper convex decomposition (e.g. V-HACD-style) is a separate feature; this branch does not claim to implement it. The new multi-box slice approximation is not convex decomposition and may overfill concavities.
 
 ### Current limitations
 - Mesh-to-mesh, mesh-to-oriented-box and dynamic concave mesh contacts are not implemented.
