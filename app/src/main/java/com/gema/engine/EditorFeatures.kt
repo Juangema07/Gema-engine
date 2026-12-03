@@ -757,6 +757,140 @@ object MeshEditing {
         return true
     }
 
+    fun subdivide(mesh: MeshData, levels: Int = 1): Boolean {
+        val requestedLevels = levels.coerceIn(1, 2)
+        val initialIndices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.count() else mesh.triangleIndices.count()
+        val initialFaces = initialIndices / 3
+        val faceMultiplier = if (requestedLevels == 2) 16L else 4L
+        val conservativeVertexGrowth = initialFaces.toLong() * if (requestedLevels == 2) 15L else 3L
+        // Preflight both levels so a refused second level never leaves a half-applied edit.
+        if (initialFaces.toLong() * faceMultiplier > 180_000L ||
+            mesh.positions.size.toLong() + conservativeVertexGrowth > 250_000L) return false
+        repeat(requestedLevels) {
+            val sourceIndices = if (mesh.triangleIndices.isEmpty())
+                mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+            val faceCount = sourceIndices.size / 3
+            if (faceCount == 0 || faceCount * 4 > 180_000) return false
+            if (mesh.positions.size + faceCount * 3 > 250_000) return false
+
+            val oldCount = mesh.positions.size
+            val hasUvs = mesh.texCoords0.size == oldCount
+            val hasTangents = mesh.tangents0.size == oldCount
+            val hasJoints = mesh.joints0.size == oldCount
+            val hasWeights = mesh.weights0.size == oldCount
+
+            data class VertexKey(
+                val x: Long, val y: Long, val z: Long,
+                val u: Long, val v: Long
+            )
+            data class EdgeKey(val first: VertexKey, val second: VertexKey)
+
+            val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+            fun vertexKey(index: Int): VertexKey {
+                val p = mesh.positions[index]
+                val uv = if (hasUvs) mesh.texCoords0[index] else Vec2()
+                return VertexKey(
+                    kotlin.math.round(p.x / tolerance).toLong(),
+                    kotlin.math.round(p.y / tolerance).toLong(),
+                    kotlin.math.round(p.z / tolerance).toLong(),
+                    kotlin.math.round(uv.x * 100000f).toLong(),
+                    kotlin.math.round(uv.y * 100000f).toLong()
+                )
+            }
+            fun edgeKey(a: Int, b: Int): EdgeKey {
+                val ka = vertexKey(a)
+                val kb = vertexKey(b)
+                val compare = compareValuesBy(
+                    ka, kb,
+                    { it.x }, { it.y }, { it.z }, { it.u }, { it.v }
+                )
+                return if (compare <= 0) EdgeKey(ka, kb) else EdgeKey(kb, ka)
+            }
+
+            val midpointIndices = linkedMapOf<EdgeKey, Int>()
+            val outputIndices = ArrayList<Int>(faceCount * 12)
+
+            fun midpoint(a: Int, b: Int): Int {
+                val key = edgeKey(a, b)
+                midpointIndices[key]?.let { return it }
+
+                val pa = mesh.positions[a]
+                val pb = mesh.positions[b]
+                val result = mesh.positions.size
+                mesh.positions.add(Vec3(
+                    (pa.x + pb.x) * 0.5f,
+                    (pa.y + pb.y) * 0.5f,
+                    (pa.z + pb.z) * 0.5f
+                ))
+                if (hasUvs) {
+                    val ua = mesh.texCoords0[a]
+                    val ub = mesh.texCoords0[b]
+                    mesh.texCoords0.add(Vec2((ua.x + ub.x) * 0.5f, (ua.y + ub.y) * 0.5f))
+                }
+                if (hasTangents) {
+                    val ta = mesh.tangents0[a]
+                    val tb = mesh.tangents0[b]
+                    val tangent = Vec3(ta.x + tb.x, ta.y + tb.y, ta.z + tb.z)
+                    val length = kotlin.math.sqrt(tangent.x*tangent.x + tangent.y*tangent.y + tangent.z*tangent.z)
+                        .coerceAtLeast(0.000001f)
+                    mesh.tangents0.add(Vec4(
+                        tangent.x / length, tangent.y / length, tangent.z / length,
+                        if (ta.w + tb.w >= 0f) 1f else -1f
+                    ))
+                }
+                if (hasJoints && hasWeights) {
+                    val combined = linkedMapOf<Int, Float>()
+                    fun addInfluences(vertex: Int) {
+                        val joints = mesh.joints0[vertex]
+                        val weights = mesh.weights0[vertex]
+                        val values = floatArrayOf(weights.x, weights.y, weights.z, weights.w)
+                        for (slot in 0 until minOf(4, joints.size)) {
+                            if (values[slot] > 0f) {
+                                combined[joints[slot]] = (combined[joints[slot]] ?: 0f) + values[slot] * 0.5f
+                            }
+                        }
+                    }
+                    addInfluences(a)
+                    addInfluences(b)
+                    val strongest = combined.entries.sortedByDescending { it.value }.take(4)
+                    val total = strongest.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(0.000001f)
+                    val jointSlots = IntArray(4)
+                    val weightSlots = FloatArray(4)
+                    strongest.forEachIndexed { slot, influence ->
+                        jointSlots[slot] = influence.key
+                        weightSlots[slot] = influence.value / total
+                    }
+                    mesh.joints0.add(jointSlots)
+                    mesh.weights0.add(Vec4(weightSlots[0], weightSlots[1], weightSlots[2], weightSlots[3]))
+                }
+                midpointIndices[key] = result
+                return result
+            }
+
+            for (face in 0 until faceCount) {
+                val offset = face * 3
+                val a = sourceIndices[offset]
+                val b = sourceIndices[offset + 1]
+                val d = sourceIndices[offset + 2]
+                if (a !in 0 until oldCount || b !in 0 until oldCount || d !in 0 until oldCount) continue
+                val ab = midpoint(a, b)
+                val bd = midpoint(b, d)
+                val da = midpoint(d, a)
+                outputIndices.add(a); outputIndices.add(ab); outputIndices.add(da)
+                outputIndices.add(ab); outputIndices.add(b); outputIndices.add(bd)
+                outputIndices.add(da); outputIndices.add(bd); outputIndices.add(d)
+                outputIndices.add(ab); outputIndices.add(bd); outputIndices.add(da)
+            }
+
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(outputIndices)
+            mesh.normals.clear()
+            recalculateNormals(mesh)
+        }
+        return true
+    }
+
     fun recalculateNormals(mesh: MeshData) {
         val indices=if(mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
         val normals=MutableList(mesh.positions.size) { Vec3() }
