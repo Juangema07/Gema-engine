@@ -1031,7 +1031,7 @@ object MeshFactory {
         val stride = longitude + 1
         rings.forEach { (y, radius) ->
             for (segment in 0..longitude) {
-                val angle = 2.0 * Math.PI * segment / longitude
+                val angle = -Math.PI + 2.0 * Math.PI * segment / longitude
                 mesh.positions.add(
                     Vec3(
                         (radius * kotlin.math.cos(angle)).toFloat(),
