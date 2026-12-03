@@ -535,6 +535,131 @@ private class SceneHelperOverlay(
     }
 }
 
+private data class PhysicsColliderMarker(
+    val transform: Transform,
+    val collider: PhysicsCollider,
+    val selected: Boolean
+)
+
+private class PhysicsColliderOverlay(
+    context: android.content.Context,
+    private val markerProvider: () -> List<PhysicsColliderMarker>,
+    private val projector: (Vec3, Float, Float) -> Pair<Float, Float>?
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.35f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun rotate(value: Vec3, rotation: Vec3): Vec3 {
+        val rx = Math.toRadians(rotation.x.toDouble())
+        val ry = Math.toRadians(rotation.y.toDouble())
+        val rz = Math.toRadians(rotation.z.toDouble())
+        val y1 = value.y * kotlin.math.cos(rx).toFloat() - value.z * kotlin.math.sin(rx).toFloat()
+        val z1 = value.y * kotlin.math.sin(rx).toFloat() + value.z * kotlin.math.cos(rx).toFloat()
+        val x2 = value.x * kotlin.math.cos(ry).toFloat() + z1 * kotlin.math.sin(ry).toFloat()
+        val z2 = -value.x * kotlin.math.sin(ry).toFloat() + z1 * kotlin.math.cos(ry).toFloat()
+        return Vec3(
+            x2 * kotlin.math.cos(rz).toFloat() - y1 * kotlin.math.sin(rz).toFloat(),
+            x2 * kotlin.math.sin(rz).toFloat() + y1 * kotlin.math.cos(rz).toFloat(),
+            z2
+        )
+    }
+
+    private fun world(marker: PhysicsColliderMarker, local: Vec3): Vec3 {
+        val t = marker.transform
+        val scaled = Vec3(
+            local.x * t.scale.x,
+            local.y * t.scale.y,
+            local.z * t.scale.z
+        )
+        return t.position + rotate(scaled, t.rotationEuler)
+    }
+
+    private fun drawLine(canvas: Canvas, marker: PhysicsColliderMarker, a: Vec3, b: Vec3) {
+        val first = projector(world(marker, a), width.toFloat(), height.toFloat()) ?: return
+        val second = projector(world(marker, b), width.toFloat(), height.toFloat()) ?: return
+        canvas.drawLine(first.first, first.second, second.first, second.second, paint)
+    }
+
+    private fun drawCircle(canvas: Canvas, marker: PhysicsColliderMarker, center: Vec3, radius: Float, plane: Int) {
+        val steps = 20
+        var previous: Vec3? = null
+        for (index in 0..steps) {
+            val angle = 2.0 * Math.PI * index / steps
+            val cosine = kotlin.math.cos(angle).toFloat() * radius
+            val sine = kotlin.math.sin(angle).toFloat() * radius
+            val point = when (plane) {
+                0 -> Vec3(center.x + cosine, center.y + sine, center.z)
+                1 -> Vec3(center.x + cosine, center.y, center.z + sine)
+                else -> Vec3(center.x, center.y + cosine, center.z + sine)
+            }
+            previous?.let { drawLine(canvas, marker, it, point) }
+            previous = point
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        markerProvider().forEach { marker ->
+            val collider = marker.collider
+            if (!collider.enabled) return@forEach
+            paint.color = when {
+                collider.isTrigger -> 0xffffc15d.toInt()
+                marker.selected -> 0xffffa34a.toInt()
+                else -> 0xff7ed0a0.toInt()
+            }
+            val center = collider.center
+            when (collider.shape.uppercase()) {
+                "SPHERE" -> {
+                    drawCircle(canvas, marker, center, collider.radius, 0)
+                    drawCircle(canvas, marker, center, collider.radius, 1)
+                    drawCircle(canvas, marker, center, collider.radius, 2)
+                }
+                "CAPSULE" -> {
+                    val radius = collider.radius
+                    val halfSegment = ((collider.height * 0.5f) - radius).coerceAtLeast(0f)
+                    val top = Vec3(center.x, center.y + halfSegment, center.z)
+                    val bottom = Vec3(center.x, center.y - halfSegment, center.z)
+                    drawCircle(canvas, marker, top, radius, 1)
+                    drawCircle(canvas, marker, bottom, radius, 1)
+                    for (step in 0 until 12) {
+                        val angle = 2.0 * Math.PI * step / 12.0
+                        val x = kotlin.math.cos(angle).toFloat() * radius
+                        val z = kotlin.math.sin(angle).toFloat() * radius
+                        drawLine(
+                            canvas, marker,
+                            Vec3(center.x + x, center.y - halfSegment, center.z + z),
+                            Vec3(center.x + x, center.y + halfSegment, center.z + z)
+                        )
+                    }
+                }
+                else -> {
+                    val h = collider.size * 0.5f
+                    val corners = listOf(
+                        Vec3(center.x-h.x,center.y-h.y,center.z-h.z),
+                        Vec3(center.x+h.x,center.y-h.y,center.z-h.z),
+                        Vec3(center.x+h.x,center.y-h.y,center.z+h.z),
+                        Vec3(center.x-h.x,center.y-h.y,center.z+h.z),
+                        Vec3(center.x-h.x,center.y+h.y,center.z-h.z),
+                        Vec3(center.x+h.x,center.y+h.y,center.z-h.z),
+                        Vec3(center.x+h.x,center.y+h.y,center.z+h.z),
+                        Vec3(center.x-h.x,center.y+h.y,center.z+h.z)
+                    )
+                    val edges = arrayOf(
+                        0 to 1, 1 to 2, 2 to 3, 3 to 0,
+                        4 to 5, 5 to 6, 6 to 7, 7 to 4,
+                        0 to 4, 1 to 5, 2 to 6, 3 to 7
+                    )
+                    edges.forEach { (a, b) -> drawLine(canvas, marker, corners[a], corners[b]) }
+                }
+            }
+        }
+    }
+}
+
 private class KeyframeLaneView(
     context: android.content.Context,
     private val keyTimes: List<Float>,
@@ -666,6 +791,7 @@ class MainActivity : Activity() {
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
     private var helperOverlayView: SceneHelperOverlay? = null
+    private var physicsOverlayView: PhysicsColliderOverlay? = null
     private var selectedHelperId: String? = null
     private lateinit var sceneTree: LinearLayout
     private lateinit var sceneDock: LinearLayout
