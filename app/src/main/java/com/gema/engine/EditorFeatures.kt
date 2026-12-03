@@ -1073,6 +1073,7 @@ object MeshFactory {
             "SPHERE" -> sphere()
             "CAPSULE" -> capsule()
             "PLANE" -> plane()
+            "CLOTH" -> clothGrid()
             "CYLINDER" -> cylinder(false)
             "CONE" -> cylinder(true)
             "TORUS" -> torus()
@@ -1199,6 +1200,40 @@ object MeshFactory {
         )
         val ix = intArrayOf(0,1,2,0,2,3,4,6,5,4,7,6,0,4,5,0,5,1,3,2,6,3,6,7,1,5,6,1,6,2,0,3,7,0,7,4)
         return meshFromTriangles(ix.map { p[it] })
+    }
+
+    private fun clothGrid(rows: Int = 16, columns: Int = 16): MeshData {
+        val rowCount = rows.coerceIn(2, 64)
+        val columnCount = columns.coerceIn(2, 64)
+        val mesh = MeshData()
+        for (row in 0 until rowCount) {
+            val v = row.toFloat() / (rowCount - 1)
+            for (column in 0 until columnCount) {
+                val u = column.toFloat() / (columnCount - 1)
+                mesh.positions.add(Vec3(
+                    -1f + 2f * u,
+                    1.5f - 3f * v,
+                    0f
+                ))
+                mesh.texCoords0.add(Vec2(u, v))
+            }
+        }
+        for (row in 0 until rowCount - 1) {
+            for (column in 0 until columnCount - 1) {
+                val a = row * columnCount + column
+                val b = a + 1
+                val d = (row + 1) * columnCount + column
+                val e = d + 1
+                mesh.triangleIndices.add(a)
+                mesh.triangleIndices.add(b)
+                mesh.triangleIndices.add(e)
+                mesh.triangleIndices.add(a)
+                mesh.triangleIndices.add(e)
+                mesh.triangleIndices.add(d)
+            }
+        }
+        MeshEditing.recalculateNormals(mesh)
+        return mesh
     }
 
     fun plane(): MeshData = meshFromTriangles(listOf(
