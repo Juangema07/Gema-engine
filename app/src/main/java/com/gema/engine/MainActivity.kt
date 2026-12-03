@@ -1546,6 +1546,45 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s:SeekBar?) { saveAutosave() }
             })
         })
+        val layerActions = LinearLayout(this)
+        layerActions.addView(btn(if (layer.visible) "Ocultar capa" else "Mostrar capa", {
+            recordUndo()
+            layer.visible = !layer.visible
+            saveAutosave()
+            openEditor("2D")
+        }))
+        layerActions.addView(btn("Renombrar", {
+            val nameInput = EditText(this).apply { setText(layer.name); selectAll() }
+            AlertDialog.Builder(this).setTitle("Renombrar capa")
+                .setView(nameInput)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar") { _, _ ->
+                    val newName = nameInput.text.toString().trim()
+                    if (newName.isNotEmpty()) {
+                        recordUndo()
+                        layer.name = newName
+                        saveAutosave()
+                        openEditor("2D")
+                    } else toast("Escribe un nombre para la capa.")
+                }.show()
+        }))
+        layerActions.addView(btn("Eliminar capa", {
+            if (project.layers2D.size <= 1) {
+                toast("El proyecto debe conservar al menos una capa.")
+            } else {
+                AlertDialog.Builder(this).setTitle("Eliminar capa")
+                    .setMessage("Se eliminarán los trazos de esta capa del proyecto.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Eliminar") { _, _ ->
+                        recordUndo()
+                        project.layers2D.removeAt(active2DLayerIndex)
+                        active2DLayerIndex = active2DLayerIndex.coerceAtMost(project.layers2D.lastIndex)
+                        saveAutosave()
+                        openEditor("2D")
+                    }.show()
+            }
+        }))
+        panel.addView(layerActions)
         val colors = LinearLayout(this)
         listOf(0xfff1f5fa.toInt(), 0xff55c7ed.toInt(), 0xffffa45b.toInt(), 0xff62d6a1.toInt(), 0xffe76f8a.toInt()).forEach { color ->
             val swatch = btn("●", { sketch.setPenColor(color) })
