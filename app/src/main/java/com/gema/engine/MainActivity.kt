@@ -2096,8 +2096,18 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(text(title, 10f, MUTED), LinearLayout.LayoutParams(dp(60), dp(36)))
         listOf("X","Y","Z").forEachIndexed { axis, name ->
-            row.addView(btn(name + "−", { update(axis, -1f); pushSceneToRenderer(); openEditor("Transform") }))
-            row.addView(btn(name + "+", { update(axis, 1f); pushSceneToRenderer(); openEditor("Transform") }))
+            row.addView(btn(name + "−", {
+                recordUndo()
+                update(axis, -1f)
+                pushSceneToRenderer()
+                openEditor("Transform")
+            }))
+            row.addView(btn(name + "+", {
+                recordUndo()
+                update(axis, 1f)
+                pushSceneToRenderer()
+                openEditor("Transform")
+            }))
         }
         panel.addView(row)
     }
@@ -2118,7 +2128,10 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Transformación avanzada").setView(box)
             .setNegativeButton("Cancelar", null).setPositiveButton("Aplicar") { _, _ ->
                 recordUndo()
-                val v = fields.map { it.text.toString().toFloatOrNull() ?: 0f }
+                val v = fields.mapIndexed { index, field ->
+                    field.text.toString().toFloatOrNull()
+                        ?.takeIf { it.isFinite() } ?: values[index]
+                }
                 node.transform.position = Vec3(v[0],v[1],v[2])
                 node.transform.rotationEuler = Vec3(v[3],v[4],v[5])
                 node.transform.scale = Vec3(v[6].coerceAtLeast(0.01f),v[7].coerceAtLeast(0.01f),v[8].coerceAtLeast(0.01f))
