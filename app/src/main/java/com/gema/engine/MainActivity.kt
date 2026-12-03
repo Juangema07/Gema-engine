@@ -499,6 +499,10 @@ class MainActivity : Activity() {
     private var selectedVertexIndex = 0
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
+    private var meshMultiSelectEnabled = false
+    private val selectedVertexIndices = linkedSetOf<Int>()
+    private val selectedEdgeIndices = linkedSetOf<Int>()
+    private val selectedFaceIndices = linkedSetOf<Int>()
     private var playing = false
     private var simulating = false
     private var currentTime = 0f
@@ -528,6 +532,7 @@ class MainActivity : Activity() {
     private val externalAssets = linkedMapOf<String, ByteArray>()
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
+    private var meshSelectionOverlayView: MeshSelectionOverlayView? = null
 
     private val frameLoop = object : Runnable {
         override fun run() {
@@ -796,6 +801,7 @@ class MainActivity : Activity() {
         selectedVertexIndex = 0
         selectedEdgeIndex = 0
         selectedFaceIndex = 0
+        clearMeshComponentSelection()
         currentTime = 0f
         externalAssets.clear()
         importedNodeIds.clear()
@@ -1511,15 +1517,62 @@ class MainActivity : Activity() {
             selectedVertexIndex = 0
             selectedEdgeIndex = 0
             selectedFaceIndex = 0
+            clearMeshComponentSelection()
             openEditor("Transform")
         }, meshEditMode))
         if (meshEditMode) {
             val mesh = node.mesh ?: MeshFactory.create("CUBE").also { node.mesh = it }
             val selectionRow=LinearLayout(this)
-            selectionRow.addView(btn("Vértices", { meshSelectionMode="VERTEX"; openEditor("Transform") },meshSelectionMode=="VERTEX"))
-            selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
-            selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; openEditor("Transform") },meshSelectionMode=="FACE"))
+            selectionRow.addView(btn("Vértices", {
+                meshSelectionMode="VERTEX"; clearMeshComponentSelection(); openEditor("Transform")
+            },meshSelectionMode=="VERTEX"))
+            selectionRow.addView(btn("Aristas", {
+                meshSelectionMode="EDGE"; clearMeshComponentSelection(); openEditor("Transform")
+            },meshSelectionMode=="EDGE"))
+            selectionRow.addView(btn("Caras", {
+                meshSelectionMode="FACE"; clearMeshComponentSelection(); openEditor("Transform")
+            },meshSelectionMode=="FACE"))
             panel.addView(selectionRow)
+
+            val multiRow = LinearLayout(this)
+            multiRow.addView(btn(
+                if (meshMultiSelectEnabled) "● Selección múltiple" else "Selección única",
+                {
+                    meshMultiSelectEnabled = !meshMultiSelectEnabled
+                    selectedVertexIndices.clear()
+                    selectedEdgeIndices.clear()
+                    selectedFaceIndices.clear()
+                    if (meshMultiSelectEnabled) {
+                        when (meshSelectionMode) {
+                            "VERTEX" -> selectedVertexIndices.add(selectedVertexIndex)
+                            "EDGE" -> selectedEdgeIndices.add(selectedEdgeIndex)
+                            "FACE" -> selectedFaceIndices.add(selectedFaceIndex)
+                        }
+                    }
+                    meshSelectionOverlayView?.invalidate()
+                    openEditor("Transform")
+                },
+                meshMultiSelectEnabled
+            ))
+            multiRow.addView(btn("Limpiar selección", {
+                selectedVertexIndices.clear()
+                selectedEdgeIndices.clear()
+                selectedFaceIndices.clear()
+                meshSelectionOverlayView?.invalidate()
+                openEditor("Transform")
+            }))
+            panel.addView(multiRow)
+            val currentSelectionCount = when (meshSelectionMode) {
+                "VERTEX" -> selectedVertexIndices.size
+                "EDGE" -> selectedEdgeIndices.size
+                else -> selectedFaceIndices.size
+            }
+            panel.addView(text(
+                if (meshMultiSelectEnabled) "Componentes seleccionados: " + currentSelectionCount
+                else "Modo de selección individual · toca un componente del modelo",
+                10f, ACCENT, true
+            ))
+
             if(meshSelectionMode=="VERTEX") {
                 selectedVertexIndex = selectedVertexIndex.coerceIn(0, (mesh.positions.size - 1).coerceAtLeast(0))
                 val vertex = mesh.positions.getOrNull(selectedVertexIndex)
@@ -1536,15 +1589,48 @@ class MainActivity : Activity() {
                     row.addView(btn("Z−", { recordUndo(); vertex.z -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
                     row.addView(btn("Z+", { recordUndo(); vertex.z += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
                     panel.addView(row)
-                    panel.addView(btn("Eliminar vértice seleccionado", {
-                        recordUndo()
-                        if(MeshEditing.deleteVertex(mesh,selectedVertexIndex)) {
-                            selectedVertexIndex=selectedVertexIndex.coerceAtMost(mesh.positions.lastIndex.coerceAtLeast(0))
-                            pushSceneToRenderer()
-                            toast("Vértice eliminado y caras conectadas retiradas")
-                            openEditor("Transform")
+                    if (meshMultiSelectEnabled && selectedVertexIndices.isNotEmpty()) {
+                        val moveRow = LinearLayout(this)
+                        listOf("X−", "X+", "Y−", "Y+", "Z−", "Z+").forEachIndexed { index, label ->
+                            moveRow.addView(btn(label, {
+                                val axis = index / 2
+                                val amount = if (index % 2 == 0) -0.1f else 0.1f
+                                recordUndo()
+                                selectedVertexIndices.filter { it in mesh.positions.indices }.forEach { vertexIndex ->
+                                    val point = mesh.positions[vertexIndex]
+                                    when (axis) {
+                                        0 -> point.x += amount
+                                        1 -> point.y += amount
+                                        else -> point.z += amount
+                                    }
+                                }
+                                pushSceneToRenderer()
+                                openEditor("Transform")
+                            }))
                         }
-                    }))
+                        panel.addView(text("Mover todos los vértices seleccionados", 10f, MUTED))
+                        panel.addView(moveRow)
+                    }
+                    panel.addView(btn(
+                        if (meshMultiSelectEnabled && selectedVertexIndices.size > 1)
+                            "Eliminar " + selectedVertexIndices.size + " vértices seleccionados"
+                        else "Eliminar vértice seleccionado",
+                        {
+                            val targets = if (meshMultiSelectEnabled && selectedVertexIndices.isNotEmpty())
+                                selectedVertexIndices.toSet() else setOf(selectedVertexIndex)
+                            recordUndo()
+                            if (MeshEditing.deleteVertices(mesh, targets)) {
+                                clearMeshComponentSelection()
+                                selectedVertexIndex = selectedVertexIndex.coerceAtMost(mesh.positions.lastIndex.coerceAtLeast(0))
+                                selectedEdgeIndex = 0
+                                selectedFaceIndex = 0
+                                pushSceneToRenderer()
+                                saveAutosave()
+                                toast("Vértices seleccionados eliminados")
+                                openEditor("Transform")
+                            } else toast("No hay vértices válidos para eliminar.")
+                        }
+                    ))
                 }
             } else if(meshSelectionMode=="EDGE") {
                 val edges=MeshEditing.uniqueEdges(mesh)
@@ -1568,6 +1654,21 @@ class MainActivity : Activity() {
                         }
                     },true))
                     panel.addView(navigation)
+                    if (meshMultiSelectEnabled && selectedEdgeIndices.isNotEmpty()) {
+                        panel.addView(btn("Fusionar " + selectedEdgeIndices.size + " aristas seleccionadas", {
+                            recordUndo()
+                            if (MeshEditing.mergeEdges(mesh, selectedEdgeIndices.toSet())) {
+                                clearMeshComponentSelection()
+                                selectedEdgeIndex = 0
+                                selectedVertexIndex = 0
+                                selectedFaceIndex = 0
+                                pushSceneToRenderer()
+                                saveAutosave()
+                                toast("Aristas seleccionadas fusionadas")
+                                openEditor("Transform")
+                            } else toast("No se pudieron fusionar esas aristas.")
+                        }, true))
+                    }
                     panel.addView(text("Mover ambos extremos de la arista",10f,MUTED))
                     val moveEdge=LinearLayout(this)
                     listOf("X","Y","Z").forEachIndexed { axis,label ->
@@ -1615,6 +1716,24 @@ class MainActivity : Activity() {
                         }
                     }))
                     panel.addView(faceRow)
+                    if (meshMultiSelectEnabled && selectedFaceIndices.isNotEmpty()) {
+                        panel.addView(btn("Eliminar " + selectedFaceIndices.size + " caras seleccionadas", {
+                            val removedCount = selectedFaceIndices.size
+                            recordUndo()
+                            if (MeshEditing.deleteTriangles(mesh, selectedFaceIndices.toSet())) {
+                                clearMeshComponentSelection()
+                                selectedFaceIndex = selectedFaceIndex.coerceAtMost(
+                                    (faceCount - removedCount - 1).coerceAtLeast(0)
+                                )
+                                selectedVertexIndex = 0
+                                selectedEdgeIndex = 0
+                                pushSceneToRenderer()
+                                saveAutosave()
+                                toast("Caras seleccionadas eliminadas")
+                                openEditor("Transform")
+                            } else toast("No hay caras válidas para eliminar.")
+                        }, true))
+                    }
                 }
             }
             val topologyRow=LinearLayout(this)
@@ -1654,7 +1773,7 @@ class MainActivity : Activity() {
                 recordUndo(); MeshEditing.flipNormals(mesh); pushSceneToRenderer(); toast("Normales invertidas")
             }))
             panel.addView(topologyRow)
-            panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir e inset. Aún faltan bevel, cortes de bucle y selección múltiple.",10f,MUTED))
+            panel.addView(text("Selección múltiple en viewport, movimiento por conjunto, borrado de varios vértices/caras y fusión de aristas. Bevel y cortes de bucle quedan para la siguiente fase.",10f,MUTED))
         }
     }
 
