@@ -120,6 +120,7 @@ private class SketchCanvasView(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                current?.let { layer.strokes.remove(it) }
                 current = null
                 invalidate()
                 return true
