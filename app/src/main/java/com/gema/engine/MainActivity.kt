@@ -5513,10 +5513,15 @@ private class GemaRenderer : GLSurfaceView.Renderer {
 
     private fun setFrameUniforms(shader:Int,frame:CameraFrame) {
         setVec3(GLES20.glGetUniformLocation(shader,"uCameraPosition"),frame.eye)
+        val lightLimit = when (effects.quality.uppercase()) {
+            "LOW" -> 1
+            "HIGH" -> 4
+            else -> 2
+        }
         val activeLights = when {
             !sceneLightsEnabled -> emptyList()
-            viewportShading == "RENDERED" -> lights.take(4)
-            else -> studioPreviewLights
+            viewportShading == "RENDERED" -> lights.take(lightLimit)
+            else -> studioPreviewLights.take(lightLimit)
         }
         val positions=FloatArray(12)
         val colors=FloatArray(12)
@@ -5545,10 +5550,10 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         if(typeLocation>=0 && activeLights.isNotEmpty()) GLES20.glUniform1fv(typeLocation,activeLights.size,types,0)
         val usePostEffects = viewportShading == "RENDERED"
         setFloat(GLES20.glGetUniformLocation(shader,"uFogEnabled"),if(usePostEffects && effects.fog) 1f else 0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uFogDensity"),0.025f)
-        setVec3(GLES20.glGetUniformLocation(shader,"uFogColor"),Vec3(0.32f,0.32f,0.32f))
+        setFloat(GLES20.glGetUniformLocation(shader,"uFogDensity"),effects.fogDensity.coerceIn(0f,0.25f))
+        setVec3(GLES20.glGetUniformLocation(shader,"uFogColor"),effects.fogColor)
         setFloat(GLES20.glGetUniformLocation(shader,"uVignetteEnabled"),if(usePostEffects && effects.vignette) 1f else 0f)
-        setFloat(GLES20.glGetUniformLocation(shader,"uVignetteStrength"),0.55f)
+        setFloat(GLES20.glGetUniformLocation(shader,"uVignetteStrength"),effects.vignetteStrength.coerceIn(0f,1f))
         val viewport=GLES20.glGetUniformLocation(shader,"uViewport")
         if(viewport>=0) GLES20.glUniform2f(viewport,viewportWidth,viewportHeight)
     }
