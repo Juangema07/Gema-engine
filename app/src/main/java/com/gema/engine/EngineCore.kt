@@ -1711,6 +1711,80 @@ class PhysicsWorld(
 
     companion object {
         /** Build a separate primitive collider from a mesh's bounds; it remains editable independently afterward. */
+        /**
+         * Builds a lightweight compound approximation from the source mesh.
+         * Triangles are binned along the longest bounds axis and each occupied
+         * bin becomes an independently editable box. This is not convex decomposition.
+         */
+        fun autoFitCompoundBoxes(
+            mesh: MeshData,
+            maxParts: Int = 6,
+            namePrefix: String = "Auto Hull"
+        ): List<PhysicsCollider> {
+            if (mesh.positions.size < 3) return emptyList()
+            val partCount = maxParts.coerceIn(1, 12)
+            var minX = Float.POSITIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY
+            var minZ = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            var maxZ = Float.NEGATIVE_INFINITY
+            mesh.positions.forEach { point ->
+                minX = minOf(minX, point.x); minY = minOf(minY, point.y); minZ = minOf(minZ, point.z)
+                maxX = maxOf(maxX, point.x); maxY = maxOf(maxY, point.y); maxZ = maxOf(maxZ, point.z)
+            }
+            val extents = floatArrayOf(maxX - minX, maxY - minY, maxZ - minZ)
+            val axis = extents.indices.maxByOrNull { extents[it] } ?: 0
+            val minimum = floatArrayOf(minX, minY, minZ)[axis]
+            val span = extents[axis].coerceAtLeast(0.0001f)
+            val buckets = Array(partCount) { mutableListOf<Int>() }
+            val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+                else mesh.triangleIndices
+            if (indices.size >= 3) {
+                for (offset in indices.indices step 3) {
+                    if (offset + 2 >= indices.size) break
+                    val tri = intArrayOf(indices[offset], indices[offset + 1], indices[offset + 2])
+                    if (tri.any { it !in mesh.positions.indices }) continue
+                    val centroid = tri.map { mesh.positions[it] }.map { point ->
+                        when (axis) { 0 -> point.x; 1 -> point.y; else -> point.z }
+                    }.average().toFloat()
+                    val bucketIndex = (((centroid - minimum) / span) * partCount)
+                        .toInt().coerceIn(0, partCount - 1)
+                    buckets[bucketIndex].addAll(tri.toList())
+                }
+            } else {
+                mesh.positions.indices.forEach { vertexIndex ->
+                    val point = mesh.positions[vertexIndex]
+                    val coordinate = when (axis) { 0 -> point.x; 1 -> point.y; else -> point.z }
+                    val bucketIndex = (((coordinate - minimum) / span) * partCount)
+                        .toInt().coerceIn(0, partCount - 1)
+                    buckets[bucketIndex].add(vertexIndex)
+                }
+            }
+            return buckets.mapIndexedNotNull { partIndex, bucket ->
+                val unique = bucket.distinct()
+                if (unique.isEmpty()) return@mapIndexedNotNull null
+                var loX = Float.POSITIVE_INFINITY; var loY = Float.POSITIVE_INFINITY; var loZ = Float.POSITIVE_INFINITY
+                var hiX = Float.NEGATIVE_INFINITY; var hiY = Float.NEGATIVE_INFINITY; var hiZ = Float.NEGATIVE_INFINITY
+                unique.forEach { vertexIndex ->
+                    val point = mesh.positions[vertexIndex]
+                    loX = minOf(loX, point.x); loY = minOf(loY, point.y); loZ = minOf(loZ, point.z)
+                    hiX = maxOf(hiX, point.x); hiY = maxOf(hiY, point.y); hiZ = maxOf(hiZ, point.z)
+                }
+                val size = Vec3(
+                    (hiX - loX).coerceAtLeast(0.02f),
+                    (hiY - loY).coerceAtLeast(0.02f),
+                    (hiZ - loZ).coerceAtLeast(0.02f)
+                )
+                PhysicsCollider(
+                    name = namePrefix + " " + (partIndex + 1),
+                    shape = "BOX",
+                    center = Vec3((loX + hiX) * 0.5f, (loY + hiY) * 0.5f, (loZ + hiZ) * 0.5f),
+                    size = size
+                )
+            }
+        }
+
         fun autoFitCollider(mesh: MeshData, shape: String = "BOX", name: String = "Auto Collider"): PhysicsCollider {
             if (mesh.positions.isEmpty()) return PhysicsCollider(name = name, shape = shape)
             var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
