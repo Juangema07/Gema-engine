@@ -1650,6 +1650,19 @@ class MainActivity : Activity() {
                 }
             }
             val topologyRow=LinearLayout(this)
+            topologyRow.addView(btn("Subdividir · uniforme", {
+                recordUndo()
+                if (MeshEditing.subdivide(mesh, 1)) {
+                    selectedVertexIndex = 0
+                    selectedEdgeIndex = 0
+                    selectedFaceIndex = 0
+                    pushSceneToRenderer()
+                    toast("Subdivisión uniforme aplicada")
+                    openEditor("Transform")
+                } else {
+                    toast("No se pudo subdividir: se alcanzó el límite de geometría o la malla no es válida.")
+                }
+            }))
             topologyRow.addView(btn("Subdividir · Loop", {
                 if (!hasSharedIndexedEdges(mesh)) {
                     toast("La subdivisión Loop requiere una malla indexada con aristas compartidas y menos de 90 000 vértices estimados.")
@@ -1673,7 +1686,7 @@ class MainActivity : Activity() {
                 recordUndo(); MeshEditing.flipNormals(mesh); pushSceneToRenderer(); toast("Normales invertidas")
             }))
             panel.addView(topologyRow)
-            panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir e inset. Aún faltan bevel, cortes de bucle, subdivisión y selección múltiple.",10f,MUTED))
+            panel.addView(text("Modo malla: selección de vértices, aristas y triángulos; mover, fusionar, eliminar, extruir e inset. Aún faltan bevel, cortes de bucle y selección múltiple.",10f,MUTED))
         }
     }
 
@@ -1693,7 +1706,9 @@ class MainActivity : Activity() {
             val a = indices[i]
             val b = indices[i + 1]
             val c = indices[i + 2]
-            for (edge in listOf(edgeKey(a,b), edgeKey(b,c), edgeKey(c,a))) {
+            for ((first, second) in listOf(a to b, b to c, c to a)) {
+                if (first == second) continue
+                val edge = edgeKey(first, second)
                 edgeUses[edge] = (edgeUses[edge] ?: 0) + 1
             }
         }
