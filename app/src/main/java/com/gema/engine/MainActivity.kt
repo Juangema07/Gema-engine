@@ -571,12 +571,19 @@ private class PhysicsColliderOverlay(
 
     private fun world(marker: PhysicsColliderMarker, local: Vec3): Vec3 {
         val t = marker.transform
-        val offset = if (marker.collider.shape.equals("MESH", true))
-            rotate(local, marker.collider.rotationEuler) + marker.collider.center else local
+        val center = marker.collider.center
+        val colliderLocal = if (marker.collider.shape.equals("MESH", true)) {
+            val rotated = rotate(local, marker.collider.rotationEuler)
+            Vec3(center.x + rotated.x, center.y + rotated.y, center.z + rotated.z)
+        } else {
+            val offset = Vec3(local.x-center.x, local.y-center.y, local.z-center.z)
+            val rotated = rotate(offset, marker.collider.rotationEuler)
+            Vec3(center.x + rotated.x, center.y + rotated.y, center.z + rotated.z)
+        }
         val scaled = Vec3(
-            offset.x * t.scale.x,
-            offset.y * t.scale.y,
-            offset.z * t.scale.z
+            colliderLocal.x * t.scale.x,
+            colliderLocal.y * t.scale.y,
+            colliderLocal.z * t.scale.z
         )
         return t.position + rotate(scaled, t.rotationEuler)
     }
@@ -3097,6 +3104,15 @@ class MainActivity : Activity() {
             }
             card.addView(shapeRow)
             card.addView(btn(
+                if (collider.enabled) "Collider activado" else "Collider desactivado",
+                {
+                    recordUndo()
+                    collider.enabled = !collider.enabled
+                    openEditor("Physics")
+                },
+                collider.enabled
+            ))
+            card.addView(btn(
                 if (collider.isTrigger) "Trigger  ·  Solo detectar" else "Sólido  ·  Resolver contacto",
                 {
                     recordUndo()
@@ -3175,6 +3191,33 @@ class MainActivity : Activity() {
                 }))
             }
             card.addView(offsetRow)
+            card.addView(text(
+                "Rotación local  X %.0f°  Y %.0f°  Z %.0f°".format(
+                    collider.rotationEuler.x, collider.rotationEuler.y, collider.rotationEuler.z
+                ), 8f, MUTED
+            ))
+            val rotationRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("X", "Y", "Z").forEachIndexed { axis, axisLabel ->
+                rotationRow.addView(btn(axisLabel + "−", {
+                    recordUndo()
+                    when (axis) {
+                        0 -> collider.rotationEuler.x -= 15f
+                        1 -> collider.rotationEuler.y -= 15f
+                        else -> collider.rotationEuler.z -= 15f
+                    }
+                    openEditor("Physics")
+                }))
+                rotationRow.addView(btn(axisLabel + "+", {
+                    recordUndo()
+                    when (axis) {
+                        0 -> collider.rotationEuler.x += 15f
+                        1 -> collider.rotationEuler.y += 15f
+                        else -> collider.rotationEuler.z += 15f
+                    }
+                    openEditor("Physics")
+                }))
+            }
+            card.addView(rotationRow)
             panel.addView(card)
         }
 
