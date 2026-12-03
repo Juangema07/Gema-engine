@@ -54,6 +54,24 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 
 ### Mesh topology
 - Capsule primitive now uses an indexed ring mesh with a duplicated UV seam rather than duplicating each triangle corner. Current generated topology uses 223 control vertices and 416 triangles.
+- Mesh Edit Mode offers one- and two-level uniform triangle subdivision. Each input triangle becomes four triangles per level; UV seams remain split and skin weights are interpolated.
+- Mesh Edit Mode also offers one- and three-pass Laplacian smoothing. Coincident triangle-soup vertices are grouped geometrically so UV/material seam duplicates move together.
+- Subdivision here is not Blender's full selected-edge/quad-aware Subdivide operator, Loop subdivision or Catmull-Clark modifier stack. It uniformly subdivides the current triangle representation.
+
+### Physics and simulation
+- Physics bodies now have independent compound BOX, SPHERE and CAPSULE colliders. Each collider stores its own center, dimensions/radius/height, enabled state and trigger flag; collider settings are saved in the native project.
+- Collider primitives can be auto-fitted from mesh bounds and then edited independently. A viewport debug overlay shows box, sphere and capsule volumes.
+- Rigid bodies expose Static, Kinematic and Dynamic modes, gravity, mass, restitution, friction, linear/angular damping, collision layers and masks.
+- The solver uses a 120 Hz fixed-step accumulator with bounded substeps. It supports sphere/sphere, sphere/oriented-box, oriented-box/oriented-box (15-axis SAT), capsule/sphere, capsule/capsule and capsule/box contacts, plus a ground plane.
+- Compound body contacts support trigger overlap collection. Trigger overlaps are currently available inside the physics world; they are not yet delivered to a visual event graph or scripting callbacks.
+- Saved body-to-body constraints include Point (coincident anchors), Distance and Spring joints. Springs expose rest length, stiffness and damping.
+- A first Soft Body / Cloth mode is available for indexed meshes. The Cloth primitive creates a shared-vertex grid; users can pin its top edge or individual vertices and adjust structural stiffness, damping, gravity scale and solver iterations. The solver uses Verlet-style integration and edge-length constraints, with a ground-plane collision.
+- Soft-body rest positions and pins are stored in the native project; transient previous positions are rebuilt when a project is loaded.
+
+### Render effects
+- Fog density and color, plus vignette strength, are editable and passed into the scene shader.
+- Preview quality currently limits the shader light budget (LOW: one light, MEDIUM: two, HIGH: four).
+- Shadow maps, cascaded shadows, SSAO, bloom/exposure, HDRI skies and volumetric effects remain marked as unavailable rather than inert controls.
 
 ## Known limits — not presented as completed
 
@@ -63,7 +81,14 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
 - The renderer still has no real shadow-map pipeline, cascaded shadows, SSAO, bloom/exposure, HDRI cubemap loading, animated sky shaders, volumetric clouds/fog volumes, rain or GPU particle system.
 - The existing fog is a simple shader fog, not volumetric fog. The background toggle is a clear-color toggle.
 - MP4 encoding, video editing/timeline tracks for media and render queues are not implemented.
-- Dock resizing/drag-repositioning, full touch gesture shortcuts, advanced object-mode/edit-mode parity and a production physics solver remain future work.
+- Rigid-body contacts are still a lightweight custom solver: no angular impulses/inertia tensors, friction cones, sleeping, CCD, broad-phase acceleration structure or contact manifold stabilization. Rotated boxes use OBB SAT, but capsule/box and some degenerate contacts remain approximate. It is not a replacement for Godot Jolt, Unity PhysX or Unreal Chaos.
+- Point and distance joints constrain anchor separation only; they do not lock relative rotation. Spring joints are axial springs. Hinge/slider joints, angular limits, motors, break forces and ragdoll joint chains are not implemented.
+- Cloth/soft-body is a simple edge-spring surface solver with pins and a floor plane. It has no self-collision, collisions with other rigid bodies, bending springs, wind/aerodynamics, volume preservation, pressure, tear model, cache baking or simulation interpolation. It is not Blender's full Cloth/Soft Body or XPBD system.
+- Trigger overlaps are collected during the current physics step but are not yet exposed through a node/event/script API.
+- Soft-body transient velocity history is not persisted; reloading a native project starts from the saved current mesh with its stored rest shape and pins.
+- Laplacian smoothing can shrink geometry and is intended as a basic utility, not a feature-preserving sculpt or remeshing tool.
+- Mesh subdivision is uniform triangle subdivision; bevel, edge-loop cuts, Catmull-Clark/Loop, quad-aware edge selection and a non-destructive modifier stack are future work.
+- Dock resizing/drag-repositioning, full touch gesture shortcuts and advanced object-mode/edit-mode parity remain future work.
 - The mobile GLES renderer has a more limited feature/performance budget than desktop Blender's Eevee/Cycles or Godot's Forward+ renderer. Renderer features must be tiered by device capability rather than copied as desktop toggles.
 
 ## External references reviewed
@@ -90,6 +115,25 @@ This branch is an isolated editor refactor. It is intentionally not merged into 
   https://docs.blender.org/manual/en/4.5/render/eevee/light_settings.html
 - glTF 2.0 allows image resources to be external, data-URI embedded or stored in a GLB bufferView:
   https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
+
+- Godot stable physics introduction: separate collision objects, collision shapes, fixed-rate processing, friction/bounce and collision layers/masks:
+  https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html
+- Godot latest feature list includes static/animatable/rigid/character bodies, joints, soft bodies, ragdolls, areas, and primitive or mesh collision generation:
+  https://docs.godotengine.org/en/latest/about/list_of_features.html
+- Unreal Engine 5.9 Chaos overview: rigid-body dynamics, constraints, damping/friction, cloth, ragdolls, vehicles, physics fields and fluids:
+  https://dev.epicgames.com/documentation/unreal-engine/physics-in-unreal-engine
+- Unreal Physics Bodies reference: compound primitive collision, box/sphere/capsule and convex elements, collision responses and optional CCD:
+  https://dev.epicgames.com/documentation/unreal-engine/physics-bodies-reference-for-unreal-engine
+- Unity collider overview: collision shapes can differ from visible mesh; multiple primitive colliders form compound collision shapes:
+  https://docs.unity3d.com/es/current/Manual/CollidersOverview.html
+- Unity Rigidbody reference: kinematic state, interpolation, collision detection modes and movement constraints:
+  https://docs.unity3d.com/es/current/Manual/class-Rigidbody.html
+- Blender collision shape reference: primitive shapes are efficient and fitted from bounds; mesh-based shapes are closer to source geometry:
+  https://docs.blender.org/manual/en/latest/physics/rigid_body/properties/collisions.html
+- Blender Cloth introduction: mesh-based cloth, pinning, caches and spring families for stretch, shear and bending:
+  https://docs.blender.org/manual/en/latest/physics/cloth/introduction.html
+- Blender mesh Subdivide operator: edge/face cuts, triangle/quad behavior, smoothness and cut-count options:
+  https://docs.blender.org/manual/en/5.0/modeling/meshes/editing/edge/subdivide.html
 
 ## Verification status
 
