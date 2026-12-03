@@ -151,6 +151,7 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - Mesh collision uses the actual model geometry rather than a generated bounding box. It is intentionally a static-world option; dynamic concave mesh simulation is not supported.
 - Added a Poke Face modeling operation: a selected triangle is split into three triangles around a new center vertex, with UVs, tangents and skin influences interpolated.
 - Existing face tools include triangle extrude, inset, delete, selected-face subdivision, global triangle subdivision, smoothing and normal recalculation.
+- The cloth panel exposes a bending-strength control. Bending links are derived from opposite vertices across shared triangle edges and are rebuilt when mesh topology changes.
 
 ### Physics design rules drawn from engine documentation
 - Primitive shapes are preferred for moving bodies because they are cheaper and more stable.
@@ -164,7 +165,7 @@ No Gradle task, Android build, test suite, workflow dispatch, release or APK pub
 - Mesh collision is triangle iteration with AABB rejection, not a BVH acceleration structure. Large levels should be simplified and profiled.
 - Triangle contacts are two-sided and sphere/capsule focused; they are not a complete replacement for a production collision library.
 - The solver remains a custom lightweight Kotlin solver. It is not Chaos, PhysX, Jolt or Blender's simulation backend.
-- Soft body is still a mass/edge-constraint approximation with gravity, wind, pins and a floor. Self-collision, bending constraints, cloth-to-mesh collision, fluid simulation and cached simulation playback are not yet implemented.
+- Soft body is still a lightweight position-based edge-constraint approximation with gravity, uniform wind, pins, a floor and bending constraints derived from shared triangle edges. Self-collision, cloth-to-mesh collision, fluid simulation and cached simulation playback are not yet implemented.
 - Fracture/destruction, particles with collision, volumetric fog/clouds, HDR environment lighting and a production shadow-map pipeline remain future systems.
 
 ## Cross-engine reference map
