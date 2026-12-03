@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
@@ -1550,26 +1551,82 @@ class MainActivity : Activity() {
             "  ·  LUZ " + (if (sceneLightsEnabled) "ON" else "OFF")
     }
 
+    private fun applyImmersiveWorkspace() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                )
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && editorOpen) applyImmersiveWorkspace()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyImmersiveWorkspace()
+        gizmoView?.invalidate()
+        helperOverlayView?.invalidate()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (editorOpen && currentFocus !is EditText) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_F -> { focusSelectedObject(); return true }
+                KeyEvent.KEYCODE_G -> { transformMode = "MOVE"; updateModeButtons(); gizmoView?.invalidate(); return true }
+                KeyEvent.KEYCODE_R -> { transformMode = "ROTATE"; updateModeButtons(); gizmoView?.invalidate(); return true }
+                KeyEvent.KEYCODE_S -> { transformMode = "SCALE"; updateModeButtons(); gizmoView?.invalidate(); return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     private fun updateTabButtons() {
-        tabButtons.forEach { (name,button) ->
-            button.text = if (activeTab == name) "● " + name else name
+        tabButtons.forEach { (name, button) ->
+            val active = activeTab == name
             button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                if (activeTab == name) ACCENT else SURFACE_2))
-            button.setTextColor(if (activeTab == name) 0xff07131b.toInt() else TEXT)
+                if (active) ACCENT else SURFACE_2
+            ))
+            button.setTextColor(if (active) 0xff292929.toInt() else TEXT)
         }
     }
 
     private fun updatePrecisionButtons() {
-        if (::precisionSpaceButton.isInitialized) precisionSpaceButton.text = transformSpace
-        if (::precisionSnapButton.isInitialized) precisionSnapButton.text = if (snapEnabled) "Imán ON" else "Imán OFF"
+        if (::precisionSpaceButton.isInitialized) {
+            precisionSpaceButton.text = transformSpace
+            precisionSpaceButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                if (transformSpace == "LOCAL") ACCENT else SURFACE_2
+            ))
+            precisionSpaceButton.setTextColor(if (transformSpace == "LOCAL") 0xff292929.toInt() else TEXT)
+        }
+        if (::precisionSnapButton.isInitialized) {
+            precisionSnapButton.text = if (snapEnabled) "Imán ON" else "Imán OFF"
+            precisionSnapButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                if (snapEnabled) ACCENT else SURFACE_2
+            ))
+            precisionSnapButton.setTextColor(if (snapEnabled) 0xff292929.toInt() else TEXT)
+        }
     }
 
     private fun updateModeButtons() {
-        modeButtons.forEach { (name,button) ->
-            button.text = if (transformMode == name) "● " + name else name
+        modeButtons.forEach { (name, button) ->
+            val active = transformMode == name
             button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                if (transformMode == name) ACCENT else SURFACE_2))
-            button.setTextColor(if (transformMode == name) 0xff07131b.toInt() else TEXT)
+                if (active) ACCENT else SURFACE_2
+            ))
+            button.setTextColor(if (active) 0xff292929.toInt() else TEXT)
         }
     }
 
