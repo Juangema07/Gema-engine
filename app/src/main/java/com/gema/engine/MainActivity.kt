@@ -115,6 +115,7 @@ private class SketchCanvasView(context: android.content.Context, val layer: Laye
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                current?.let { layer.strokes.remove(it) }
                 current = null
                 invalidate()
                 return true
