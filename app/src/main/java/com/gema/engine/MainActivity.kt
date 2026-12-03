@@ -916,6 +916,9 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun requestViewportRender() {
+        if (::glView.isInitialized) glView.requestRender()
+    }
     private fun newRoot() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(BG)
         setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -1255,9 +1258,9 @@ class MainActivity : Activity() {
         val canvas = FrameLayout(this)
         glView = OrbitGLView(
             this,
-            { dx, dy -> renderer.orbit(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
-            { factor -> renderer.zoom(factor); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
-            { dx, dy -> renderer.pan(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
+            { dx, dy -> renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
+            { factor -> renderer.zoom(factor); requestViewportRender(); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
+            { dx, dy -> renderer.pan(dx, dy); requestViewportRender(); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
             { x, y, w, h ->
                 if (weightPaintMode) {
                     val vertex = renderer.pickVertex(x, y, w, h)
@@ -1317,7 +1320,9 @@ class MainActivity : Activity() {
                 gridEnabled = gridVisible
             }
             setRenderer(renderer)
-            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            // Avoid spending GPU time while the scene is idle.
+            // Playback and physics request a fresh frame whenever the scene changes.
+            renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             preserveEGLContextOnPause = true
         }
         canvas.addView(glView, FrameLayout.LayoutParams(-1, -1))
@@ -1367,6 +1372,7 @@ class MainActivity : Activity() {
             val b = btn(label, {
                 viewportShading = mode
                 renderer.applyViewportShading(mode)
+                requestViewportRender()
                 updateShadingButtons()
                 updateViewportBadge()
             }, mode == viewportShading)
@@ -1378,18 +1384,21 @@ class MainActivity : Activity() {
         val skyButton = btn(if (skyEnabled) "Fondo ON" else "Fondo OFF", {
             skyEnabled = !skyEnabled
             renderer.skyEnabled = skyEnabled
+            requestViewportRender()
             updateViewportOptionButtons()
             updateViewportBadge()
         }, skyEnabled)
         val lightsButton = btn("Luces", {
             sceneLightsEnabled = !sceneLightsEnabled
             renderer.sceneLightsEnabled = sceneLightsEnabled
+            requestViewportRender()
             updateViewportOptionButtons()
             updateViewportBadge()
         }, sceneLightsEnabled)
         val gridButton = btn("Grid", {
             gridVisible = !gridVisible
             renderer.gridEnabled = gridVisible
+            requestViewportRender()
             updateViewportOptionButtons()
             updateViewportBadge()
         }, gridVisible)
@@ -1418,6 +1427,7 @@ class MainActivity : Activity() {
                         renderer.setViewPreset(preset, target.first, target.second)
                     }
                 }
+                requestViewportRender()
                 if (activeTab == "Camera") buildPanel()
                 gizmoView?.invalidate()
                 helperOverlayView?.invalidate()
@@ -1604,6 +1614,7 @@ class MainActivity : Activity() {
         updateDockButtons()
         setContentView(root)
         glView.onResume()
+        requestViewportRender()
         applyImmersiveWorkspace()
     }
 
@@ -2147,6 +2158,7 @@ class MainActivity : Activity() {
         }
         renderer.exitCameraView()
         renderer.focusAt(target.first, target.second)
+        requestViewportRender()
         gizmoView?.invalidate()
         helperOverlayView?.invalidate()
     }
@@ -4135,11 +4147,13 @@ class MainActivity : Activity() {
         }, project.shaderMode == "GLSL"))
         panel.addView(modeRow)
         val editor=EditText(this).apply {
-            setText(project.shaderSource); textSize=11f; typeface=android.graphics.Typeface.MONOSPACE
-            setTextColor(0xffd7e7f7.toInt()); setBackgroundColor(0xff555555.toInt())
-            minLines=5; gravity=Gravity.TOP or Gravity.START; setPadding(dp(10),dp(8),dp(10),dp(8))
+            setText(project.shaderSource); textSize=12f; typeface=android.graphics.Typeface.MONOSPACE
+            setTextColor(0xffd7e7f7.toInt()); setBackgroundColor(0xff30343b.toInt())
+            minLines=8; maxLines=24; isVerticalScrollBarEnabled=true
+            gravity=Gravity.TOP or Gravity.START
+            setPadding(dp(12),dp(10),dp(12),dp(10))
         }
-        panel.addView(editor,LinearLayout.LayoutParams(-1,dp(112)))
+        panel.addView(editor,LinearLayout.LayoutParams(-1,dp(200)))
         val actions=LinearLayout(this)
         actions.addView(btn("Validar y aplicar", {
             recordUndo()
@@ -4152,6 +4166,7 @@ class MainActivity : Activity() {
             }
             glView.queueEvent {
                 val error=renderer.applyFragmentShader(glsl)
+                requestViewportRender()
                 runOnUiThread {
                     if (error==null) toast("Shader compilado y aplicado.")
                     else toast("Error GLSL: " + error)
@@ -4166,7 +4181,10 @@ class MainActivity : Activity() {
             val defaultSource = if (project.shaderMode == "GSL") ShaderLibrary.DEFAULT_GSL else ShaderLibrary.DEFAULT_FRAGMENT
             recordUndo(); editor.setText(defaultSource); project.shaderSource=defaultSource
             val glsl = if (project.shaderMode == "GSL") GslCompiler.compile(defaultSource) else defaultSource
-            glView.queueEvent { renderer.applyFragmentShader(glsl) }
+            glView.queueEvent {
+                renderer.applyFragmentShader(glsl)
+                requestViewportRender()
+            }
         }))
         panel.addView(actions)
         panel.addView(text(if (project.shaderMode == "GSL")
@@ -4953,6 +4971,7 @@ class MainActivity : Activity() {
         helperOverlayView?.invalidate()
         physicsOverlayView?.invalidate()
         gizmoView?.invalidate()
+        requestViewportRender()
     }
 
     private fun openDocument() {
@@ -5520,7 +5539,13 @@ class MainActivity : Activity() {
         if(::glView.isInitialized) glView.onPause()
         stopTasks()
     }
-    override fun onResume() { super.onResume(); if(::glView.isInitialized && editorOpen) glView.onResume() }
+    override fun onResume() {
+        super.onResume()
+        if (::glView.isInitialized && editorOpen) {
+            glView.onResume()
+            requestViewportRender()
+        }
+    }
 }
 
 private class GemaRenderer : GLSurfaceView.Renderer {
