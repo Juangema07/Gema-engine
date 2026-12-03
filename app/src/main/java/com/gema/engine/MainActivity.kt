@@ -2493,62 +2493,257 @@ class MainActivity : Activity() {
     }
 
     private fun physicsPanel() {
-        val node = selectedNode() ?: run { section("Físicas", "Selecciona un objeto"); return }
-        section("Físicas", "Gravedad, masa y respuesta básica al suelo")
+        val node = selectedNode() ?: run {
+            section("Física", "Selecciona un objeto de la escena")
+            return
+        }
+        section("Física", node.name)
+        panel.addView(text(
+            "El colisionador es independiente de la malla visible. Puedes generar primitivas desde sus límites y después editar cada volumen.",
+            8f, MUTED
+        ))
         val body = node.physics
-        panel.addView(btn(if (body == null) "Activar cuerpo físico" else "Desactivar cuerpo físico", {
-            recordUndo()
-            node.physics = if (node.physics == null) PhysicsBody() else null; openEditor("Physics")
-        }, true))
-        if (body != null) {
-            panel.addView(text("Masa: %.2f kg".format(body.mass),11f,MUTED))
-            panel.addView(SeekBar(this).apply {
-                max=100; progress=(body.mass.coerceIn(0.1f,10f)*10).toInt()
-                setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { body.mass=max(0.1f,v/10f) }
-                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                    override fun onStopTrackingTouch(s:SeekBar?) {}
-                })
-            })
-            panel.addView(text("Radio de colisión: %.2f".format(body.colliderRadius),11f,MUTED))
-            panel.addView(SeekBar(this).apply {
-                max=200; progress=(body.colliderRadius.coerceIn(0.05f,10f)*20).toInt()
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { body.colliderRadius=max(0.05f,v/20f) }
-                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                    override fun onStopTrackingTouch(s:SeekBar?) {}
-                })
-            })
-            panel.addView(text("Rebote: %.2f".format(body.restitution),11f,MUTED))
-            panel.addView(SeekBar(this).apply {
-                max=100; progress=(body.restitution*100).toInt()
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { body.restitution=v/100f }
-                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                    override fun onStopTrackingTouch(s:SeekBar?) {}
-                })
-            })
-            panel.addView(text("Fricción: %.2f".format(body.friction),11f,MUTED))
-            panel.addView(SeekBar(this).apply {
-                max=100; progress=(body.friction*100).toInt()
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean) { body.friction=v/100f }
-                    override fun onStartTrackingTouch(s:SeekBar?) { recordUndo() }
-                    override fun onStopTrackingTouch(s:SeekBar?) {}
-                })
-            })
-            panel.addView(btn("Colisionador: " + body.collisionShape, {
+        panel.addView(btn(
+            if (body == null) "＋ Añadir cuerpo físico" else "Quitar cuerpo físico",
+            {
                 recordUndo()
-                body.collisionShape=if(body.collisionShape=="SPHERE") "BOX" else "SPHERE"
-                toast("Contacto aproximado entre esferas y cajas alineadas a los ejes.")
+                if (node.physics == null) {
+                    val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+                    val collider = PhysicsWorld.autoFitCollider(mesh, "BOX", "Collider principal")
+                    node.physics = PhysicsBody(
+                        bodyType = "DYNAMIC",
+                        colliders = mutableListOf(collider)
+                    )
+                } else {
+                    node.physics = null
+                }
+                openEditor("Physics")
+            },
+            true
+        ))
+        val activeBody = node.physics ?: return
+        if (activeBody.colliders.isEmpty()) {
+            activeBody.colliders.add(
+                PhysicsCollider(
+                    name = "Collider principal",
+                    shape = activeBody.collisionShape,
+                    center = activeBody.colliderCenter.copy(),
+                    size = activeBody.colliderSize.copy(),
+                    radius = activeBody.colliderRadius,
+                    height = activeBody.colliderHeight
+                )
+            )
+        }
+
+        val bodyModes = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("STATIC" to "Estático", "KINEMATIC" to "Cinemático", "DYNAMIC" to "Dinámico").forEach { (mode, label) ->
+            bodyModes.addView(btn(label, {
+                recordUndo()
+                activeBody.bodyType = mode
+                activeBody.isStatic = mode == "STATIC"
+                openEditor("Physics")
+            }, activeBody.bodyType == mode), LinearLayout.LayoutParams(0, dp(30), 1f))
+        }
+        panel.addView(text("TIPO DE CUERPO", 8f, MUTED, true))
+        panel.addView(bodyModes)
+
+        fun addPhysicsSlider(
+            label: String,
+            value: Float,
+            maxValue: Float,
+            formatter: (Float) -> String,
+            setter: (Float) -> Unit
+        ) {
+            val valueLabel = text(formatter(value), 8f, MUTED)
+            panel.addView(valueLabel)
+            panel.addView(SeekBar(this).apply {
+                max = 100
+                progress = ((value / maxValue.coerceAtLeast(0.001f)) * 100).toInt().coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val result = maxValue * progress / 100f
+                        setter(result)
+                        valueLabel.text = formatter(result)
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) { recordUndo() }
+                    override fun onStopTrackingTouch(s: SeekBar?) { saveAutosave() }
+                })
+            })
+        }
+        addPhysicsSlider("Masa", activeBody.mass.coerceIn(0.05f, 100f), 100f,
+            { "Masa  %.2f kg".format(it.coerceAtLeast(0.05f)) }) {
+            activeBody.mass = it.coerceAtLeast(0.05f)
+        }
+        addPhysicsSlider("Rebote", activeBody.restitution, 1f,
+            { "Restitución  %.2f".format(it) }) { activeBody.restitution = it }
+        addPhysicsSlider("Fricción", activeBody.friction, 1f,
+            { "Fricción  %.2f".format(it) }) { activeBody.friction = it }
+        addPhysicsSlider("Amortiguación lineal", activeBody.linearDamping.coerceIn(0f, 5f), 5f,
+            { "Amortiguación lineal  %.2f".format(it) }) { activeBody.linearDamping = it }
+        addPhysicsSlider("Amortiguación angular", activeBody.angularDamping.coerceIn(0f, 5f), 5f,
+            { "Amortiguación angular  %.2f".format(it) }) { activeBody.angularDamping = it }
+
+        panel.addView(btn(
+            if (activeBody.useGravity) "Gravedad  ·  Activada" else "Gravedad  ·  Desactivada",
+            {
+                recordUndo()
+                activeBody.useGravity = !activeBody.useGravity
+                openEditor("Physics")
+            },
+            activeBody.useGravity
+        ))
+
+        panel.addView(text("COLISIONADORES", 8f, MUTED, true))
+        activeBody.colliders.forEachIndexed { index, collider ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(5), dp(4), dp(5), dp(4))
+                setBackgroundColor(0x22303030)
+            }
+            val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            header.addView(text((index + 1).toString() + ". " + collider.name, 8.5f, TEXT, true),
+                LinearLayout.LayoutParams(0, dp(28), 1f))
+            header.addView(btn("×", {
+                recordUndo()
+                activeBody.colliders.removeAt(index)
                 openEditor("Physics")
             }))
-            panel.addView(btn(if (body.useGravity) "Gravedad: Activada" else "Gravedad: Desactivada", { recordUndo(); body.useGravity=!body.useGravity; openEditor("Physics") }))
-            panel.addView(btn(if (body.isStatic) "Cuerpo estático" else "Cuerpo dinámico", { recordUndo(); body.isStatic=!body.isStatic; openEditor("Physics") }))
-            panel.addView(btn(if (simulating) "Ⅱ Detener simulación" else "▶ Simular escena", { togglePhysics() }, true))
-            panel.addView(btn("Reiniciar posición", { recordUndo(); node.transform.position=Vec3(0f,2f,0f); body.velocity=Vec3(); pushSceneToRenderer() }))
+            card.addView(header)
+
+            val shapeRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("BOX" to "Caja", "SPHERE" to "Esfera", "CAPSULE" to "Cápsula").forEach { (shape, label) ->
+                shapeRow.addView(btn(label, {
+                    recordUndo()
+                    collider.shape = shape
+                    openEditor("Physics")
+                }, collider.shape == shape), LinearLayout.LayoutParams(0, dp(28), 1f))
+            }
+            card.addView(shapeRow)
+            card.addView(btn(
+                if (collider.isTrigger) "Trigger  ·  Solo detectar" else "Sólido  ·  Resolver contacto",
+                {
+                    recordUndo()
+                    collider.isTrigger = !collider.isTrigger
+                    openEditor("Physics")
+                },
+                collider.isTrigger
+            ))
+
+            if (collider.shape == "BOX") {
+                fun sizeControl(axis: Int, label: String, value: Float) {
+                    val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                    row.addView(text(label + "  %.2f".format(value), 8f, MUTED),
+                        LinearLayout.LayoutParams(0, dp(25), 1f))
+                    row.addView(btn("−", {
+                        recordUndo()
+                        when (axis) {
+                            0 -> collider.size.x = (collider.size.x - 0.1f).coerceAtLeast(0.02f)
+                            1 -> collider.size.y = (collider.size.y - 0.1f).coerceAtLeast(0.02f)
+                            else -> collider.size.z = (collider.size.z - 0.1f).coerceAtLeast(0.02f)
+                        }
+                        openEditor("Physics")
+                    }))
+                    row.addView(btn("+", {
+                        recordUndo()
+                        when (axis) {
+                            0 -> collider.size.x = (collider.size.x + 0.1f).coerceAtMost(1000f)
+                            1 -> collider.size.y = (collider.size.y + 0.1f).coerceAtMost(1000f)
+                            else -> collider.size.z = (collider.size.z + 0.1f).coerceAtMost(1000f)
+                        }
+                        openEditor("Physics")
+                    }))
+                    card.addView(row)
+                }
+                sizeControl(0, "Ancho X", collider.size.x)
+                sizeControl(1, "Alto Y", collider.size.y)
+                sizeControl(2, "Fondo Z", collider.size.z)
+            } else {
+                addPhysicsSlider("Radio · " + collider.name, collider.radius.coerceIn(0.02f, 5f), 5f,
+                    { "Radio  %.2f".format(it.coerceAtLeast(0.02f)) }) {
+                    collider.radius = it.coerceAtLeast(0.02f)
+                }
+                if (collider.shape == "CAPSULE") {
+                    addPhysicsSlider("Altura · " + collider.name, collider.height.coerceIn(0.05f, 10f), 10f,
+                        { "Altura  %.2f".format(it.coerceAtLeast(0.05f)) }) {
+                        collider.height = it.coerceAtLeast(collider.radius * 2f)
+                    }
+                }
+            }
+
+            val offsetLabel = text(
+                "Centro local  X %.2f  Y %.2f  Z %.2f".format(
+                    collider.center.x, collider.center.y, collider.center.z
+                ), 8f, MUTED
+            )
+            card.addView(offsetLabel)
+            val offsetRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("X", "Y", "Z").forEachIndexed { axis, axisLabel ->
+                offsetRow.addView(btn(axisLabel + "−", {
+                    recordUndo()
+                    when (axis) {
+                        0 -> collider.center.x -= 0.05f
+                        1 -> collider.center.y -= 0.05f
+                        else -> collider.center.z -= 0.05f
+                    }
+                    openEditor("Physics")
+                }))
+                offsetRow.addView(btn(axisLabel + "+", {
+                    recordUndo()
+                    when (axis) {
+                        0 -> collider.center.x += 0.05f
+                        1 -> collider.center.y += 0.05f
+                        else -> collider.center.z += 0.05f
+                    }
+                    openEditor("Physics")
+                }))
+            }
+            card.addView(offsetRow)
+            panel.addView(card)
         }
-        panel.addView(text("Simulación con gravedad, suelo, masa, restitución y fricción. Contactos esfera-esfera, esfera-caja y caja-caja alineada a los ejes; todavía no hay constraints, articulaciones ni colisionadores rotados.",10f,MUTED))
+
+        panel.addView(text("GENERAR DESDE LA MALLA", 8f, MUTED, true))
+        panel.addView(text(
+            "Calcula un volumen inicial a partir de los límites de la malla. Después puedes cambiar tamaño, posición y forma sin modificar el modelo.",
+            8f, MUTED
+        ))
+        val generationRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("BOX" to "＋ Caja", "SPHERE" to "＋ Esfera", "CAPSULE" to "＋ Cápsula").forEach { (shape, label) ->
+            generationRow.addView(btn(label, {
+                recordUndo()
+                val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+                activeBody.colliders.add(PhysicsWorld.autoFitCollider(
+                    mesh, shape, "Collider " + (activeBody.colliders.size + 1)
+                ))
+                openEditor("Physics")
+            }), LinearLayout.LayoutParams(0, dp(32), 1f))
+        }
+        panel.addView(generationRow)
+
+        val actionRow = LinearLayout(this)
+        actionRow.addView(btn(if (simulating) "Ⅱ Pausar física" else "▶ Simular escena", {
+            togglePhysics()
+        }, true))
+        actionRow.addView(btn("Impulso ↑", {
+            recordUndo()
+            activeBody.bodyType = "DYNAMIC"
+            activeBody.isStatic = false
+            activeBody.velocity.y += 3f
+            togglePhysics()
+        }))
+        panel.addView(actionRow)
+        panel.addView(btn("Detener y reiniciar velocidades", {
+            recordUndo()
+            activeBody.velocity = Vec3()
+            activeBody.angularVelocity = Vec3()
+            physicsWorld.resetClock()
+            if (simulating) togglePhysics()
+            openEditor("Physics")
+        }))
+        panel.addView(text(
+            "Incluye cuerpos estáticos, cinemáticos y dinámicos, colliders compuestos BOX/SPHERE/CAPSULE, triggers, capas y máscaras, gravedad, masa, rebote, fricción y amortiguación. Las cajas rotadas usan una aproximación AABB; faltan joints completos, CCD y soft bodies.",
+            8f, MUTED
+        ))
     }
 
     private fun rigPanel() {
