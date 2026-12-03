@@ -69,7 +69,7 @@ Gema Engine is not currently a replacement for Prisma3D, Blender or a general-pu
 
 ## Build and release policy
 
-GitHub Actions builds the `studio-3d-foundation` branch on push and through `workflow_dispatch`. It builds and verifies a debug APK, uploads the `gema-engine-v4-debug-apk` artifact, and publishes a prerelease for commits marked `[release]`. Builds do not merge changes into `main`.
+GitHub Actions builds the `studio-3d-foundation` branch on push and through `workflow_dispatch`. It builds and verifies a debug APK, then uploads the `gema-engine-v4-debug-apk` artifact for 90 days. Commits marked `[release]` also request a prerelease; if repository Actions permissions block release creation, the APK artifact remains available and the build is not discarded. Builds do not merge changes into `main`.
 
 ### Local build (recommended)
 

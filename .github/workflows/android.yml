@@ -41,9 +41,10 @@ jobs:
           name: gema-engine-v4-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
       - name: Publish GitHub prerelease
+        continue-on-error: true
         if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/studio-3d-foundation' && contains(github.event.head_commit.message, '[release]'))
         uses: softprops/action-gh-release@v2
         with:
