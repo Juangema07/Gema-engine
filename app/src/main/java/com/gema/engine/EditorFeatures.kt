@@ -998,47 +998,92 @@ object MeshFactory {
     }
 
     fun capsule(): MeshData {
-        val longitude=28
-        val hemisphereSteps=10
-        val cylinderSteps=8
-        val profile=mutableListOf<Pair<Float,Float>>()
-        for(i in 0..hemisphereSteps) {
-            val theta=-Math.PI/2.0+(Math.PI/2.0)*i/hemisphereSteps
-            profile.add(
-                (-0.5+0.5*kotlin.math.sin(theta)).toFloat() to
-                    (0.5*kotlin.math.cos(theta)).toFloat()
+        // Indexed capsule: shared ring vertices and two single pole vertices.
+        // This keeps the control mesh compact instead of duplicating every triangle corner.
+        val longitude = 16
+        val rings = mutableListOf<Pair<Float, Float>>()
+
+        // Lower hemisphere, stopping short of the bottom pole.
+        for (step in 1..4) {
+            val theta = -Math.PI / 2.0 + (Math.PI / 2.0) * step / 5.0
+            rings.add(
+                (-0.5 + 0.5 * kotlin.math.sin(theta)).toFloat() to
+                    (0.5 * kotlin.math.cos(theta)).toFloat()
             )
         }
-        for(i in 1..cylinderSteps) {
-            val y=-0.5f+i.toFloat()/cylinderSteps
-            profile.add(y to 0.5f)
-        }
-        for(i in 1..hemisphereSteps) {
-            val theta=(Math.PI/2.0)*i/hemisphereSteps
-            profile.add(
-                (0.5+0.5*kotlin.math.sin(theta)).toFloat() to
-                    (0.5*kotlin.math.cos(theta)).toFloat()
+        // Lower equator and short cylindrical body.
+        rings.add(-0.5f to 0.5f)
+        rings.add(-0.25f to 0.5f)
+        rings.add(0f to 0.5f)
+        rings.add(0.25f to 0.5f)
+        rings.add(0.5f to 0.5f)
+
+        // Upper hemisphere, stopping short of the top pole.
+        for (step in 1..4) {
+            val theta = (Math.PI / 2.0) * step / 5.0
+            rings.add(
+                (0.5 + 0.5 * kotlin.math.sin(theta)).toFloat() to
+                    (0.5 * kotlin.math.cos(theta)).toFloat()
             )
         }
-        fun point(row:Int,segment:Int):Vec3 {
-            val (y,radius)=profile[row]
-            val angle=2.0*Math.PI*segment/longitude
-            return Vec3(
-                (radius*kotlin.math.cos(angle)).toFloat(),
-                y,
-                (radius*kotlin.math.sin(angle)).toFloat()
-            )
+
+        val mesh = MeshData()
+        val stride = longitude + 1
+        rings.forEach { (y, radius) ->
+            for (segment in 0..longitude) {
+                val angle = 2.0 * Math.PI * segment / longitude
+                mesh.positions.add(
+                    Vec3(
+                        (radius * kotlin.math.cos(angle)).toFloat(),
+                        y,
+                        (radius * kotlin.math.sin(angle)).toFloat()
+                    )
+                )
+            }
         }
-        val out=mutableListOf<Vec3>()
-        for(row in 0 until profile.lastIndex) for(segment in 0 until longitude) {
-            val a=point(row,segment)
-            val b=point(row+1,segment)
-            val c=point(row+1,segment+1)
-            val d=point(row,segment+1)
-            if(row<profile.lastIndex-1) { out.add(a);out.add(b);out.add(c) }
-            if(row>0) { out.add(a);out.add(c);out.add(d) }
+
+        val bottomPole = mesh.positions.size
+        mesh.positions.add(Vec3(0f, -1f, 0f))
+        val topPole = mesh.positions.size
+        mesh.positions.add(Vec3(0f, 1f, 0f))
+
+        // Bottom fan.
+        for (segment in 0 until longitude) {
+            val a = segment
+            val b = segment + 1
+            mesh.triangleIndices.add(bottomPole)
+            mesh.triangleIndices.add(b)
+            mesh.triangleIndices.add(a)
         }
-        return meshFromTriangles(out)
+
+        // Connect each adjacent ring with indexed quads.
+        for (row in 0 until rings.lastIndex) {
+            val lower = row * stride
+            val upper = (row + 1) * stride
+            for (segment in 0 until longitude) {
+                val a = lower + segment
+                val b = upper + segment
+                val c = upper + segment + 1
+                val d = lower + segment + 1
+                mesh.triangleIndices.add(a)
+                mesh.triangleIndices.add(b)
+                mesh.triangleIndices.add(c)
+                mesh.triangleIndices.add(a)
+                mesh.triangleIndices.add(c)
+                mesh.triangleIndices.add(d)
+            }
+        }
+
+        // Top fan.
+        val topRing = rings.lastIndex * stride
+        for (segment in 0 until longitude) {
+            val a = topRing + segment
+            val b = topRing + segment + 1
+            mesh.triangleIndices.add(a)
+            mesh.triangleIndices.add(b)
+            mesh.triangleIndices.add(topPole)
+        }
+        return mesh
     }
 
     private fun cylinder(cone: Boolean): MeshData {
