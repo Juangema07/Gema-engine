@@ -1,11 +1,8 @@
 name: Android APK
 
-# Build and publish a debug prerelease when the owner authorizes a development push.
+# Android builds are deliberately manual on this development branch.
+# This prevents source edits from silently starting Gradle builds or releases.
 on:
-  push:
-    branches:
-      - prisma-parity-dev
-      - editor-workspace-overhaul
   workflow_dispatch:
 
 permissions:
