@@ -1179,7 +1179,7 @@ class MainActivity : Activity() {
         }
 
         viewportOptionButtons.clear()
-        val skyButton = btn("Sky", {
+        val skyButton = btn(if (skyEnabled) "Fondo ON" else "Fondo OFF", {
             skyEnabled = !skyEnabled
             renderer.skyEnabled = skyEnabled
             updateViewportOptionButtons()
@@ -1197,7 +1197,7 @@ class MainActivity : Activity() {
             updateViewportOptionButtons()
             updateViewportBadge()
         }, gridVisible)
-        viewportOptionButtons["SKY"] = skyButton
+        viewportOptionButtons["BACKGROUND"] = skyButton
         viewportOptionButtons["LIGHTS"] = lightsButton
         viewportOptionButtons["GRID"] = gridButton
         viewportTools.addView(skyButton)
@@ -1603,7 +1603,7 @@ class MainActivity : Activity() {
 
     private fun updateViewportOptionButtons() {
         val states = mapOf(
-            "SKY" to skyEnabled,
+            "BACKGROUND" to skyEnabled,
             "LIGHTS" to sceneLightsEnabled,
             "GRID" to gridVisible
         )
@@ -1614,7 +1614,7 @@ class MainActivity : Activity() {
             ))
             button.setTextColor(if (enabled) 0xff292929.toInt() else TEXT)
             button.text = when (key) {
-                "SKY" -> if (enabled) "Sky ON" else "Sky OFF"
+                "BACKGROUND" -> if (enabled) "Fondo ON" else "Fondo OFF"
                 "LIGHTS" -> if (enabled) "Luz ON" else "Luz OFF"
                 else -> if (enabled) "Grid ON" else "Grid OFF"
             }
@@ -1630,7 +1630,7 @@ class MainActivity : Activity() {
             "MATERIAL" -> "MATERIAL"
             else -> "RENDER"
         }
-        viewportBadge.text = mode + "  ·  SKY " + (if (skyEnabled) "ON" else "OFF") +
+        viewportBadge.text = mode + "  ·  FONDO " + (if (skyEnabled) "ON" else "OFF") +
             "  ·  LUZ " + (if (sceneLightsEnabled) "ON" else "OFF")
     }
 
@@ -2986,7 +2986,7 @@ class MainActivity : Activity() {
             }, index == active2DLayerIndex))
         }
         panel.addView(layerRow)
-        val sketch = SketchCanvasView(this, layer) { recordUndo() }.apply { setBackgroundColor(0xff0c131b.toInt()) }
+        val sketch = SketchCanvasView(this, layer) { recordUndo() }.apply { setBackgroundColor(0xff555555.toInt()) }
         sketchCanvas = sketch
         panel.addView(sketch, LinearLayout.LayoutParams(-1, dp(116)))
         val colors = LinearLayout(this)
@@ -3039,7 +3039,7 @@ class MainActivity : Activity() {
         panel.addView(modeRow)
         val editor=EditText(this).apply {
             setText(project.shaderSource); textSize=11f; typeface=android.graphics.Typeface.MONOSPACE
-            setTextColor(0xffd7e7f7.toInt()); setBackgroundColor(0xff0c131b.toInt())
+            setTextColor(0xffd7e7f7.toInt()); setBackgroundColor(0xff555555.toInt())
             minLines=5; gravity=Gravity.TOP or Gravity.START; setPadding(dp(10),dp(8),dp(10),dp(8))
         }
         panel.addView(editor,LinearLayout.LayoutParams(-1,dp(112)))
@@ -4778,7 +4778,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onSurfaceCreated(gl:GL10?,config:EGLConfig?) {
-        GLES20.glClearColor(0.047f,0.064f,0.082f,1f)
+        GLES20.glClearColor(0.38f,0.38f,0.38f,1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -4806,8 +4806,8 @@ private class GemaRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl:GL10?) {
         frameNumber++
-        if (skyEnabled) GLES20.glClearColor(0.12f, 0.16f, 0.22f, 1f)
-        else GLES20.glClearColor(0.012f, 0.018f, 0.026f, 1f)
+        if (skyEnabled) GLES20.glClearColor(0.38f, 0.38f, 0.38f, 1f)
+        else GLES20.glClearColor(0.25f, 0.25f, 0.25f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if(program==0) return
         val frame=cameraFrame()
@@ -4907,7 +4907,7 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         val usePostEffects = viewportShading == "RENDERED"
         setFloat(GLES20.glGetUniformLocation(shader,"uFogEnabled"),if(usePostEffects && effects.fog) 1f else 0f)
         setFloat(GLES20.glGetUniformLocation(shader,"uFogDensity"),0.025f)
-        setVec3(GLES20.glGetUniformLocation(shader,"uFogColor"),Vec3(0.047f,0.064f,0.082f))
+        setVec3(GLES20.glGetUniformLocation(shader,"uFogColor"),Vec3(0.32f,0.32f,0.32f))
         setFloat(GLES20.glGetUniformLocation(shader,"uVignetteEnabled"),if(usePostEffects && effects.vignette) 1f else 0f)
         setFloat(GLES20.glGetUniformLocation(shader,"uVignetteStrength"),0.55f)
         val viewport=GLES20.glGetUniformLocation(shader,"uViewport")
@@ -4935,8 +4935,8 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         if(uv>=0) { GLES20.glDisableVertexAttribArray(uv); GLES20.glVertexAttrib2f(uv,0f,0f) }
         setMaterialDefaults(program)
         bindTextureDefaults()
-        setVec4Color(GLES20.glGetUniformLocation(program,"uColor"),0.16f,0.22f,0.28f,1f)
-        setVec3(GLES20.glGetUniformLocation(program,"uEmissive"),Vec3(0.035f,0.05f,0.065f))
+        setVec4Color(GLES20.glGetUniformLocation(program,"uColor"),0.30f,0.30f,0.30f,1f)
+        setVec3(GLES20.glGetUniformLocation(program,"uEmissive"),Vec3(0.10f,0.10f,0.10f))
         if(position>=0) GLES20.glDrawArrays(GLES20.GL_LINES,0,buffer.capacity()/3)
         if(position>=0) GLES20.glDisableVertexAttribArray(position)
     }
