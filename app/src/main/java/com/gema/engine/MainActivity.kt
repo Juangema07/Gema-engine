@@ -3765,6 +3765,118 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openSelectedObjFolder() {
+        if (selectedNode()?.mesh == null && selectedNode() == null) {
+            toast("Selecciona primero una malla.")
+            return
+        }
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 109)
+    }
+
+    private fun selectedModelExportProject(node: SceneNode): EditorProject {
+        val exportProject = EditorProject(name = node.name)
+        val rig = project.rigs.firstOrNull {
+            it.boundMeshId == node.id || node.id in it.boundMeshIds
+        }
+        val boneProxyIds = rig?.bones?.mapNotNull { it.proxyNodeId }?.toSet().orEmpty()
+
+        if (rig != null) {
+            rig.bones.forEach { bone ->
+                val proxy = bone.proxyNodeId?.let { id ->
+                    project.scene.nodes.firstOrNull { it.id == id }
+                } ?: return@forEach
+                exportProject.scene.nodes.add(proxy.copy(
+                    transform = proxy.transform.copy(
+                        position = proxy.transform.position.copy(),
+                        rotationEuler = proxy.transform.rotationEuler.copy(),
+                        scale = proxy.transform.scale.copy()
+                    ),
+                    mesh = proxy.mesh,
+                    material = proxy.material.copy(),
+                    parentId = proxy.parentId
+                ))
+                exportProject.primitiveKinds[proxy.id] = "BONE_PROXY"
+            }
+            exportProject.rigs.add(rig.copy(
+                bones = rig.bones.map { bone ->
+                    bone.copy(
+                        head = bone.head.copy(),
+                        tail = bone.tail.copy(),
+                        restTransform = bone.restTransform.copy(
+                            position = bone.restTransform.position.copy(),
+                            rotationEuler = bone.restTransform.rotationEuler.copy(),
+                            scale = bone.restTransform.scale.copy()
+                        ),
+                        inverseBindMatrix = bone.inverseBindMatrix?.copyOf()
+                    )
+                }.toMutableList(),
+                boundMeshId = node.id,
+                boundMeshIds = mutableListOf(node.id)
+            ))
+        }
+
+        val exportedNode = node.copy(
+            transform = worldTransform(node).let {
+                Transform(it.position.copy(), it.rotationEuler.copy(), it.scale.copy())
+            },
+            mesh = project.meshForExport(node),
+            material = node.material.copy(),
+            parentId = null
+        )
+        exportProject.scene.nodes.add(exportedNode)
+        exportProject.primitiveKinds[node.id] = project.primitiveKinds[node.id] ?: "MESH"
+        project.textureUris[node.id]?.let { exportProject.textureUris[node.id] = it }
+
+        if (project.scene.animations.isNotEmpty()) {
+            val animatedIds = boneProxyIds + node.id
+            project.scene.animations.forEach { clip ->
+                val tracks = clip.tracks.filter { it.nodeId in animatedIds }
+                    .map { track -> track.copy(keys = track.keys.toMutableList()) }
+                    .toMutableList()
+                if (tracks.isNotEmpty()) exportProject.scene.animations.add(
+                    clip.copy(tracks = tracks)
+                )
+            }
+        }
+        return exportProject
+    }
+
+    private fun exportSelectedObjFolder(treeUri: Uri) {
+        try {
+            val node = selectedNode() ?: error("No hay una malla seleccionada.")
+            val exportProject = selectedModelExportProject(node)
+            val bundle = ObjSceneExporter.encode(exportProject) { exported ->
+                if (exported.id == node.id) worldTransform(node) else exported.transform
+            }
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            try { contentResolver.takePersistableUriPermission(treeUri, flags) } catch (_: Exception) {}
+            val folder = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            fun writeFile(name: String, mime: String, bytes: ByteArray) {
+                val child = DocumentsContract.createDocument(contentResolver, folder, mime, name)
+                    ?: throw IllegalStateException("No se pudo crear " + name)
+                contentResolver.openOutputStream(child)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("No se pudo escribir " + name)
+            }
+            writeFile("GemaModel.obj", "text/plain", bundle.objText.toByteArray(Charsets.UTF_8))
+            writeFile("GemaModel.mtl", "text/plain", bundle.mtlText.toByteArray(Charsets.UTF_8))
+            bundle.textures.forEach { (name, bytes) ->
+                val mime = when (name.substringAfterLast('.').lowercase()) {
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "webp" -> "image/webp"
+                    else -> "image/png"
+                }
+                writeFile(name, mime, bytes)
+            }
+            toast("Modelo exportado con MTL y " + bundle.textures.size + " texturas.")
+        } catch (error: Exception) {
+            toast("Error exportando modelo: " + error.message)
+        }
+    }
+
     private fun exportCompleteScene(kind: String) {
         saveKind = if (kind == "glb") "scene_glb" else "scene_gltf"
         val mime = if (kind == "glb") "model/gltf-binary" else "model/gltf+json"
@@ -3816,6 +3928,7 @@ class MainActivity : Activity() {
             106 -> loadExternalAssetFolder(uri)
             107 -> exportCompleteSceneTo(uri)
             108 -> exportCompleteObjFolder(uri)
+            109 -> exportSelectedObjFolder(uri)
         }
     }
     private fun openAssetsFolder() {
@@ -4080,14 +4193,15 @@ class MainActivity : Activity() {
 
     private fun exportSelected(uri:Uri) {
         try {
-            val node=selectedNode() ?: error("No hay malla seleccionada.")
-            val mesh=project.meshForExport(node)
-            val bytes=when(saveKind) {
+            val node = selectedNode() ?: error("No hay malla seleccionada.")
+            val mesh = project.meshForExport(node)
+            val bytes = when (saveKind) {
                 "obj" -> ObjCodec.encode(mesh).toByteArray(Charsets.UTF_8)
-                "gltf" -> GltfCodec.encode(mesh,false)
+                "gltf" -> GltfSceneExporter.encode(selectedModelExportProject(node), false)
+                "glb" -> GltfSceneExporter.encode(selectedModelExportProject(node), true)
                 "stl" -> StlCodec.encode(mesh).toByteArray(Charsets.UTF_8)
                 "ply" -> PlyCodec.encode(mesh).toByteArray(Charsets.UTF_8)
-                else -> GltfCodec.encode(mesh,true)
+                else -> GltfSceneExporter.encode(selectedModelExportProject(node), true)
             }
             contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("No se pudo escribir el archivo.")
             toast("Exportación ."+saveKind+" terminada")
