@@ -78,6 +78,8 @@ data class EditorProject(
     val textureUris: MutableMap<String, String> = mutableMapOf(),
     val layers2D: MutableList<Layer2D> = mutableListOf(),
     var effects: RenderEffects = RenderEffects(),
+    var physicsGravity: Vec3 = Vec3(0f, -9.81f, 0f),
+    var physicsSolverIterations: Int = 8,
     var shaderSource: String = ShaderLibrary.DEFAULT_GSL,
     var shaderMode: String = "GSL"
 )
@@ -466,6 +468,9 @@ object ProjectCodec {
             .put("exposure", project.effects.exposure.toDouble())
             .put("saturation", project.effects.saturation.toDouble())
             .put("contrast", project.effects.contrast.toDouble()))
+        root.put("physicsWorld", JSONObject()
+            .put("gravity", vec(project.physicsGravity))
+            .put("solverIterations", project.physicsSolverIterations))
         root.put("shaderSource", project.shaderSource)
         root.put("shaderMode", project.shaderMode)
         return root.toString(2)
@@ -550,6 +555,11 @@ object ProjectCodec {
                 saturation = it.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f),
                 contrast = it.optDouble("contrast", 1.0).toFloat().coerceIn(0.5f, 1.5f)
             )
+        }
+        root.optJSONObject("physicsWorld")?.let { physics ->
+            project.physicsGravity = physics.optJSONObject("gravity")?.let { readVec(it) }
+                ?: Vec3(0f, -9.81f, 0f)
+            project.physicsSolverIterations = physics.optInt("solverIterations", 8).coerceIn(1, 20)
         }
         project.shaderSource = root.optString("shaderSource", ShaderLibrary.DEFAULT_GSL)
         project.shaderMode = root.optString("shaderMode", "GSL")
