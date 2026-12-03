@@ -1206,9 +1206,9 @@ class MainActivity : Activity() {
         val canvas = FrameLayout(this)
         glView = OrbitGLView(
             this,
-            { dx, dy -> renderer.orbit(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate() },
-            { factor -> renderer.zoom(factor); gizmoView?.invalidate(); helperOverlayView?.invalidate() },
-            { dx, dy -> renderer.pan(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate() },
+            { dx, dy -> renderer.orbit(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
+            { factor -> renderer.zoom(factor); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
+            { dx, dy -> renderer.pan(dx, dy); gizmoView?.invalidate(); helperOverlayView?.invalidate(); physicsOverlayView?.invalidate() },
             { x, y, w, h ->
                 if (weightPaintMode) {
                     val vertex = renderer.pickVertex(x, y, w, h)
@@ -1413,6 +1413,33 @@ class MainActivity : Activity() {
             { id -> selectHelper(id) }
         )
         canvas.addView(helperOverlayView, FrameLayout.LayoutParams(-1, -1))
+        physicsOverlayView = PhysicsColliderOverlay(
+            this,
+            {
+                if (activeTab != "Physics") emptyList() else project.scene.nodes.flatMap { node ->
+                    val body = node.physics ?: return@flatMap emptyList()
+                    val colliders = if (body.colliders.isNotEmpty()) body.colliders else listOf(
+                        PhysicsCollider(
+                            name = "Generated Collider",
+                            shape = body.collisionShape,
+                            center = body.colliderCenter,
+                            size = body.colliderSize,
+                            radius = body.colliderRadius,
+                            height = body.colliderHeight
+                        )
+                    )
+                    colliders.map { collider ->
+                        PhysicsColliderMarker(
+                            transform = worldTransform(node),
+                            collider = collider,
+                            selected = node.id == selectedId
+                        )
+                    }
+                }
+            },
+            { point, width, height -> renderer.projectPoint(Transform(position = point), width, height) }
+        )
+        canvas.addView(physicsOverlayView, FrameLayout.LayoutParams(-1, -1))
         gizmoView = TransformGizmoView(
             this,
             { transformMode },
@@ -2112,6 +2139,7 @@ class MainActivity : Activity() {
 
     private fun buildPanel() {
         panel.removeAllViews()
+        physicsOverlayView?.invalidate()
         when (activeTab) {
             "Scene" -> scenePanel()
             "Add" -> addPanel()
