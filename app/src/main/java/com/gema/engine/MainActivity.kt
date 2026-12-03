@@ -1428,6 +1428,11 @@ class MainActivity : Activity() {
     }
 
     private fun scenePanel() {
+        if (meshEditMode || weightPaintMode) {
+            meshEditMode = false
+            weightPaintMode = false
+            clearMeshComponentSelection()
+        }
         section("Jerarquía de escena", "Selecciona, renombra, duplica o elimina objetos")
         val history = LinearLayout(this)
         history.addView(btn("↶ Deshacer", { undoProject() }))
