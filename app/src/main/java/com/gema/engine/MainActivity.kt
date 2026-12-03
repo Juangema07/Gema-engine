@@ -2453,6 +2453,16 @@ class MainActivity : Activity() {
                     toast("La malla está vacía o supera el límite seguro de subdivisión.")
                 }
             }, true))
+            topologyRow.addView(btn("Dividir cara", {
+                recordUndo()
+                if (MeshEditing.subdivideFace(mesh, selectedFaceIndex)) {
+                    pushSceneToRenderer()
+                    toast("Cara seleccionada dividida; las aristas compartidas se actualizaron.")
+                    openEditor("Transform")
+                } else {
+                    toast("Selecciona una cara válida antes de dividirla.")
+                }
+            }))
             topologyRow.addView(btn("Subdividir ×2", {
                 recordUndo()
                 if (MeshEditing.subdivide(mesh, 2)) {
