@@ -1138,6 +1138,14 @@ object MeshEditing {
      */
     fun subdivide(mesh: MeshData, levels: Int = 1): Boolean {
         val requestedLevels = levels.coerceIn(1, 2)
+        val initialIndices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.size else mesh.triangleIndices.size
+        val initialFaces = initialIndices / 3
+        val faceMultiplier = if (requestedLevels == 2) 16L else 4L
+        val conservativeVertexGrowth = initialFaces.toLong() * if (requestedLevels == 2) 15L else 3L
+        // Preflight both levels so a refused second level never leaves a half-applied edit.
+        if (initialFaces.toLong() * faceMultiplier > 180_000L ||
+            mesh.positions.size.toLong() + conservativeVertexGrowth > 250_000L) return false
         repeat(requestedLevels) {
             val sourceIndices = if (mesh.triangleIndices.isEmpty())
                 mesh.positions.indices.toList() else mesh.triangleIndices.toList()
