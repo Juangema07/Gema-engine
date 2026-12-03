@@ -2450,6 +2450,15 @@ class MainActivity : Activity() {
                             openEditor("Transform")
                         }
                     }))
+                    faceRow.addView(btn("Poke", {
+                        recordUndo()
+                        if (MeshEditing.pokeTriangle(mesh, selectedFaceIndex)) {
+                            selectedFaceIndex = faceCount
+                            pushSceneToRenderer()
+                            toast("Cara dividida en tres regiones")
+                            openEditor("Transform")
+                        } else toast("No se pudo dividir esta cara.")
+                    }))
                     faceRow.addView(btn("Eliminar", {
                         recordUndo()
                         if(MeshEditing.deleteTriangle(mesh,selectedFaceIndex)) {
