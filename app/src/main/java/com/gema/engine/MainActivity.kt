@@ -567,6 +567,8 @@ class MainActivity : Activity() {
     private val ambiguousAssetNames = mutableSetOf<String>()
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
+    private var helperOverlayView: SceneHelperOverlay? = null
+    private var selectedHelperId: String? = null
     private lateinit var sceneTree: LinearLayout
     private lateinit var sceneDock: LinearLayout
     private lateinit var inspectorDock: LinearLayout
@@ -1568,23 +1570,78 @@ class MainActivity : Activity() {
         gizmoView?.invalidate()
     }
 
-    private fun focusSelectedObject() {
-        val node=selectedNode() ?: return
-        val transform=worldTransform(node)
-        val mesh=node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
-        val localRadius=mesh.positions.maxOfOrNull {
-            kotlin.math.sqrt(it.x*it.x+it.y*it.y+it.z*it.z)
+    private fun selectedHelperTransform(): Transform? {
+        val id = selectedHelperId ?: return null
+        val parts = id.split(":")
+        val index = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        return when (parts.firstOrNull()) {
+            "CAMERA" -> project.scene.cameras.getOrNull(index)?.transform
+            "LIGHT" -> project.lights.getOrNull(index)?.let { Transform(position = it.position) }
+            else -> null
+        }
+    }
+
+    private fun selectedGizmoTransform(): Transform? {
+        val node = selectedNode()
+        return if (node != null) worldTransform(node) else selectedHelperTransform()
+    }
+
+    private fun selectedViewTarget(): Pair<Vec3, Float> {
+        val node = selectedNode()
+        if (node == null) {
+            val helper = selectedHelperTransform()
+            return (helper?.position?.copy() ?: Vec3()) to 0.65f
+        }
+        val transform = worldTransform(node)
+        val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+        val localRadius = mesh.positions.maxOfOrNull {
+            kotlin.math.sqrt(it.x * it.x + it.y * it.y + it.z * it.z)
         } ?: 1f
-        val maxScale=maxOf(kotlin.math.abs(transform.scale.x),kotlin.math.abs(transform.scale.y),kotlin.math.abs(transform.scale.z))
-        renderer.focusAt(transform.position,(localRadius*maxScale).coerceAtLeast(0.35f))
+        val maxScale = maxOf(
+            kotlin.math.abs(transform.scale.x),
+            kotlin.math.abs(transform.scale.y),
+            kotlin.math.abs(transform.scale.z)
+        )
+        return transform.position to (localRadius * maxScale).coerceAtLeast(0.35f)
+    }
+
+    private fun focusSelectedObject() {
+        val target = selectedViewTarget()
+        if (selectedNode() == null && selectedHelperId == null) {
+            toast("Selecciona un objeto, cámara o luz para enfocar.")
+            return
+        }
+        renderer.exitCameraView()
+        renderer.focusAt(target.first, target.second)
         gizmoView?.invalidate()
+        helperOverlayView?.invalidate()
     }
 
     private fun refreshViewportSelection() {
-        if (::viewportInfo.isInitialized) viewportInfo.text = selectedNode()?.name ?: "Sin selección"
+        val label = selectedNode()?.name ?: selectedHelperLabel() ?: "Sin selección"
+        if (::viewportInfo.isInitialized) viewportInfo.text = label
         gizmoView?.invalidate()
+        helperOverlayView?.invalidate()
         if (::sceneTree.isInitialized) buildSceneTree()
         if (::panel.isInitialized) buildPanel()
+    }
+
+    private fun selectedHelperLabel(): String? {
+        val id = selectedHelperId ?: return null
+        val parts = id.split(":")
+        val index = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        return when (parts.firstOrNull()) {
+            "CAMERA" -> project.scene.cameras.getOrNull(index)?.name
+            "LIGHT" -> project.lights.getOrNull(index)?.name
+            else -> null
+        }
+    }
+
+    private fun selectHelper(id: String) {
+        selectedId = null
+        selectedHelperId = id
+        refreshViewportSelection()
+        openEditor("Camera")
     }
 
     private fun buildPanel() {
@@ -3582,14 +3639,23 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         nearClip=near.coerceAtLeast(0.001f)
         farClip=far.coerceAtLeast(nearClip+1f)
     }
-    fun setViewPreset(preset: String) {
-        activeCamera=null
+    fun setViewPreset(preset: String, targetPosition: Vec3? = null, targetRadius: Float = 1f) {
+        // View presets control the editor orbit camera, never a scene CameraData object.
+        activeCamera = null
+        targetPosition?.let { target = it.copy() }
+        distance = (targetRadius.coerceAtLeast(0.25f) * 3.5f).coerceIn(1.2f, 250f)
         when (preset) {
-            "Front" -> { yaw=0f; pitch=0f; distance=8f }
-            "Side" -> { yaw=90f; pitch=0f; distance=8f }
-            "Top" -> { yaw=0f; pitch=82f; distance=8f }
-            else -> { yaw=38f; pitch=22f; distance=8f }
+            "Front" -> { yaw = 0f; pitch = 0f }
+            "Side" -> { yaw = 90f; pitch = 0f }
+            "Top" -> { yaw = 0f; pitch = 82f }
+            else -> { yaw = 38f; pitch = 22f }
         }
+    }
+    fun exitCameraView() {
+        activeCamera = null
+        fieldOfView = 45f
+        nearClip = 0.1f
+        farClip = 150f
     }
     fun useCamera(camera:CameraData) {
         activeCamera=camera
