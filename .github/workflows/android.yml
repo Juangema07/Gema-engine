@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - prisma-parity-dev
+      - editor-workspace-overhaul
   workflow_dispatch:
 
 permissions:
@@ -43,15 +44,15 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub prerelease
-        if: github.ref == 'refs/heads/prisma-parity-dev'
+        if: github.ref == 'refs/heads/prisma-parity-dev' || github.ref == 'refs/heads/editor-workspace-overhaul'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0-dev-build-${{ github.run_number }}
-          name: Gema Engine v0.3.0-dev build ${{ github.run_number }}
+          tag_name: v0.3.0-dev-${{ github.ref_name }}-${{ github.run_number }}
+          name: Gema Engine v0.3.0-dev · ${{ github.ref_name }} · build ${{ github.run_number }}
           prerelease: true
           generate_release_notes: true
           body: |
-            Android debug build from the prisma-parity-dev branch.
+            Android debug build from branch ${{ github.ref_name }}.
             Development build; see README and BUILDING.md for verified capabilities and limitations.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
