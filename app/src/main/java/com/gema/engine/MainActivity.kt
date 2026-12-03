@@ -44,12 +44,13 @@ import android.opengl.Matrix
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private const val BG = 0xff101720.toInt()
-private const val SURFACE = 0xff192431.toInt()
-private const val SURFACE_2 = 0xff223244.toInt()
-private const val ACCENT = 0xff55c7ed.toInt()
-private const val TEXT = 0xfff1f5fa.toInt()
-private const val MUTED = 0xffa6b4c5.toInt()
+private const val BG = 0xff343434.toInt()
+private const val SURFACE = 0xff4a4a4a.toInt()
+private const val SURFACE_2 = 0xff5a5a5a.toInt()
+private const val ACCENT = 0xffffa34a.toInt()
+private const val TEXT = 0xfff0f0f0.toInt()
+private const val MUTED = 0xffc2c2c2.toInt()
+private const val PANEL_OVERLAY = 0xe6383838.toInt()
 
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
@@ -493,11 +494,18 @@ class MainActivity : Activity() {
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
     private lateinit var sceneTree: LinearLayout
+    private lateinit var sceneDock: LinearLayout
+    private lateinit var inspectorDock: LinearLayout
+    private lateinit var workspaceFrame: FrameLayout
     private lateinit var timelineDock: LinearLayout
     private lateinit var precisionSpaceButton: Button
     private lateinit var precisionSnapButton: Button
     private lateinit var viewportBadge: TextView
     private val shadingButtons = linkedMapOf<String, Button>()
+    private val viewportOptionButtons = linkedMapOf<String, Button>()
+    private val expandedTimelineTracks = mutableSetOf<String>()
+    private val collapsedSceneNodes = mutableSetOf<String>()
+    private var materialAdvanced = false
     private var viewportShading = "MATERIAL"
     private var skyEnabled = true
     private var sceneLightsEnabled = true
@@ -577,9 +585,13 @@ class MainActivity : Activity() {
         }
     private fun btn(value: String, action: () -> Unit, primary: Boolean = false) =
         Button(this).apply {
-            text = value; textSize = 11f; isAllCaps = false; minHeight = dp(40)
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            setTextColor(if (primary) 0xff07131b.toInt() else TEXT)
+            text = value
+            textSize = 9.5f
+            isAllCaps = false
+            minHeight = dp(30)
+            minWidth = 0
+            setPadding(dp(4), dp(1), dp(4), dp(1))
+            setTextColor(if (primary) 0xff262626.toInt() else TEXT)
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (primary) ACCENT else SURFACE_2))
             setOnClickListener { action() }
         }
