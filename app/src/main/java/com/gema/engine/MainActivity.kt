@@ -812,7 +812,6 @@ class MainActivity : Activity() {
     private var textureSlotTarget: String = "BASE_COLOR"
     private var editorOpen = false
     private lateinit var editorTitle: TextView
-    private lateinit var footerInfo: TextView
     private lateinit var tabStrip: LinearLayout
     private val tabButtons = linkedMapOf<String,Button>()
     private val modeButtons = linkedMapOf<String,Button>()
@@ -957,11 +956,11 @@ class MainActivity : Activity() {
 
         return Button(this).apply {
             text = value
-            textSize = 10f
+            textSize = 9.5f
             isAllCaps = false
-            minHeight = dp(40)
-            minWidth = dp(44)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minHeight = dp(32)
+            minWidth = dp(40)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
             setTextColor(if (primary) 0xff262626.toInt() else TEXT)
             background = buttonBackground
             setOnClickListener { action() }
@@ -1085,56 +1084,78 @@ class MainActivity : Activity() {
 
         val header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            setBackgroundColor(0xff484848.toInt())
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+            setBackgroundColor(0xff252a31.toInt())
         }
-        header.addView(text("GEMA ENGINE", 17f, TEXT, true), LinearLayout.LayoutParams(0, dp(46), 1f))
-        header.addView(text("3D STUDIO", 9f, ACCENT, true))
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(52)))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(text("GEMA ENGINE", 16f, TEXT, true))
+        brand.addView(text("MOBILE CREATIVE STUDIO", 8f, ACCENT, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, dp(44), 1f))
+        header.addView(text("0.3  ·  WORKSPACE", 8f, MUTED, true))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(54)))
 
         val bodyScroll = ScrollView(this).apply { isFillViewport = true }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(16))
+            setPadding(dp(14), dp(14), dp(14), dp(18))
         }
 
-        val title = LinearLayout(this).apply {
+        body.addView(text("Tu espacio para crear", 22f, TEXT, true))
+        body.addView(text(
+            "Modela, anima, ilumina y construye tus proyectos en un solo lugar.",
+            10f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(34)))
+
+        val cardShape = {
+            android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), 0xff555c65.toInt())
+            }
+        }
+        val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            setBackgroundColor(SURFACE)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = cardShape()
         }
-        title.addView(text("Proyectos", 17f, TEXT, true))
-        title.addView(text("Crea o continúa una escena 3D", 9f, MUTED))
-        body.addView(title)
-
-        val createRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        createRow.addView(btn("＋ Nuevo proyecto", {
+        hero.addView(text("EMPIEZA UN PROYECTO", 8f, ACCENT, true))
+        hero.addView(text("Dale forma a una nueva idea.", 16f, TEXT, true))
+        hero.addView(text("Abre una escena existente o empieza desde cero.", 9f, MUTED))
+        val startActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        startActions.addView(btn("＋ Crear proyecto", {
             project = EditorProject(name = "Mi proyecto")
             project.scene.cameras.clear()
             project.lights.clear()
             addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
             saveAutosave()
             openEditor("Transform")
-        }, true), LinearLayout.LayoutParams(0, dp(40), 1f))
-        createRow.addView(btn("Abrir…", { openDocument() }), LinearLayout.LayoutParams(0, dp(40), 1f))
-        body.addView(createRow, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+        }, true), LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(5) })
+        startActions.addView(btn("Abrir archivo", { openDocument() }),
+            LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(5) })
+        hero.addView(startActions, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(9) })
+        body.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        body.addView(text("RECIENTES", 8f, MUTED, true),
-            LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(8) })
+        body.addView(text("PROYECTO RECIENTE", 8f, MUTED, true),
+            LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(12) })
+        val recent = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(7), dp(7), dp(7))
+            background = cardShape()
+        }
+        val recentInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        recentInfo.addView(text(if (hasAutosave) project.name else "Aún no hay proyectos", 11f, TEXT, true))
+        recentInfo.addView(text(
+            if (hasAutosave) "Copia local · Guardado automático" else "Tus proyectos recientes aparecerán aquí.",
+            8f, MUTED
+        ))
+        recent.addView(recentInfo, LinearLayout.LayoutParams(0, dp(42), 1f))
+        if (hasAutosave) {
+            recent.addView(btn("Abrir", { openEditor("Transform") }, true))
+        }
+        body.addView(recent, LinearLayout.LayoutParams(-1, dp(58)))
 
         if (hasAutosave) {
-            val recent = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(9), dp(5), dp(5), dp(5))
-                setBackgroundColor(SURFACE)
-            }
-            val projectInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            projectInfo.addView(text(project.name, 11f, TEXT, true))
-            projectInfo.addView(text("Autoguardado local  ·  Proyecto GME", 8f, MUTED))
-            recent.addView(projectInfo, LinearLayout.LayoutParams(0, dp(40), 1f))
-            recent.addView(btn("Abrir", { openEditor("Transform") }, true))
-            body.addView(recent, LinearLayout.LayoutParams(-1, dp(52)))
-            body.addView(btn("Eliminar autoguardado…", {
+            body.addView(btn("Eliminar copia local…", {
                 AlertDialog.Builder(this)
                     .setTitle("Eliminar copia local")
                     .setMessage("Se eliminará únicamente el autoguardado de este dispositivo. Los archivos .gme exportados no se borran.")
@@ -1144,56 +1165,37 @@ class MainActivity : Activity() {
                         toast("Autoguardado eliminado")
                         showHome()
                     }.show()
-            }), LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
-        } else {
-            val empty = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                setBackgroundColor(SURFACE)
-            }
-            empty.addView(text("Todavía no hay proyectos recientes", 10f, TEXT, true))
-            empty.addView(text("Los proyectos guardados aparecerán aquí.", 8f, MUTED))
-            body.addView(empty, LinearLayout.LayoutParams(-1, dp(58)))
+            }), LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
         }
 
-        body.addView(text("HERRAMIENTAS PRINCIPALES", 8f, MUTED, true),
-            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(8) })
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val actions = listOf(
-            "Modelado 3D" to "Escena, primitivas, transformaciones y cámaras",
-            "Animación y rigging" to "Huesos, pesos, clips y keyframes",
-            "Materiales y render" to "Materiales, texturas, shaders y efectos"
+        body.addView(text("ESPACIOS DE TRABAJO", 8f, MUTED, true),
+            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(12) })
+        val cards = listOf(
+            Triple("Modelado 3D", "Mallas, escena y transformaciones", "Transform"),
+            Triple("Animación y rigging", "Huesos, clips y movimiento", "Rig"),
+            Triple("Materiales y luz", "Superficies, iluminación y render", "Materials"),
+            Triple("Herramientas 2D", "Capas y dibujo dentro del proyecto", "2D")
         )
-        actions.forEachIndexed { index, item ->
-            val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(9), dp(3), dp(5), dp(3))
-                setBackgroundColor(SURFACE)
-            }
-            val descriptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            descriptions.addView(text(item.first, 10f, TEXT, true))
-            descriptions.addView(text(item.second, 8f, MUTED))
-            row.addView(descriptions, LinearLayout.LayoutParams(0, dp(37), 1f))
-            row.addView(btn("Abrir", {
-                when (index) {
-                    0 -> openEditor("Transform")
-                    1 -> openEditor("Rig")
-                    else -> openEditor("Materials")
+        cards.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            pair.forEachIndexed { index, item ->
+                val toolCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(9), dp(10), dp(8))
+                    background = cardShape()
                 }
-            }))
-            tools.addView(row, LinearLayout.LayoutParams(-1, dp(45)).apply {
-                bottomMargin = dp(4)
-            })
+                toolCard.addView(text(item.first, 11f, TEXT, true))
+                toolCard.addView(text(item.second, 8f, MUTED), LinearLayout.LayoutParams(-1, dp(30)))
+                toolCard.addView(btn("Abrir espacio  ›", { openEditor(item.third) }),
+                    LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
+                row.addView(toolCard, LinearLayout.LayoutParams(0, dp(105), 1f).apply {
+                    if (index == 0) rightMargin = dp(5) else leftMargin = dp(5)
+                })
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(105), 1f))
+            body.addView(row, LinearLayout.LayoutParams(-1, dp(111)).apply { bottomMargin = dp(8) })
         }
-        body.addView(tools)
 
-        body.addView(text(
-            "Gema Engine · Editor 3D para móvil",
-            8f, MUTED
-        ).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(5))
-        })
         bodyScroll.addView(body)
         root.addView(bodyScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -1223,8 +1225,6 @@ class MainActivity : Activity() {
             if (::timelineDock.isInitialized) buildTimelineDock()
             pushSceneToRenderer()
             gizmoView?.invalidate()
-            footerInfo.text = project.scene.nodes.size.toString() + " OBJ  ·  " +
-                project.rigs.sumOf { it.bones.size } + " HUESOS  ·  " + project.scene.cameras.size + " CAM"
             return
         }
 
@@ -1249,18 +1249,14 @@ class MainActivity : Activity() {
         titleBox.addView(text("GEMA ENGINE  /  CREACIÓN MULTIMEDIA 2D + 3D", 7.5f, MUTED, true))
         top.addView(titleBox, LinearLayout.LayoutParams(0, dp(38), 1f))
 
-        sceneToggleButton = btn("Escena", { toggleDock(sceneDock) })
-        inspectorToggleButton = btn("Inspector", { toggleDock(inspectorDock) })
-        timelineToggleButton = btn("Timeline", { toggleDock(timelineDock) })
-        top.addView(sceneToggleButton)
-        top.addView(inspectorToggleButton)
-        top.addView(timelineToggleButton)
-        top.addView(btn("F  Enfocar", { focusSelectedObject() }))
+        sceneToggleButton = btn("Objs", { toggleDock(sceneDock) })
+        inspectorToggleButton = btn("Edit", { toggleDock(inspectorDock) })
+        timelineToggleButton = btn("Anim", { toggleDock(timelineDock) })
+        top.addView(sceneToggleButton, LinearLayout.LayoutParams(dp(46), dp(32)))
+        top.addView(inspectorToggleButton, LinearLayout.LayoutParams(dp(46), dp(32)))
+        top.addView(timelineToggleButton, LinearLayout.LayoutParams(dp(46), dp(32)))
         transportPlayButton = btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }, playing)
-        transportPhysicsButton = btn(if (simulating) "■ Física" else "Simular", { togglePhysics() }, simulating)
-        top.addView(transportPlayButton)
-        top.addView(transportPhysicsButton)
-        top.addView(btn("Guardar", { saveGme() }, true))
+        transportPhysicsButton = btn(if (simulating) "Física ON" else "Física", { togglePhysics() }, simulating)
         root.addView(top, LinearLayout.LayoutParams(-1, dp(46)))
 
         workspaceFrame = FrameLayout(this).apply { setBackgroundColor(0xff777777.toInt()) }
@@ -1344,8 +1340,28 @@ class MainActivity : Activity() {
         }
         val viewportTools = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), dp(2), dp(3), dp(2))
+            setPadding(dp(3), dp(1), dp(3), dp(1))
         }
+        viewportTools.addView(transportPlayButton)
+        viewportTools.addView(transportPhysicsButton)
+        viewportTools.addView(btn("Foco", { focusSelectedObject() }))
+        viewportTools.addView(btn("Guardar", { saveGme() }, true))
+        viewportTools.addView(btn("Vista", {
+            val presets = arrayOf("Frontal", "Lateral", "Superior", "Perspectiva", "Enfocar", "Vista libre")
+            AlertDialog.Builder(this).setTitle("Orientación del visor").setItems(presets) { _, choice ->
+                when (choice) {
+                    0 -> { val target = selectedViewTarget(); renderer.setViewPreset("Front", target.first, target.second) }
+                    1 -> { val target = selectedViewTarget(); renderer.setViewPreset("Side", target.first, target.second) }
+                    2 -> { val target = selectedViewTarget(); renderer.setViewPreset("Top", target.first, target.second) }
+                    3 -> renderer.setViewPreset("Persp", selectedViewTarget().first, selectedViewTarget().second)
+                    4 -> focusSelectedObject()
+                    5 -> renderer.exitCameraView()
+                }
+                requestViewportRender()
+                gizmoView?.invalidate()
+                helperOverlayView?.invalidate()
+            }.show()
+        }))
         modeButtons.clear()
         listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
             val label = when (mode) { "MOVE" -> "Mover"; "ROTATE" -> "Rotar"; else -> "Escalar" }
@@ -1355,7 +1371,7 @@ class MainActivity : Activity() {
                 gizmoView?.invalidate()
             }, mode == transformMode)
             modeButtons[mode] = b
-            viewportTools.addView(b, LinearLayout.LayoutParams(dp(60), dp(40)))
+            viewportTools.addView(b, LinearLayout.LayoutParams(dp(54), dp(32)))
         }
 
         precisionSpaceButton = btn(transformSpace, {
@@ -1421,49 +1437,23 @@ class MainActivity : Activity() {
         viewportTools.addView(gridButton)
 
         viewportToolbarScroll.addView(viewportTools)
-        canvas.addView(viewportToolbarScroll, FrameLayout.LayoutParams(-1, dp(38), Gravity.TOP))
-
-        val cameraBar = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), dp(2), dp(3), dp(2))
-            setBackgroundColor(0xe64a4a4a.toInt())
-        }
-        listOf("Front", "Side", "Top", "Persp", "Focus", "Libre").forEach { preset ->
-            cameraBar.addView(btn(preset, {
-                when (preset) {
-                    "Focus" -> focusSelectedObject()
-                    "Libre" -> renderer.exitCameraView()
-                    else -> {
-                        val target = selectedViewTarget()
-                        renderer.setViewPreset(preset, target.first, target.second)
-                    }
-                }
-                requestViewportRender()
-                if (activeTab == "Camera") buildPanel()
-                gizmoView?.invalidate()
-                helperOverlayView?.invalidate()
-            }), LinearLayout.LayoutParams(0, dp(28), 1f))
-        }
-        canvas.addView(cameraBar, FrameLayout.LayoutParams(dp(270), dp(34), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(40)
-            rightMargin = dp(6)
-        })
+        canvas.addView(viewportToolbarScroll, FrameLayout.LayoutParams(-1, dp(34), Gravity.TOP))
 
         viewportBadge = text("", 8.5f, TEXT, true).apply {
             setPadding(dp(7), dp(4), dp(7), dp(4))
             setBackgroundColor(0xd94a4a4a.toInt())
         }
-        canvas.addView(viewportBadge, FrameLayout.LayoutParams(-2, dp(25), Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = dp(7)
-            bottomMargin = dp(7)
+        canvas.addView(viewportBadge, FrameLayout.LayoutParams(-2, dp(23), Gravity.TOP or Gravity.END).apply {
+            rightMargin = dp(7)
+            topMargin = dp(39)
         })
-        viewportInfo = text("Arrastra: orbitar  ·  2 dedos: zoom y desplazar", 8.5f, TEXT).apply {
-            setPadding(dp(7), dp(4), dp(7), dp(4))
+        viewportInfo = text("Arrastra para orbitar  ·  pellizca para zoom", 8f, TEXT).apply {
+            setPadding(dp(7), dp(3), dp(7), dp(3))
             setBackgroundColor(0xd94a4a4a.toInt())
         }
-        canvas.addView(viewportInfo, FrameLayout.LayoutParams(-2, dp(25), Gravity.BOTTOM or Gravity.END).apply {
-            rightMargin = dp(7)
-            bottomMargin = dp(7)
+        canvas.addView(viewportInfo, FrameLayout.LayoutParams(-2, dp(23), Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dp(6)
+            bottomMargin = dp(5)
         })
 
         helperOverlayView = SceneHelperOverlay(
@@ -1539,10 +1529,11 @@ class MainActivity : Activity() {
         sceneTree = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         treeScroll.addView(sceneTree)
         sceneDock.addView(treeScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        workspaceFrame.addView(sceneDock, FrameLayout.LayoutParams(dp(170), dp(290), Gravity.TOP or Gravity.START).apply {
-            leftMargin = dp(7)
-            topMargin = dp(45)
+        workspaceFrame.addView(sceneDock, FrameLayout.LayoutParams(dp(158), dp(252), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(6)
+            topMargin = dp(40)
         })
+        sceneDock.visibility = View.GONE
 
         // Inspector is a floating dock. It does not reduce the viewport's layout width.
         inspectorDock = LinearLayout(this).apply {
@@ -1587,9 +1578,9 @@ class MainActivity : Activity() {
         }
         panelScroll.addView(panel)
         inspectorDock.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        workspaceFrame.addView(inspectorDock, FrameLayout.LayoutParams(dp(238), dp(360), Gravity.TOP or Gravity.END).apply {
-            rightMargin = dp(7)
-            topMargin = dp(45)
+        workspaceFrame.addView(inspectorDock, FrameLayout.LayoutParams(dp(224), dp(318), Gravity.TOP or Gravity.END).apply {
+            rightMargin = dp(6)
+            topMargin = dp(40)
         })
         inspectorDock.visibility = View.GONE
 
@@ -1600,20 +1591,10 @@ class MainActivity : Activity() {
             setBackgroundColor(PANEL_OVERLAY)
             elevation = dp(10).toFloat()
         }
-        workspaceFrame.addView(timelineDock, FrameLayout.LayoutParams(-1, dp(132), Gravity.BOTTOM))
+        workspaceFrame.addView(timelineDock, FrameLayout.LayoutParams(-1, dp(116), Gravity.BOTTOM))
         timelineDock.visibility = View.GONE
 
         root.addView(workspaceFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        val footer = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), 0, dp(7), 0)
-            setBackgroundColor(0xff484848.toInt())
-        }
-        footer.addView(text("GEMA 3D", 8f, TEXT, true), LinearLayout.LayoutParams(0, dp(21), 1f))
-        footerInfo = text("", 8f, MUTED)
-        footer.addView(footerInfo)
-        root.addView(footer, LinearLayout.LayoutParams(-1, dp(22)))
-
         buildSceneTree()
         buildTimelineDock()
         buildPanel()
@@ -1650,7 +1631,7 @@ class MainActivity : Activity() {
     private fun buildSceneTree() {
         if (!::sceneTree.isInitialized) return
         sceneTree.removeAllViews()
-        if (project.scene.nodes.isEmpty()) {
+        if (project.scene.nodes.isEmpty() && project.scene.cameras.isEmpty() && project.lights.isEmpty()) {
             sceneTree.addView(text("Escena vacía", 9f, MUTED))
             return
         }
@@ -1707,11 +1688,14 @@ class MainActivity : Activity() {
             header.setPadding(dp(5), dp(6), 0, dp(2))
             sceneTree.addView(header)
             project.scene.cameras.forEachIndexed { index, camera ->
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
                 val item = btn((if (selectedHelperId == "CAMERA:$index") "● " else "◉ ") + camera.name, {
                     selectHelper("CAMERA:$index")
                 }, selectedHelperId == "CAMERA:$index")
                 item.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                sceneTree.addView(item, LinearLayout.LayoutParams(-1, dp(27)))
+                row.addView(item, LinearLayout.LayoutParams(0, dp(28), 1f))
+                row.addView(btn("⋯", { helperActions("CAMERA:$index") }), LinearLayout.LayoutParams(dp(30), dp(28)))
+                sceneTree.addView(row, LinearLayout.LayoutParams(-1, dp(29)))
             }
         }
         if (project.lights.isNotEmpty()) {
@@ -1719,11 +1703,14 @@ class MainActivity : Activity() {
             header.setPadding(dp(5), dp(6), 0, dp(2))
             sceneTree.addView(header)
             project.lights.forEachIndexed { index, light ->
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
                 val item = btn((if (selectedHelperId == "LIGHT:$index") "● " else "✦ ") + light.name, {
                     selectHelper("LIGHT:$index")
                 }, selectedHelperId == "LIGHT:$index")
                 item.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                sceneTree.addView(item, LinearLayout.LayoutParams(-1, dp(27)))
+                row.addView(item, LinearLayout.LayoutParams(0, dp(28), 1f))
+                row.addView(btn("⋯", { helperActions("LIGHT:$index") }), LinearLayout.LayoutParams(dp(30), dp(28)))
+                sceneTree.addView(row, LinearLayout.LayoutParams(-1, dp(29)))
             }
         }
     }
@@ -2263,6 +2250,110 @@ class MainActivity : Activity() {
                     5 -> { recordUndo(); node.physics = node.physics ?: PhysicsBody(); openEditor("Scene") }
                 }
             }.show()
+    }
+
+    private fun helperActions(id: String) {
+        val type = id.substringBefore(":")
+        val index = id.substringAfter(":", "").toIntOrNull() ?: return
+        val name = when (type) {
+            "CAMERA" -> project.scene.cameras.getOrNull(index)?.name
+            "LIGHT" -> project.lights.getOrNull(index)?.name
+            else -> null
+        } ?: return
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(arrayOf("Seleccionar", "Renombrar", "Duplicar", "Eliminar")) { _, choice ->
+                when (choice) {
+                    0 -> selectHelper(id)
+                    1 -> renameHelper(id)
+                    2 -> duplicateHelper(id)
+                    3 -> deleteHelper(id)
+                }
+            }.show()
+    }
+
+    private fun renameHelper(id: String) {
+        val type = id.substringBefore(":")
+        val index = id.substringAfter(":", "").toIntOrNull() ?: return
+        val currentName = when (type) {
+            "CAMERA" -> project.scene.cameras.getOrNull(index)?.name
+            "LIGHT" -> project.lights.getOrNull(index)?.name
+            else -> null
+        } ?: return
+        val input = EditText(this).apply { setText(currentName); hint = "Nombre del elemento" }
+        AlertDialog.Builder(this).setTitle("Renombrar elemento").setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Guardar") { _, _ ->
+                val newName = input.text.toString().trim().ifBlank { currentName }
+                recordUndo()
+                when (type) {
+                    "CAMERA" -> project.scene.cameras.getOrNull(index)?.name = newName
+                    "LIGHT" -> project.lights.getOrNull(index)?.name = newName
+                }
+                buildSceneTree()
+                helperOverlayView?.invalidate()
+                saveAutosave()
+            }.show()
+    }
+
+    private fun duplicateHelper(id: String) {
+        val type = id.substringBefore(":")
+        val index = id.substringAfter(":", "").toIntOrNull() ?: return
+        recordUndo()
+        when (type) {
+            "CAMERA" -> {
+                val camera = project.scene.cameras.getOrNull(index) ?: return
+                val copy = camera.copy(
+                    name = camera.name + " Copy",
+                    transform = Transform(
+                        camera.transform.position.copy(x = camera.transform.position.x + 0.6f),
+                        camera.transform.rotationEuler.copy(),
+                        camera.transform.scale.copy()
+                    )
+                )
+                project.scene.cameras.add(copy)
+                selectedHelperId = "CAMERA:" + project.scene.cameras.lastIndex
+            }
+            "LIGHT" -> {
+                val light = project.lights.getOrNull(index) ?: return
+                val copy = light.copy(
+                    name = light.name + " Copy",
+                    position = light.position.copy(x = light.position.x + if (light.kind == "DIRECTIONAL") 0.15f else 0.6f),
+                    color = light.color.copy()
+                )
+                if (copy.kind == "DIRECTIONAL") normalizeLightDirection(copy)
+                project.lights.add(copy)
+                selectedHelperId = "LIGHT:" + project.lights.lastIndex
+            }
+        }
+        selectedId = null
+        pushSceneToRenderer()
+        buildSceneTree()
+        openEditor("Camera")
+    }
+
+    private fun deleteHelper(id: String) {
+        val type = id.substringBefore(":")
+        val index = id.substringAfter(":", "").toIntOrNull() ?: return
+        recordUndo()
+        when (type) {
+            "CAMERA" -> {
+                val camera = project.scene.cameras.getOrNull(index) ?: return
+                if (renderer.activeCamera === camera) renderer.exitCameraView()
+                project.scene.cameras.removeAt(index)
+            }
+            "LIGHT" -> {
+                if (index !in project.lights.indices) return
+                project.lights.removeAt(index)
+            }
+            else -> return
+        }
+        selectedHelperId = null
+        selectedId = project.scene.nodes.firstOrNull()?.id
+        pushSceneToRenderer()
+        buildSceneTree()
+        helperOverlayView?.invalidate()
+        openEditor("Camera")
     }
 
     private fun chooseParentNode(node:SceneNode) {
@@ -3730,7 +3821,7 @@ class MainActivity : Activity() {
             direction.x*direction.x+direction.y*direction.y+direction.z*direction.z
         )
         if(length<0.0001f) {
-            light.position=Vec3(0f,1f,0f)
+            light.position=Vec3(0f,-1f,0f)
         } else {
             light.position=Vec3(direction.x/length,direction.y/length,direction.z/length)
         }
@@ -3852,6 +3943,7 @@ class MainActivity : Activity() {
                         light.position = Vec3(2f, 3f, 2f)
                     } else {
                         light.kind = "DIRECTIONAL"
+                        light.position = Vec3(-2f, -3f, -2f)
                         normalizeLightDirection(light)
                     }
                     pushSceneToRenderer()
@@ -3918,7 +4010,7 @@ class MainActivity : Activity() {
         }, true))
         panel.addView(btn("+ Luz direccional", {
             recordUndo()
-            project.lights.add(EditorLight(name = "Sun", kind = "DIRECTIONAL"))
+            project.lights.add(EditorLight(name = "Sun", kind = "DIRECTIONAL", position = Vec3(0f, -1f, 0f)))
             selectedHelperId = "LIGHT:" + project.lights.lastIndex
             selectedId = null
             pushSceneToRenderer()
@@ -4405,10 +4497,14 @@ class MainActivity : Activity() {
         selectedId=id
     }
     private fun deleteSelected() {
-        val node=selectedNode() ?: return
-        deleteSceneNode(node)
-        pushSceneToRenderer()
-        openEditor("Scene")
+        val node = selectedNode()
+        if (node != null) {
+            deleteSceneNode(node)
+            pushSceneToRenderer()
+            openEditor("Scene")
+            return
+        }
+        selectedHelperId?.let { deleteHelper(it) }
     }
 
     private fun removeBoneFromRigs(nodeId:String) {
