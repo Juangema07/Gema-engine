@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.BitmapFactory
@@ -44,12 +45,12 @@ import android.opengl.Matrix
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private const val BG = 0xff101720.toInt()
-private const val SURFACE = 0xff192431.toInt()
-private const val SURFACE_2 = 0xff223244.toInt()
-private const val ACCENT = 0xff55c7ed.toInt()
-private const val TEXT = 0xfff1f5fa.toInt()
-private const val MUTED = 0xffa6b4c5.toInt()
+private const val BG = 0xff090713.toInt()
+private const val SURFACE = 0xff131020.toInt()
+private const val SURFACE_2 = 0xff1d1830.toInt()
+private const val ACCENT = 0xff9b4dff.toInt()
+private const val TEXT = 0xfff5f0ff.toInt()
+private const val MUTED = 0xffaaa0c2.toInt()
 
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
@@ -527,13 +528,14 @@ class MainActivity : Activity() {
     }
 
     /** Starts a fresh project and clears transient editor state from the previous session. */
-    private fun startNewProject() {
+    /** Starts a fresh 3D project after the user has chosen a real starter scene. */
+    private fun startNewProject(projectName: String = "Mi proyecto", template: String = "MODEL") {
         stopTasks()
         undoHistory.clear()
         redoHistory.clear()
         restoringHistory = false
 
-        project = EditorProject(name = "Mi proyecto")
+        project = EditorProject(name = projectName.trim().ifBlank { "Mi proyecto" })
         project.scene.cameras.add(CameraData())
         selectedId = null
         activeTab = "Scene"
@@ -552,142 +554,273 @@ class MainActivity : Activity() {
         externalAssets.clear()
         importedNodeIds.clear()
 
-        addObject("Cube", "CUBE", Vec3(0f, 1f, 0f), true)
-        // The default cube is part of the new project, not an undoable previous state.
+        if (template != "EMPTY") addObject("Cubo", "CUBE", Vec3(0f, 1f, 0f), true)
         undoHistory.clear()
         redoHistory.clear()
         saveAutosave()
         openEditor("Scene")
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun newRoot() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setBackgroundColor(BG)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-    }
-    private fun text(value: String, size: Float = 13f, color: Int = TEXT, bold: Boolean = false) =
-        TextView(this).apply {
-            text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
-            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-    private fun btn(value: String, action: () -> Unit, primary: Boolean = false) =
-        Button(this).apply {
-            text = value; textSize = 12f; isAllCaps = false; minHeight = dp(48); minimumHeight = dp(48)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            setTextColor(if (primary) 0xff07131b.toInt() else TEXT)
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (primary) ACCENT else SURFACE_2))
-            setOnClickListener { action() }
-        }
-    private fun section(title: String, sub: String? = null) {
-        panel.addView(text(title, 15f, TEXT, true))
-        if (sub != null) panel.addView(text(sub, 10f, MUTED))
-    }
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-
-    private fun recordUndo() {
-        if (restoringHistory) return
-        try {
-            undoHistory.addLast(ProjectCodec.encode(project))
-            while (undoHistory.size > 12) undoHistory.removeFirst()
-            redoHistory.clear()
-        } catch (error: Exception) {
-            toast("No se pudo crear el punto de restauración: " + error.message)
-        }
-    }
-
-    private fun undoProject() {
-        if (undoHistory.isEmpty()) { toast("No hay más acciones para deshacer."); return }
-        try {
-            redoHistory.addLast(ProjectCodec.encode(project))
-            restoringHistory = true
-            project = ProjectCodec.decode(undoHistory.removeLast())
-            restoringHistory = false
-            selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
-                ?: project.scene.nodes.firstOrNull()?.id
-            pushSceneToRenderer()
-            openEditor(activeTab)
-            toast("Acción deshecha")
-        } catch (error: Exception) {
-            restoringHistory = false
-            toast("No se pudo deshacer: " + error.message)
-        }
-    }
-
-    private fun redoProject() {
-        if (redoHistory.isEmpty()) { toast("No hay acciones para rehacer."); return }
-        try {
-            undoHistory.addLast(ProjectCodec.encode(project))
-            restoringHistory = true
-            project = ProjectCodec.decode(redoHistory.removeLast())
-            restoringHistory = false
-            selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
-                ?: project.scene.nodes.firstOrNull()?.id
-            pushSceneToRenderer()
-            openEditor(activeTab)
-            toast("Acción rehecha")
-        } catch (error: Exception) {
-            restoringHistory = false
-            toast("No se pudo rehacer: " + error.message)
-        }
-    }
-
     private fun showHome() {
+        stopTasks()
+        editorOpen = false
+        if (::glView.isInitialized) glView.onPause()
+
+        root = newRoot().apply { setPadding(dp(16), dp(10), dp(16), dp(8)) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(GemaLogoView(this), LinearLayout.LayoutParams(dp(48), dp(48)))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(text("GEMA ENGINE", 19f, TEXT, true))
+        brand.addView(text("MODELAR  ·  ANIMAR  ·  CREAR", 9f, MUTED, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, dp(50), 1f))
+        val version = text("3D STUDIO", 9f, ACCENT, true).apply {
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = panelBackground(true)
+        }
+        header.addView(version)
+        root.addView(header)
+
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = panelBackground(true)
+        }
+        hero.addView(text("ESTUDIO 3D PARA ANDROID", 9f, ACCENT, true))
+        hero.addView(text("Modela. Anima. Crea.", 25f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(5) })
+        hero.addView(text(
+            "Un espacio para construir modelos, preparar materiales y dar vida a tus escenas 3D.",
+            12f, MUTED
+        ))
+        hero.addView(ProjectArtworkView(this, "STUDIO"), LinearLayout.LayoutParams(-1, dp(128)).apply {
+            topMargin = dp(12)
+        })
+        val primaryActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        primaryActions.addView(btn("＋  Nuevo proyecto", { showNewProject() }, true),
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        primaryActions.addView(btn("Abrir archivo", { openDocument() }),
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(8) })
+        hero.addView(primaryActions, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
+        body.addView(hero)
+
+        homeSection(body, "Proyectos recientes", "Continúa en el dispositivo o abre un archivo compatible.")
+        val recent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = panelBackground()
+        }
+        recent.addView(ProjectArtworkView(this, "MODEL"), LinearLayout.LayoutParams(dp(92), dp(92)))
+        val recentInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        recentInfo.addView(text(if (hasAutosave) project.name else "Aún no hay proyectos", 14f, TEXT, true))
+        recentInfo.addView(text(
+            if (hasAutosave) "Autoguardado local · " + project.scene.nodes.size + " objetos"
+            else "Crea un proyecto 3D o abre un modelo para empezar.",
+            10f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(40)))
+        recentInfo.addView(btn(
+            if (hasAutosave) "Continuar editando  →" else "Crear primer proyecto  →",
+            { if (hasAutosave) openEditor("Scene") else showNewProject() },
+            hasAutosave
+        ), LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+        recent.addView(recentInfo, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+        body.addView(recent)
+
+        homeSection(body, "Tu espacio de trabajo", "Cada área tiene herramientas propias y comparte el mismo proyecto 3D.")
+        val workspaces = WorkspaceCatalog.available
+        for (index in workspaces.indices step 2) {
+            val row = LinearLayout(this).apply { gravity = Gravity.TOP }
+            row.addView(workspaceCard(workspaces[index]), LinearLayout.LayoutParams(0, -2, 1f))
+            if (index + 1 < workspaces.size) {
+                row.addView(workspaceCard(workspaces[index + 1]),
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(9) })
+            } else {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f).apply { leftMargin = dp(9) })
+            }
+            body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        }
+
+        homeSection(body, "Lo que viene después", "Primero consolidamos el editor 3D; luego crecerán los modos independientes.")
+        WorkspaceCatalog.planned.forEach { definition ->
+            val planned = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = panelBackground()
+            }
+            planned.addView(text(definition.title + "  ·  PRÓXIMAMENTE", 13f, ACCENT, true))
+            planned.addView(text(definition.description, 10f, MUTED))
+            body.addView(planned, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+
+        body.addView(text("GEMA ENGINE 0.3 DEV  ·  MOTOR 3D EN DESARROLLO", 9f, MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(22), 0, dp(10))
+        })
+        scroll.addView(body)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val navigation = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        navigation.addView(btn("Inicio", { showHome() }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
+        navigation.addView(btn("Mis proyectos", { showProjects() }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
+        navigation.addView(btn("Crear", { showNewProject() }), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
+        root.addView(navigation)
+        setContentView(root)
+    }
+
+    private fun showProjects() {
         stopTasks()
         editorOpen = false
         if (::glView.isInitialized) glView.onPause()
         root = newRoot()
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("GEMA ENGINE", 20f, TEXT, true), LinearLayout.LayoutParams(0, dp(52), 1f))
-        header.addView(text("STUDIO  •  MOBILE", 10f, ACCENT, true))
+        header.addView(btn("‹", { showHome() }), LinearLayout.LayoutParams(dp(48), dp(46)))
+        header.addView(text("Mis proyectos", 21f, TEXT, true),
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10) })
         root.addView(header)
-        val scroll = ScrollView(this)
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(20)) }
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(20), dp(18), dp(20)); setBackgroundColor(SURFACE)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(16), 0, dp(12))
         }
-        hero.addView(text("Crea sin límites.", 28f, TEXT, true))
-        hero.addView(text("Modela, anima y construye mundos 3D desde tu móvil.", 14f, MUTED))
-        hero.addView(text("MODELADO  •  ANIMACIÓN  •  MATERIALES  •  SHADERS", 10f, ACCENT, true))
-        body.addView(hero)
-        val create = btn("＋   Crear nuevo proyecto", {
-            startNewProject()
-        }, true)
-        body.addView(create, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) })
-        body.addView(btn("Abrir proyecto  ·  GME / GLB / GLTF / OBJ", { openDocument() }),
-            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-        body.addView(btn(if (hasAutosave) "Continuar con el último proyecto guardado" else "Continuar en el editor", {
-            openEditor("Scene")
-        }, hasAutosave), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        body.addView(text("PROYECTOS EN ESTE DISPOSITIVO", 9f, ACCENT, true))
         if (hasAutosave) {
-            body.addView(btn("Eliminar autoguardado local", {
-                AlertDialog.Builder(this).setTitle("Eliminar copia local")
-                    .setMessage("Esto elimina la copia automática del dispositivo. Los archivos .gme exportados no se borran.")
-                    .setNegativeButton("Cancelar",null)
-                    .setPositiveButton("Eliminar") { _, _ -> deleteAutosave(); toast("Autoguardado eliminado"); showHome() }.show()
-            }))
+            val projectCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = panelBackground(true)
+            }
+            projectCard.addView(ProjectArtworkView(this, "MODEL"), LinearLayout.LayoutParams(dp(104), dp(112)))
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            details.addView(text(project.name, 15f, TEXT, true))
+            details.addView(text(
+                project.scene.nodes.size.toString() + " objetos  ·  " +
+                    project.rigs.sumOf { it.bones.size } + " huesos",
+                10f, MUTED
+            ), LinearLayout.LayoutParams(-1, dp(34)))
+            details.addView(btn("Abrir proyecto  →", { openEditor("Scene") }, true),
+                LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
+            projectCard.addView(details, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+            body.addView(projectCard)
+            body.addView(text("El proyecto mostrado es el autoguardado local más reciente. Exporta archivos .gme para conservar varias versiones.",
+                10f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        } else {
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(22), dp(18), dp(22))
+                background = panelBackground()
+            }
+            empty.addView(ProjectArtworkView(this, "EMPTY"), LinearLayout.LayoutParams(-1, dp(140)))
+            empty.addView(text("Tu biblioteca está vacía", 16f, TEXT, true))
+            empty.addView(text("Cuando crees un proyecto, su última sesión quedará disponible aquí.",
+                11f, MUTED))
+            body.addView(empty)
         }
-        body.addView(text("Tu espacio creativo", 18f, TEXT, true),
-            LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) })
-        homeCard(body, "Modelado y escena", "Primitivas, jerarquía, transformaciones y cámaras", "Abrir editor") { openEditor("Scene") }
-        homeCard(body, "Animación y rigging", "Timeline, keyframes, armatures y huesos", "Ver herramientas") { openEditor("Animation") }
-        homeCard(body, "Materiales y render", "Colores, texturas, efectos y ajustes visuales", "Ver materiales") { openEditor("Materials") }
-        homeCard(body, "Código y shaders", "Editor GLSL ES y ejemplos de shaders", "Abrir shaders") { openEditor("Shaders") }
-        body.addView(text("Gema Engine 0.2.0  •  Vista previa de desarrollo", 10f, MUTED).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(20), 0, dp(8))
-        })
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        body.addView(btn("Abrir proyecto o modelo  ·  GME / GLB / GLTF / OBJ",
+            { openDocument() }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(16) })
+        body.addView(btn("Crear nuevo proyecto 3D", { showNewProject() }),
+            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(btn("Volver al inicio", { showHome() }))
         setContentView(root)
     }
 
-    private fun homeCard(body: LinearLayout, title: String, description: String, cta: String, action: () -> Unit) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)); setBackgroundColor(SURFACE)
+    private fun showNewProject() {
+        stopTasks()
+        editorOpen = false
+        if (::glView.isInitialized) glView.onPause()
+        root = newRoot()
+
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(btn("‹", { showHome() }), LinearLayout.LayoutParams(dp(48), dp(46)))
+        header.addView(text("Nuevo proyecto", 20f, TEXT, true),
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10) })
+        root.addView(header)
+
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(18))
         }
-        card.addView(text(title, 16f, TEXT, true))
-        card.addView(text(description, 12f, MUTED))
-        card.addView(btn(cta + "  →", action), LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(8) })
-        body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        body.addView(text("Crear proyecto 3D", 24f, TEXT, true))
+        body.addView(text("Elige cómo quieres comenzar. Los modos de juego y composición se incorporarán después de completar el núcleo 3D.",
+            11f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+
+        body.addView(text("Nombre del proyecto", 12f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(14) })
+        val nameInput = EditText(this).apply {
+            setSingleLine(true)
+            setText("Mi proyecto")
+            hint = "Nombre del proyecto"
+            textSize = 14f
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            background = panelBackground()
+        }
+        body.addView(nameInput, LinearLayout.LayoutParams(-1, dp(50)))
+
+        body.addView(text("Plantillas iniciales", 16f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(15) })
+        var selectedTemplate = "MODEL"
+        val templateCards = mutableListOf<Pair<String, LinearLayout>>()
+        fun addTemplateCard(id: String, title: String, description: String, art: String) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(9), dp(9), dp(10))
+                tag = id
+                background = panelBackground(id == selectedTemplate)
+                setOnClickListener {
+                    selectedTemplate = id
+                    templateCards.forEach { (key, value) -> value.background = panelBackground(key == selectedTemplate) }
+                }
+            }
+            card.addView(ProjectArtworkView(this, art), LinearLayout.LayoutParams(-1, dp(116)))
+            card.addView(text(title, 14f, TEXT, true),
+                LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
+            card.addView(text(description, 10f, MUTED).apply { minHeight = dp(32) })
+            card.addView(text(if (id == "MODEL") "SELECCIONADO" else "LISTO PARA USAR",
+                8f, ACCENT, true), LinearLayout.LayoutParams(-1, dp(22)).apply { topMargin = dp(4) })
+            templateCards.add(id to card)
+        }
+        addTemplateCard("MODEL", "Modelado 3D", "Comienza con un cubo editable y una cámara.", "MODEL")
+        addTemplateCard("EMPTY", "Escena en blanco", "Crea una escena vacía con cámara y cuadrícula.", "EMPTY")
+        val templateRow = LinearLayout(this).apply { gravity = Gravity.TOP }
+        templateCards.forEachIndexed { index, pair ->
+            templateRow.addView(pair.second, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index > 0) leftMargin = dp(9)
+            })
+        }
+        body.addView(templateRow)
+
+        val technicalInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = panelBackground()
+        }
+        technicalInfo.addView(text("CONFIGURACIÓN DEL PROYECTO", 9f, ACCENT, true))
+        technicalInfo.addView(text("Renderizador actual  ·  OpenGL ES 2.0", 12f, TEXT, true),
+            LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(3) })
+        technicalInfo.addView(text("Formato de trabajo  ·  Proyecto GME", 11f, MUTED))
+        technicalInfo.addView(text("Se abrirá el editor 3D al crear el proyecto. Puedes guardar copias adicionales desde Exportar.",
+            10f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        body.addView(technicalInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+
+        body.addView(btn("Crear proyecto 3D  →", {
+            startNewProject(nameInput.text.toString(), selectedTemplate)
+        }, true), LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(16) })
+        body.addView(btn("Abrir un proyecto existente", { openDocument() }),
+            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        scroll.addView(body)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
     }
 
     private fun openEditor(tab: String = activeTab) {
@@ -712,7 +845,7 @@ class MainActivity : Activity() {
             setOnClickListener { renameProject() }
         }
         titleBox.addView(editorTitle)
-        titleBox.addView(text("ESCENA 3D  •  " + project.scene.nodes.size + " objetos", 9f, MUTED))
+        titleBox.addView(text("ESTUDIO 3D  •  " + project.scene.nodes.size + " objetos", 9f, MUTED))
         top.addView(titleBox, LinearLayout.LayoutParams(0, dp(48), 1f))
         top.addView(btn("Guardar", { saveGme() }, true))
         root.addView(top)
@@ -768,7 +901,7 @@ class MainActivity : Activity() {
         }
         canvas.addView(glView, FrameLayout.LayoutParams(-1, -1))
         val badge = text("PERSPECTIVA  •  SOLID", 10f, ACCENT, true).apply {
-            setPadding(dp(9), dp(5), dp(9), dp(5)); setBackgroundColor(0xcc14212d.toInt())
+            setPadding(dp(9), dp(5), dp(9), dp(5)); setBackgroundColor(0xcc130f22.toInt())
         }
         canvas.addView(badge, FrameLayout.LayoutParams(-2, dp(28), Gravity.TOP or Gravity.START).apply {
             setMargins(dp(8), dp(8), 0, 0)
@@ -792,10 +925,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xcc14212d.toInt())
         }
-        listOf("Front","Side","Top","Persp","Focus").forEach { preset ->
+        listOf("Frente","Lado","Arriba","Perspectiva","Enfocar").forEach { preset ->
             cameraBar.addView(btn(preset, {
                 when (preset) {
-                    "Focus" -> selectedNode()?.let { node ->
+                    "Enfocar" -> selectedNode()?.let { node ->
                         val mesh=node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
                         val localRadius=mesh.positions.maxOfOrNull { point ->
                             kotlin.math.sqrt(point.x*point.x+point.y*point.y+point.z*point.z)
@@ -804,7 +937,12 @@ class MainActivity : Activity() {
                         val scale=max(world.scale.x,max(world.scale.y,world.scale.z))
                         renderer.focusOn(world.position,localRadius*scale)
                     }
-                    else -> renderer.setViewPreset(preset)
+                    else -> renderer.setViewPreset(when (preset) {
+                        "Frente" -> "Front"
+                        "Lado" -> "Side"
+                        "Arriba" -> "Top"
+                        else -> "Persp"
+                    })
                 }
                 requestViewportRender()
                 gizmoView.invalidate()
@@ -818,7 +956,7 @@ class MainActivity : Activity() {
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
         modeButtons.clear()
         listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
-            val modeButton = btn(if (transformMode == mode) "● " + mode else mode, {
+            val modeButton = btn(if (transformMode == mode) "● " + modeLabel(mode) else modeLabel(mode), {
                 transformMode = mode
                 updateModeButtons()
                 gizmoView?.invalidate()
@@ -844,7 +982,8 @@ class MainActivity : Activity() {
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
         listOf("Scene", "Add", "Transform", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
-            val tabButton = btn(if (activeTab == name) "● " + name else name, { openEditor(name) }, activeTab == name)
+            val label = editorTabLabel(name)
+            val tabButton = btn(if (activeTab == name) "● " + label else label, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
             tabStrip.addView(tabButton)
         }
@@ -870,10 +1009,9 @@ class MainActivity : Activity() {
 
     private fun updateTabButtons() {
         tabButtons.forEach { (name,button) ->
-            button.text = if (activeTab == name) "● " + name else name
-            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                if (activeTab == name) ACCENT else SURFACE_2))
-            button.setTextColor(if (activeTab == name) 0xff07131b.toInt() else TEXT)
+            val label = editorTabLabel(name)
+            button.text = if (activeTab == name) "● " + label else label
+            applyButtonStyle(button, activeTab == name)
         }
     }
 
@@ -888,10 +1026,9 @@ class MainActivity : Activity() {
 
     private fun updateModeButtons() {
         modeButtons.forEach { (name,button) ->
-            button.text = if (transformMode == name) "● " + name else name
-            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                if (transformMode == name) ACCENT else SURFACE_2))
-            button.setTextColor(if (transformMode == name) 0xff07131b.toInt() else TEXT)
+            val label = modeLabel(name)
+            button.text = if (transformMode == name) "● " + label else label
+            applyButtonStyle(button, transformMode == name)
         }
     }
 
