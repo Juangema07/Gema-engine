@@ -1129,7 +1129,10 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-            }
+            },
+            { weightPaintMode },
+            { recordUndo() },
+            { x, y, width, height -> applyWeightBrushAt(x, y, width, height) }
         ).apply {
             setEGLContextClientVersion(2)
             renderer = GemaRenderer().apply {
@@ -2571,7 +2574,7 @@ class MainActivity : Activity() {
             }
             else -> {
                 panel.addView(text(
-                    "Modo avanzado: selecciona un hueso y edita el peso del vértice seleccionado. El pincel térmico por superficie aún no está implementado.",
+                    "Pinta pesos sobre la malla con un pincel radial. Este pincel manual no es el cálculo térmico de Blender.",
                     8f, MUTED
                 ))
                 panel.addView(btn(
@@ -2673,6 +2676,37 @@ class MainActivity : Activity() {
                         openEditor("Rig")
                     }))
                     panel.addView(boneControls)
+                    val radiusLabel = text("Radio del pincel  " + weightBrushRadiusDp + " px", 8f, MUTED)
+                    panel.addView(radiusLabel)
+                    panel.addView(SeekBar(this).apply {
+                        max = 160
+                        progress = (weightBrushRadiusDp - 12).coerceIn(0, 160)
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                                if (!fromUser) return
+                                weightBrushRadiusDp = value + 12
+                                radiusLabel.text = "Radio del pincel  " + weightBrushRadiusDp + " px"
+                            }
+                            override fun onStartTrackingTouch(s: SeekBar?) {}
+                            override fun onStopTrackingTouch(s: SeekBar?) {}
+                        })
+                    })
+                    val strengthLabel = text("Fuerza del pincel  %.2f".format(weightBrushStrength), 8f, MUTED)
+                    panel.addView(strengthLabel)
+                    panel.addView(SeekBar(this).apply {
+                        max = 100
+                        progress = (weightBrushStrength * 100).toInt()
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                                if (!fromUser) return
+                                weightBrushStrength = value / 100f
+                                strengthLabel.text = "Fuerza del pincel  %.2f".format(weightBrushStrength)
+                            }
+                            override fun onStartTrackingTouch(s: SeekBar?) {}
+                            override fun onStopTrackingTouch(s: SeekBar?) {}
+                        })
+                    })
+                    panel.addView(text("Mantén un dedo sobre el visor y arrastra para pintar. Dos dedos siguen reservados para los gestos de cámara.", 8f, MUTED))
                     if (weightMesh.positions.isNotEmpty()) {
                         val vertexIndex = selectedVertexIndex.coerceIn(0, weightMesh.positions.lastIndex)
                         val current = weightMesh.weights0.getOrNull(vertexIndex)
