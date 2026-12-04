@@ -1712,14 +1712,27 @@ class MainActivity : Activity() {
             selectedVertexIndex = 0
             selectedEdgeIndex = 0
             selectedFaceIndex = 0
+            clearMeshComponentSelection()
             openEditor("Transform")
         }, meshEditMode))
         if (meshEditMode) {
             val mesh = node.mesh ?: MeshFactory.create("CUBE").also { node.mesh = it }
             val selectionRow=LinearLayout(this)
-            selectionRow.addView(btn("Vértices", { meshSelectionMode="VERTEX"; openEditor("Transform") },meshSelectionMode=="VERTEX"))
-            selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
-            selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; openEditor("Transform") },meshSelectionMode=="FACE"))
+            selectionRow.addView(btn("Vértices", {
+                if (meshSelectionMode != "VERTEX") clearMeshComponentSelection()
+                meshSelectionMode = "VERTEX"
+                openEditor("Transform")
+            }, meshSelectionMode == "VERTEX"))
+            selectionRow.addView(btn("Aristas", {
+                if (meshSelectionMode != "EDGE") clearMeshComponentSelection()
+                meshSelectionMode = "EDGE"
+                openEditor("Transform")
+            }, meshSelectionMode == "EDGE"))
+            selectionRow.addView(btn("Caras", {
+                if (meshSelectionMode != "FACE") clearMeshComponentSelection()
+                meshSelectionMode = "FACE"
+                openEditor("Transform")
+            }, meshSelectionMode == "FACE"))
             panel.addView(selectionRow)
             val multiSelectionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             multiSelectionRow.addView(btn(
