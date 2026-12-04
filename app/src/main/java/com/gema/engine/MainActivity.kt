@@ -951,19 +951,13 @@ class MainActivity : Activity() {
             } else if (meshEditMode) {
                 if (meshSelectionMode == "VERTEX") {
                     val vertex = renderer.pickVertex(x, y, w, h)
-                    if (vertex != null) runOnUiThread {
-                        selectedVertexIndex = vertex; activeTab = "Transform"; openEditor("Transform")
-                    }
+                    if (vertex != null) runOnUiThread { updateMeshComponentSelection(vertex) }
                 } else if (meshSelectionMode == "EDGE") {
                     val edge = pickMeshEdgeAt(x, y, w, h)
-                    if (edge != null) runOnUiThread {
-                        selectedEdgeIndex = edge; activeTab = "Transform"; openEditor("Transform")
-                    }
+                    if (edge != null) runOnUiThread { updateMeshComponentSelection(edge) }
                 } else {
                     val face = renderer.pickFace(x, y, w, h)
-                    if (face != null) runOnUiThread {
-                        selectedFaceIndex = face; activeTab = "Transform"; openEditor("Transform")
-                    }
+                    if (face != null) runOnUiThread { updateMeshComponentSelection(face) }
                 }
             } else {
                 renderer.pick(x, y, w, h)?.let { picked ->
@@ -1366,21 +1360,53 @@ class MainActivity : Activity() {
         gizmoView?.invalidate()
     }
 
-    private fun selectedMeshElementIndices(mesh: MeshData): List<Int> {
-        val indices = when (meshSelectionMode) {
-            "VERTEX" -> listOf(selectedVertexIndex)
+    private fun selectedMeshElementGroups(mesh: MeshData): List<List<Int>> {
+        val selected = when (meshSelectionMode) {
+            "VERTEX" -> (selectedMeshVertices.ifEmpty { setOf(selectedVertexIndex) }).toList().map { listOf(it) }
             "EDGE" -> {
-                val edge = MeshEditing.uniqueEdges(mesh).getOrNull(selectedEdgeIndex) ?: return emptyList()
-                listOf(edge.first, edge.second)
+                val edges = MeshEditing.uniqueEdges(mesh)
+                (selectedMeshEdges.ifEmpty { setOf(selectedEdgeIndex) }).mapNotNull { edgeIndex ->
+                    edges.getOrNull(edgeIndex)?.let { listOf(it.first, it.second) }
+                }
             }
             else -> {
                 val faces = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
-                val start = selectedFaceIndex * 3
-                if (start < 0 || start + 2 >= faces.size) return emptyList()
-                listOf(faces[start], faces[start + 1], faces[start + 2])
+                (selectedMeshFaces.ifEmpty { setOf(selectedFaceIndex) }).mapNotNull { faceIndex ->
+                    val start = faceIndex * 3
+                    if (start < 0 || start + 2 >= faces.size) null
+                    else listOf(faces[start], faces[start + 1], faces[start + 2])
+                }
             }
         }
-        return indices.distinct().filter { it in mesh.positions.indices }
+        return selected.map { group -> group.distinct().filter { it in mesh.positions.indices } }
+            .filter { it.isNotEmpty() }
+    }
+
+    private fun selectedMeshElementIndices(mesh: MeshData): List<Int> =
+        selectedMeshElementGroups(mesh).flatten().distinct()
+
+    private fun updateMeshComponentSelection(index: Int) {
+        val selection = when (meshSelectionMode) {
+            "VERTEX" -> selectedMeshVertices
+            "EDGE" -> selectedMeshEdges
+            else -> selectedMeshFaces
+        }
+        val primaryWasSelected = index in selection
+        if (!multiSelectMesh) {
+            selection.clear()
+            selection.add(index)
+        } else {
+            if (primaryWasSelected) selection.remove(index) else selection.add(index)
+            if (selection.isEmpty()) selection.add(index)
+        }
+        when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndex = if (index in selection) index else selection.last()
+            "EDGE" -> selectedEdgeIndex = if (index in selection) index else selection.last()
+            else -> selectedFaceIndex = if (index in selection) index else selection.last()
+        }
+        gizmoView?.invalidate()
+        meshSelectionOverlay?.invalidate()
+        openEditor("Transform")
     }
 
     private fun currentGizmoTransform(): Transform? {
@@ -1413,27 +1439,29 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun meshSelectionScreenPoints(): List<Pair<Float, Float>> {
+    private fun meshSelectionScreenGroups(): List<List<Pair<Float, Float>>> {
         if (!meshEditMode) return emptyList()
         val node = selectedNode() ?: return emptyList()
         val mesh = node.mesh ?: return emptyList()
-        val indices = selectedMeshElementIndices(mesh)
-        if (indices.isEmpty()) return emptyList()
+        val groups = selectedMeshElementGroups(mesh)
+        if (groups.isEmpty()) return emptyList()
         val matrix = transformMatrix(worldTransform(node))
         val width = glView.width.toFloat()
         val height = glView.height.toFloat()
         if (width <= 0f || height <= 0f) return emptyList()
-        return indices.mapNotNull { index ->
-            val vertex = mesh.positions.getOrNull(index) ?: return@mapNotNull null
-            val clip = FloatArray(4)
-            Matrix.multiplyMV(clip, 0, matrix, 0, floatArrayOf(vertex.x, vertex.y, vertex.z, 1f), 0)
-            val w = clip[3]
-            if (!w.isFinite() || w <= 0.00001f) return@mapNotNull null
-            renderer.projectPoint(
-                Transform(position = Vec3(clip[0] / w, clip[1] / w, clip[2] / w)),
-                width, height
-            )
-        }
+        return groups.map { indices ->
+            indices.mapNotNull { index ->
+                val vertex = mesh.positions.getOrNull(index) ?: return@mapNotNull null
+                val clip = FloatArray(4)
+                Matrix.multiplyMV(clip, 0, matrix, 0, floatArrayOf(vertex.x, vertex.y, vertex.z, 1f), 0)
+                val w = clip[3]
+                if (!w.isFinite() || w <= 0.00001f) return@mapNotNull null
+                renderer.projectPoint(
+                    Transform(position = Vec3(clip[0] / w, clip[1] / w, clip[2] / w)),
+                    width, height
+                )
+            }
+        }.filter { it.isNotEmpty() }
     }
 
         private fun refreshViewportSelection() {
@@ -1673,6 +1701,15 @@ class MainActivity : Activity() {
         panel.addView(btn(if (meshEditMode) "● Modo edición de malla" else "Modo objeto · activar edición de malla", {
             meshEditMode = !meshEditMode
             if (meshEditMode) transformMode = "MOVE"
+            if (!meshEditMode) {
+                multiSelectMesh = false
+                selectedMeshVertices.clear()
+                selectedMeshEdges.clear()
+                selectedMeshFaces.clear()
+            } else {
+                selectedMeshVertices.clear(); selectedMeshVertices.add(0)
+                selectedMeshEdges.clear(); selectedMeshFaces.clear()
+            }
             if (meshEditMode && node.mesh == null) node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
             selectedVertexIndex = 0
             selectedEdgeIndex = 0
@@ -1686,6 +1723,32 @@ class MainActivity : Activity() {
             selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; transformMode="MOVE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
             selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; transformMode="MOVE"; openEditor("Transform") },meshSelectionMode=="FACE"))
             panel.addView(selectionRow)
+            val multiRow = LinearLayout(this)
+            multiRow.addView(btn(if (multiSelectMesh) "Selección múltiple: ON" else "Selección múltiple: OFF", {
+                multiSelectMesh = !multiSelectMesh
+                openEditor("Transform")
+            }, multiSelectMesh), LinearLayout.LayoutParams(0, dp(38), 1f))
+            multiRow.addView(btn("Limpiar selección", {
+                selectedMeshVertices.clear()
+                selectedMeshEdges.clear()
+                selectedMeshFaces.clear()
+                when (meshSelectionMode) {
+                    "VERTEX" -> selectedMeshVertices.add(selectedVertexIndex.coerceIn(0, (mesh.positions.lastIndex).coerceAtLeast(0)))
+                    "EDGE" -> if (MeshEditing.uniqueEdges(mesh).isNotEmpty()) selectedMeshEdges.add(selectedEdgeIndex.coerceIn(0, MeshEditing.uniqueEdges(mesh).lastIndex))
+                    else -> {
+                        val totalFaces = (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3
+                        if (totalFaces > 0) selectedMeshFaces.add(selectedFaceIndex.coerceIn(0, totalFaces - 1))
+                    }
+                }
+                openEditor("Transform")
+            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+            panel.addView(multiRow)
+            val selectionCount = when (meshSelectionMode) {
+                "VERTEX" -> selectedMeshVertices.size.coerceAtLeast(1)
+                "EDGE" -> selectedMeshEdges.size.coerceAtLeast(1)
+                else -> selectedMeshFaces.size.coerceAtLeast(1)
+            }
+            panel.addView(text("$selectionCount componente(s) seleccionado(s)", 10f, ACCENT, true))
             if(meshSelectionMode=="VERTEX") {
                 selectedVertexIndex = selectedVertexIndex.coerceIn(0, (mesh.positions.size - 1).coerceAtLeast(0))
                 val vertex = mesh.positions.getOrNull(selectedVertexIndex)
