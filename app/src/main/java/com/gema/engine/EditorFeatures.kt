@@ -1074,6 +1074,52 @@ object MeshEditing {
      * Triangle-soup meshes are supported: generated midpoint vertices remain duplicated
      * per face so UV and material seams are not accidentally welded.
      */
+    /**
+     * Moves selected vertices and applies a distance-weighted falloff to nearby
+     * vertices. Distances are measured to the closest selected vertex in mesh-local
+     * space so UV-seam duplicates at the same position follow the same deformation.
+     */
+    fun proportionalTranslate(
+        mesh: MeshData,
+        selectedVertexIndices: Set<Int>,
+        delta: Vec3,
+        radius: Float,
+        falloff: String = "SMOOTH"
+    ): Boolean {
+        val selected = selectedVertexIndices.filter { it in mesh.positions.indices }
+        if (selected.isEmpty() || radius <= 0f) return false
+        val centers = selected.map { mesh.positions[it].copy() }
+        val safeRadius = radius.coerceAtLeast(0.0001f)
+        var changed = false
+
+        mesh.positions.forEach { point ->
+            var nearestSquared = Float.POSITIVE_INFINITY
+            centers.forEach { center ->
+                val dx = point.x - center.x
+                val dy = point.y - center.y
+                val dz = point.z - center.z
+                nearestSquared = minOf(nearestSquared, dx * dx + dy * dy + dz * dz)
+            }
+            val distance = kotlin.math.sqrt(nearestSquared)
+            if (distance <= safeRadius) {
+                val t = (1f - distance / safeRadius).coerceIn(0f, 1f)
+                val weight = when (falloff) {
+                    "LINEAR" -> t
+                    "SHARP" -> t * t
+                    else -> t * t * (3f - 2f * t)
+                }
+                if (weight > 0f) {
+                    point.x += delta.x * weight
+                    point.y += delta.y * weight
+                    point.z += delta.z * weight
+                    changed = true
+                }
+            }
+        }
+        if (changed) recalculateNormals(mesh)
+        return changed
+    }
+
     private data class DirectedTriangleEdge(
         val faceIndex: Int,
         val startIndex: Int,
