@@ -1285,6 +1285,7 @@ class MainActivity : Activity() {
                         val vertex=renderer.pickVertex(x,y,w,h)
                         if(vertex!=null) runOnUiThread {
                             selectedVertexIndex=vertex
+                            recordMeshComponentSelection("VERTEX", vertex)
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -1292,6 +1293,7 @@ class MainActivity : Activity() {
                         val edge=pickMeshEdgeAt(x,y,w,h)
                         if(edge!=null) runOnUiThread {
                             selectedEdgeIndex=edge
+                            recordMeshComponentSelection("EDGE", edge)
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -1299,6 +1301,7 @@ class MainActivity : Activity() {
                         val face=renderer.pickFace(x,y,w,h)
                         if(face!=null) runOnUiThread {
                             selectedFaceIndex=face
+                            recordMeshComponentSelection("FACE", face)
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -1339,6 +1342,8 @@ class MainActivity : Activity() {
             { axis, delta -> applyGizmoDelta(axis, delta) }
         )
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
+        meshSelectionOverlayView = MeshSelectionOverlayView(this) { meshSelectionGlyphs() }
+        canvas.addView(meshSelectionOverlayView, FrameLayout.LayoutParams(-1, -1))
         val cameraBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xcc14212d.toInt())
@@ -1551,6 +1556,7 @@ class MainActivity : Activity() {
         }
         pushSceneToRenderer()
         gizmoView?.invalidate()
+        meshSelectionOverlayView?.invalidate()
     }
 
     private fun refreshViewportSelection() {
@@ -1715,6 +1721,105 @@ class MainActivity : Activity() {
             selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
             selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; openEditor("Transform") },meshSelectionMode=="FACE"))
             panel.addView(selectionRow)
+            val multiSelectionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            multiSelectionRow.addView(btn(
+                if (meshMultiSelectEnabled) "● Multi" else "Multi",
+                {
+                    meshMultiSelectEnabled = !meshMultiSelectEnabled
+                    selectedVertexIndices.clear()
+                    selectedEdgeIndices.clear()
+                    selectedFaceIndices.clear()
+                    if (meshMultiSelectEnabled) {
+                        when (meshSelectionMode) {
+                            "VERTEX" -> selectedVertexIndices.add(selectedVertexIndex)
+                            "EDGE" -> selectedEdgeIndices.add(selectedEdgeIndex)
+                            "FACE" -> selectedFaceIndices.add(selectedFaceIndex)
+                        }
+                    }
+                    meshSelectionOverlayView?.invalidate()
+                    openEditor("Transform")
+                }, meshMultiSelectEnabled
+            ), LinearLayout.LayoutParams(0, dp(40), 1f))
+            multiSelectionRow.addView(btn("Todo", { selectAllMeshComponents(mesh) }, true),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            multiSelectionRow.addView(btn("Invertir", { invertMeshComponentSelection(mesh) }),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            multiSelectionRow.addView(btn("Limpiar", { clearMeshComponentSelection(); openEditor("Transform") }),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            panel.addView(multiSelectionRow)
+
+            if (meshMultiSelectEnabled) {
+                val count = when (meshSelectionMode) {
+                    "VERTEX" -> selectedVertexIndices.size
+                    "EDGE" -> selectedEdgeIndices.size
+                    else -> selectedFaceIndices.size
+                }
+                panel.addView(text("Selección múltiple · " + count + " componentes", 10f, ACCENT, true))
+                when (meshSelectionMode) {
+                    "VERTEX" -> {
+                        val moveRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                        listOf("X", "Y", "Z").forEachIndexed { axis, label ->
+                            moveRow.addView(btn(label + "−", {
+                                recordUndo()
+                                selectedVertexIndices.forEach { index ->
+                                    val point = mesh.positions.getOrNull(index) ?: return@forEach
+                                    when (axis) { 0 -> point.x -= 0.1f; 1 -> point.y -= 0.1f; else -> point.z -= 0.1f }
+                                }
+                                pushSceneToRenderer(); saveAutosave()
+                            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                            moveRow.addView(btn(label + "+", {
+                                recordUndo()
+                                selectedVertexIndices.forEach { index ->
+                                    val point = mesh.positions.getOrNull(index) ?: return@forEach
+                                    when (axis) { 0 -> point.x += 0.1f; 1 -> point.y += 0.1f; else -> point.z += 0.1f }
+                                }
+                                pushSceneToRenderer(); saveAutosave()
+                            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                        }
+                        panel.addView(moveRow)
+                        panel.addView(btn("Eliminar vértices seleccionados", {
+                            recordUndo()
+                            if (MeshEditing.deleteVertices(mesh, selectedVertexIndices.toSet())) {
+                                selectedVertexIndices.clear()
+                                selectedEdgeIndices.clear()
+                                selectedFaceIndices.clear()
+                                selectedVertexIndex = 0
+                                selectedEdgeIndex = 0
+                                selectedFaceIndex = 0
+                                meshMultiSelectEnabled = false
+                                pushSceneToRenderer(); saveAutosave()
+                                toast("Vértices seleccionados eliminados")
+                                openEditor("Transform")
+                            } else toast("No hay vértices válidos para eliminar.")
+                        }))
+                    }
+                    "EDGE" -> {
+                        panel.addView(btn("Fusionar aristas seleccionadas", {
+                            recordUndo()
+                            if (MeshEditing.mergeEdges(mesh, selectedEdgeIndices.toSet())) {
+                                clearMeshComponentSelection()
+                                selectedEdgeIndex = 0
+                                pushSceneToRenderer(); saveAutosave()
+                                toast("Aristas fusionadas")
+                                openEditor("Transform")
+                            } else toast("No se pudieron fusionar las aristas seleccionadas.")
+                        }))
+                    }
+                    "FACE" -> {
+                        panel.addView(btn("Eliminar caras seleccionadas", {
+                            recordUndo()
+                            if (MeshEditing.deleteTriangles(mesh, selectedFaceIndices.toSet())) {
+                                clearMeshComponentSelection()
+                                selectedFaceIndex = 0
+                                pushSceneToRenderer(); saveAutosave()
+                                toast("Caras seleccionadas eliminadas")
+                                openEditor("Transform")
+                            } else toast("No hay caras válidas para eliminar.")
+                        }))
+                    }
+                }
+            }
+
             if(meshSelectionMode=="VERTEX") {
                 selectedVertexIndex = selectedVertexIndex.coerceIn(0, (mesh.positions.size - 1).coerceAtLeast(0))
                 val vertex = mesh.positions.getOrNull(selectedVertexIndex)
