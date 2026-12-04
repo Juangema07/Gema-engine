@@ -1250,7 +1250,7 @@ class MainActivity : Activity() {
             button.text = if (activeTab == name) "● " + name else name
             button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                 if (activeTab == name) ACCENT else SURFACE_2))
-            button.setTextColor(if (activeTab == name) 0xff07131b.toInt() else TEXT)
+            button.setTextColor(if (activeTab == name) Color.WHITE else TEXT)
         }
     }
 
@@ -1264,7 +1264,7 @@ class MainActivity : Activity() {
             button.text = if (transformMode == name) "● " + name else name
             button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                 if (transformMode == name) ACCENT else SURFACE_2))
-            button.setTextColor(if (transformMode == name) 0xff07131b.toInt() else TEXT)
+            button.setTextColor(if (transformMode == name) Color.WHITE else TEXT)
             button.isEnabled = !meshEditMode || name == "MOVE"
         }
     }
@@ -1384,6 +1384,31 @@ class MainActivity : Activity() {
 
     private fun selectedMeshElementIndices(mesh: MeshData): List<Int> =
         selectedMeshElementGroups(mesh).flatten().distinct()
+
+    private fun resetMeshComponentSelection() {
+        selectedMeshVertices.clear()
+        selectedMeshEdges.clear()
+        selectedMeshFaces.clear()
+        val mesh = selectedNode()?.mesh
+        if (mesh == null) {
+            selectedVertexIndex = 0
+            selectedEdgeIndex = 0
+            selectedFaceIndex = 0
+            return
+        }
+        selectedVertexIndex = selectedVertexIndex.coerceIn(0, (mesh.positions.lastIndex).coerceAtLeast(0))
+        selectedMeshVertices.add(selectedVertexIndex)
+        val edges = MeshEditing.uniqueEdges(mesh)
+        if (edges.isNotEmpty()) {
+            selectedEdgeIndex = selectedEdgeIndex.coerceIn(0, edges.lastIndex)
+            selectedMeshEdges.add(selectedEdgeIndex)
+        } else selectedEdgeIndex = 0
+        val faceCount = (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3
+        if (faceCount > 0) {
+            selectedFaceIndex = selectedFaceIndex.coerceIn(0, faceCount - 1)
+            selectedMeshFaces.add(selectedFaceIndex)
+        } else selectedFaceIndex = 0
+    }
 
     private fun updateMeshComponentSelection(index: Int) {
         val selection = when (meshSelectionMode) {
@@ -1770,6 +1795,7 @@ class MainActivity : Activity() {
                         recordUndo()
                         if(MeshEditing.deleteVertex(mesh,selectedVertexIndex)) {
                             selectedVertexIndex=selectedVertexIndex.coerceAtMost(mesh.positions.lastIndex.coerceAtLeast(0))
+                            resetMeshComponentSelection()
                             pushSceneToRenderer()
                             toast("Vértice eliminado y caras conectadas retiradas")
                             openEditor("Transform")
@@ -1792,6 +1818,7 @@ class MainActivity : Activity() {
                         recordUndo()
                         if(MeshEditing.mergeEdgeVertices(mesh,selectedEdgeIndex)) {
                             selectedEdgeIndex=0
+                            resetMeshComponentSelection()
                             pushSceneToRenderer()
                             toast("Vértices fusionados")
                             openEditor("Transform")
@@ -1821,6 +1848,7 @@ class MainActivity : Activity() {
                         recordUndo()
                         if(MeshEditing.extrudeTriangle(mesh,selectedFaceIndex,0.25f)) {
                             selectedFaceIndex=faceCount
+                            resetMeshComponentSelection()
                             pushSceneToRenderer()
                             toast("Cara extruida")
                             openEditor("Transform")
@@ -1839,6 +1867,7 @@ class MainActivity : Activity() {
                         recordUndo()
                         if(MeshEditing.deleteTriangle(mesh,selectedFaceIndex)) {
                             selectedFaceIndex=(selectedFaceIndex-1).coerceAtLeast(0)
+                            resetMeshComponentSelection()
                             pushSceneToRenderer()
                             toast("Cara eliminada")
                             openEditor("Transform")
@@ -1854,6 +1883,7 @@ class MainActivity : Activity() {
                     selectedVertexIndex = 0
                     selectedEdgeIndex = 0
                     selectedFaceIndex = 0
+                    resetMeshComponentSelection()
                     pushSceneToRenderer()
                     toast("Subdivisión uniforme aplicada")
                     openEditor("Transform")
@@ -1868,7 +1898,9 @@ class MainActivity : Activity() {
                     recordUndo()
                     if (LoopSubdivision.apply(mesh, 1, 90_000)) {
                         selectedVertexIndex = 0
+                        selectedEdgeIndex = 0
                         selectedFaceIndex = 0
+                        resetMeshComponentSelection()
                         pushSceneToRenderer()
                         toast("Subdivisión Loop aplicada")
                         openEditor("Transform")
