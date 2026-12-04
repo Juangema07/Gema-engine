@@ -1444,9 +1444,10 @@ class MainActivity : Activity() {
                 val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
                 val faceCount = indices.size / 3
                 val selected = selectedMeshFaces.toSet().ifEmpty { setOf(selectedFaceIndex) }
-                selectedMeshFaces.clear()
-                selectedMeshFaces.addAll(MeshEditing.growFaceSelection(mesh, selected))
+                val expandedFaces = MeshEditing.growFaceSelection(mesh, selected)
                     .filter { it in 0 until faceCount }
+                selectedMeshFaces.clear()
+                selectedMeshFaces.addAll(expandedFaces)
                 selectedFaceIndex = selectedMeshFaces.lastOrNull() ?: 0
             }
         }
