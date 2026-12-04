@@ -889,6 +889,7 @@ class MainActivity : Activity() {
     private var selectedVertexIndex = 0
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
+    private var meshBevelWidth = 0.15f
     private var playing = false
     private var simulating = false
     private var currentTime = 0f
@@ -1696,6 +1697,36 @@ class MainActivity : Activity() {
                         }
                     }))
                     panel.addView(navigation)
+                    panel.addView(text("Bisel de arista · ancho %.2f".format(meshBevelWidth), 10f, MUTED))
+                    panel.addView(SeekBar(this).apply {
+                        max = 38
+                        progress = ((meshBevelWidth.coerceIn(0.02f, 0.40f) - 0.02f) / 0.38f * 38f).toInt()
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                                if (fromUser) {
+                                    meshBevelWidth = 0.02f + value / 100f
+                                }
+                            }
+                            override fun onStartTrackingTouch(seek: SeekBar?) {}
+                            override fun onStopTrackingTouch(seek: SeekBar?) {
+                                openEditor("Transform")
+                            }
+                        })
+                    })
+                    panel.addView(btn("Aplicar bisel", {
+                        recordUndo()
+                        if (MeshEditing.bevelEdge(mesh, selectedEdgeIndex, meshBevelWidth)) {
+                            selectedEdgeIndex = 0
+                            selectedFaceIndex = 0
+                            pushSceneToRenderer()
+                            saveAutosave()
+                            toast("Bisel aplicado a la arista")
+                            openEditor("Transform")
+                        } else {
+                            toast("El bisel necesita una arista interior con dos caras manifold. Prueba otra arista o reduce el ancho.")
+                        }
+                    }, true))
+                    panel.addView(text("El bisel actual trabaja sobre aristas interiores de dos caras triangulares; los bordes abiertos o zonas no manifold no se biselan.", 9f, MUTED))
                     panel.addView(text("Mover ambos extremos de la arista",10f,MUTED))
                     val moveEdge=LinearLayout(this)
                     listOf("X","Y","Z").forEachIndexed { axis,label ->
