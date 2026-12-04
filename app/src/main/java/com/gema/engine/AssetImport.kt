@@ -978,7 +978,12 @@ object ObjSceneExporter {
         var exported=0
         project.scene.nodes.forEachIndexed { nodeIndex,node ->
             if (project.primitiveKinds[node.id] == "BONE_PROXY") return@forEachIndexed
-            val mesh=node.mesh ?: return@forEachIndexed
+            val baseMesh = node.mesh ?: project.primitiveKinds[node.id]
+                ?.takeUnless { it == "EMPTY" || it == "BONE_PROXY" }
+                ?.let { MeshFactory.create(it) } ?: return@forEachIndexed
+            val mesh = if (node.modifiers.any { it.enabled })
+                MeshModifierStack.evaluate(baseMesh, node.modifiers) ?: baseMesh
+            else baseMesh
             if (mesh.positions.isEmpty()) return@forEachIndexed
             val transform=transformProvider(node)
             val materialName=safeName(node.material.name) + "_" + nodeIndex
@@ -1179,7 +1184,13 @@ object GltfSceneExporter {
             nodeJson.put("rotation",JSONArray().put(quaternion[0].toDouble()).put(quaternion[1].toDouble())
                 .put(quaternion[2].toDouble()).put(quaternion[3].toDouble()))
             nodeJson.put("scale",JSONArray().put(scale.x.toDouble()).put(scale.y.toDouble()).put(scale.z.toDouble()))
-            val mesh=node.mesh
+            val baseMesh = node.mesh ?: project.primitiveKinds[node.id]
+                ?.takeUnless { it == "EMPTY" || it == "BONE_PROXY" }
+                ?.let { MeshFactory.create(it) }
+            val mesh = baseMesh?.let { source ->
+                if (node.modifiers.any { it.enabled }) MeshModifierStack.evaluate(source, node.modifiers) ?: source
+                else source
+            }
             if (mesh != null && mesh.positions.isNotEmpty() && project.primitiveKinds[node.id] != "BONE_PROXY") {
                 val positions=FloatArray(mesh.positions.size*3)
                 mesh.positions.forEachIndexed { i,v ->
