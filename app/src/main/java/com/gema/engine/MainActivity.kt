@@ -718,6 +718,7 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         applySystemBarInsets(root)
         setContentView(root)
+        root.requestApplyInsets()
     }
 
     private fun homeCard(body: LinearLayout, title: String, description: String, cta: String, action: () -> Unit) {
