@@ -532,6 +532,318 @@ object ProjectCodec {
 }
 
 /** Basic triangle-level mesh editing utilities for the mobile edit mode. */
+object MeshModifierStack {
+    private const val MAX_STACK_SIZE = 12
+    private const val MAX_PREVIEW_VERTICES = 90_000
+
+    fun evaluate(source: MeshData, modifiers: List<MeshModifier>): MeshData? {
+        if (modifiers.size > MAX_STACK_SIZE) return null
+        if (source.positions.size > MAX_PREVIEW_VERTICES) return null
+        val mesh = MeshData(
+            positions = source.positions.map { it.copy() }.toMutableList(),
+            triangleIndices = source.triangleIndices.toMutableList(),
+            normals = source.normals.map { it.copy() }.toMutableList(),
+            texCoords0 = source.texCoords0.map { it.copy() }.toMutableList(),
+            tangents0 = source.tangents0.map { it.copy() }.toMutableList(),
+            joints0 = source.joints0.map { it.copyOf() }.toMutableList(),
+            weights0 = source.weights0.map { it.copy() }.toMutableList()
+        )
+        for (modifier in modifiers) {
+            if (!modifier.enabled) continue
+            val iterations = modifier.iterations.coerceIn(1, 2)
+            val applied = when (modifier.type) {
+                "SUBDIVISION" -> {
+                    var success = true
+                    repeat(iterations) {
+                        if (success) {
+                            val faceCount = (if (mesh.triangleIndices.isEmpty())
+                                mesh.positions.size else mesh.triangleIndices.size) / 3
+                            val estimatedVertices = mesh.positions.size.toLong() + faceCount.toLong() * 3L
+                            success = estimatedVertices <= MAX_PREVIEW_VERTICES &&
+                                MeshEditing.subdivide(mesh, 1)
+                        }
+                    }
+                    success
+                }
+                "LOOP_SUBDIVISION" -> LoopSubdivision.apply(mesh, iterations, MAX_PREVIEW_VERTICES)
+                "SMOOTH" -> smooth(mesh, iterations, modifier.strength)
+                "MIRROR" -> mirror(mesh, modifier.axis, modifier.mergeCenter)
+                else -> false
+            }
+            if (!applied) return null
+            if (mesh.positions.size > MAX_PREVIEW_VERTICES) return null
+        }
+        return mesh
+    }
+
+    private fun mirror(mesh: MeshData, axisName: String, mergeCenter: Boolean): Boolean {
+        val axis = when (axisName) {
+            "X" -> 0
+            "Y" -> 1
+            "Z" -> 2
+            else -> return false
+        }
+        if (mesh.positions.isEmpty()) return false
+        val sourceIndices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (sourceIndices.isEmpty() || sourceIndices.size % 3 != 0 ||
+            sourceIndices.any { it !in mesh.positions.indices }) return false
+
+        val oldCount = mesh.positions.size
+        if (oldCount.toLong() * 2L > MAX_PREVIEW_VERTICES) return false
+        val oldPositions = mesh.positions.map { it.copy() }
+        val hasNormals = mesh.normals.size == oldCount
+        val hasUvs = mesh.texCoords0.size == oldCount
+        val hasTangents = mesh.tangents0.size == oldCount
+        val hasJoints = mesh.joints0.size == oldCount
+        val hasWeights = mesh.weights0.size == oldCount
+
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        oldPositions.forEach { point ->
+            minX = minOf(minX, point.x); minY = minOf(minY, point.y); minZ = minOf(minZ, point.z)
+            maxX = maxOf(maxX, point.x); maxY = maxOf(maxY, point.y); maxZ = maxOf(maxZ, point.z)
+        }
+        val diagonal = kotlin.math.sqrt(
+            (maxX - minX) * (maxX - minX) +
+                (maxY - minY) * (maxY - minY) +
+                (maxZ - minZ) * (maxZ - minZ)
+        )
+        val tolerance = (diagonal * 0.0001f).coerceAtLeast(0.00001f)
+
+        fun component(point: Vec3): Float = when (axis) {
+            0 -> point.x
+            1 -> point.y
+            else -> point.z
+        }
+        fun setComponent(point: Vec3, value: Float) {
+            when (axis) {
+                0 -> point.x = value
+                1 -> point.y = value
+                else -> point.z = value
+            }
+        }
+
+        val originalPositions = oldPositions.map { point ->
+            val copy = point.copy()
+            if (mergeCenter && kotlin.math.abs(component(copy)) <= tolerance) {
+                setComponent(copy, 0f)
+            }
+            copy
+        }.toMutableList()
+        val mirroredPositions = mutableListOf<Vec3>()
+        val mirroredNormals = mutableListOf<Vec3>()
+        val mirroredUvs = mutableListOf<Vec2>()
+        val mirroredTangents = mutableListOf<Vec4>()
+        val mirroredJoints = mutableListOf<IntArray>()
+        val mirroredWeights = mutableListOf<Vec4>()
+        val mirrorIndex = IntArray(oldCount)
+
+        for (index in 0 until oldCount) {
+            val original = originalPositions[index]
+            if (mergeCenter && kotlin.math.abs(component(original)) <= tolerance) {
+                mirrorIndex[index] = index
+                continue
+            }
+            val mirrored = original.copy()
+            setComponent(mirrored, -component(original))
+            mirrorIndex[index] = originalPositions.size + mirroredPositions.size
+            mirroredPositions.add(mirrored)
+
+            if (hasNormals) {
+                val normal = mesh.normals[index].copy()
+                when (axis) {
+                    0 -> normal.x = -normal.x
+                    1 -> normal.y = -normal.y
+                    else -> normal.z = -normal.z
+                }
+                mirroredNormals.add(normal)
+            }
+            if (hasUvs) mirroredUvs.add(mesh.texCoords0[index].copy())
+            if (hasTangents) {
+                val tangent = mesh.tangents0[index].copy()
+                when (axis) {
+                    0 -> tangent.x = -tangent.x
+                    1 -> tangent.y = -tangent.y
+                    else -> tangent.z = -tangent.z
+                }
+                tangent.w = -tangent.w
+                mirroredTangents.add(tangent)
+            }
+            if (hasJoints) mirroredJoints.add(mesh.joints0[index].copyOf())
+            if (hasWeights) mirroredWeights.add(mesh.weights0[index].copy())
+        }
+
+        val nextPositions = originalPositions + mirroredPositions
+        if (nextPositions.size > MAX_PREVIEW_VERTICES) return false
+        val nextIndices = ArrayList<Int>(sourceIndices.size * 2)
+        nextIndices.addAll(sourceIndices)
+        for (offset in sourceIndices.indices step 3) {
+            val a = sourceIndices[offset]
+            val b = sourceIndices[offset + 1]
+            val c = sourceIndices[offset + 2]
+            if (mergeCenter &&
+                kotlin.math.abs(component(originalPositions[a])) <= tolerance &&
+                kotlin.math.abs(component(originalPositions[b])) <= tolerance &&
+                kotlin.math.abs(component(originalPositions[c])) <= tolerance) {
+                continue
+            }
+            nextIndices.add(mirrorIndex[a])
+            nextIndices.add(mirrorIndex[c])
+            nextIndices.add(mirrorIndex[b])
+        }
+
+        mesh.positions.clear()
+        mesh.positions.addAll(nextPositions)
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(nextIndices)
+
+        if (hasNormals) {
+            val next = mesh.normals.map { it.copy() }.toMutableList()
+            next.addAll(mirroredNormals)
+            mesh.normals.clear()
+            mesh.normals.addAll(next)
+        } else mesh.normals.clear()
+
+        if (hasUvs) {
+            val next = mesh.texCoords0.map { it.copy() }.toMutableList()
+            next.addAll(mirroredUvs)
+            mesh.texCoords0.clear()
+            mesh.texCoords0.addAll(next)
+        } else mesh.texCoords0.clear()
+
+        if (hasTangents) {
+            val next = mesh.tangents0.map { it.copy() }.toMutableList()
+            next.addAll(mirroredTangents)
+            mesh.tangents0.clear()
+            mesh.tangents0.addAll(next)
+        } else mesh.tangents0.clear()
+
+        if (hasJoints) {
+            val next = mesh.joints0.map { it.copyOf() }.toMutableList()
+            next.addAll(mirroredJoints)
+            mesh.joints0.clear()
+            mesh.joints0.addAll(next)
+        } else mesh.joints0.clear()
+
+        if (hasWeights) {
+            val next = mesh.weights0.map { it.copy() }.toMutableList()
+            next.addAll(mirroredWeights)
+            mesh.weights0.clear()
+            mesh.weights0.addAll(next)
+        } else mesh.weights0.clear()
+
+        if (!hasNormals) MeshEditing.recalculateNormals(mesh)
+        return true
+    }
+
+    private fun smooth(mesh: MeshData, iterations: Int, strength: Float): Boolean {
+        val indices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (indices.isEmpty() || indices.size % 3 != 0 ||
+            indices.any { it !in mesh.positions.indices }) return false
+
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        mesh.positions.forEach { point ->
+            minX = minOf(minX, point.x); minY = minOf(minY, point.y); minZ = minOf(minZ, point.z)
+            maxX = maxOf(maxX, point.x); maxY = maxOf(maxY, point.y); maxZ = maxOf(maxZ, point.z)
+        }
+        val dx = maxX - minX
+        val dy = maxY - minY
+        val dz = maxZ - minZ
+        val tolerance = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00001f)
+            .coerceAtLeast(0.000001f)
+        data class PointKey(val x: Long, val y: Long, val z: Long)
+        fun key(point: Vec3) = PointKey(
+            kotlin.math.round(point.x / tolerance).toLong(),
+            kotlin.math.round(point.y / tolerance).toLong(),
+            kotlin.math.round(point.z / tolerance).toLong()
+        )
+
+        val members = linkedMapOf<PointKey, MutableList<Int>>()
+        val representatives = linkedMapOf<PointKey, Vec3>()
+        mesh.positions.forEachIndexed { index, point ->
+            val pointKey = key(point)
+            members.getOrPut(pointKey) { mutableListOf() }.add(index)
+            representatives.putIfAbsent(pointKey, point.copy())
+        }
+        val neighbors = members.keys.associateWith { linkedSetOf<PointKey>() }.toMutableMap()
+        for (offset in indices.indices step 3) {
+            val a = key(mesh.positions[indices[offset]])
+            val b = key(mesh.positions[indices[offset + 1]])
+            val c = key(mesh.positions[indices[offset + 2]])
+            if (a == b || b == c || c == a) continue
+            neighbors[a]?.add(b); neighbors[a]?.add(c)
+            neighbors[b]?.add(a); neighbors[b]?.add(c)
+            neighbors[c]?.add(a); neighbors[c]?.add(b)
+        }
+
+        val factor = strength.coerceIn(0.01f, 1f)
+        repeat(iterations.coerceIn(1, 2)) {
+            val previous = representatives.mapValues { it.value.copy() }
+            val next = linkedMapOf<PointKey, Vec3>()
+            previous.forEach { (pointKey, point) ->
+                val adjacent = neighbors[pointKey].orEmpty()
+                if (adjacent.isEmpty()) {
+                    next[pointKey] = point
+                } else {
+                    var x = 0f
+                    var y = 0f
+                    var z = 0f
+                    var count = 0
+                    adjacent.forEach { neighbor ->
+                        val value = previous[neighbor] ?: return@forEach
+                        x += value.x; y += value.y; z += value.z
+                        count++
+                    }
+                    if (count == 0) {
+                        next[pointKey] = point
+                    } else {
+                        val averageX = x / count
+                        val averageY = y / count
+                        val averageZ = z / count
+                        next[pointKey] = Vec3(
+                            point.x + (averageX - point.x) * factor,
+                            point.y + (averageY - point.y) * factor,
+                            point.z + (averageZ - point.z) * factor
+                        )
+                    }
+                }
+            }
+            representatives.clear()
+            representatives.putAll(next)
+        }
+        members.forEach { (pointKey, vertexIndices) ->
+            val position = representatives[pointKey] ?: return@forEach
+            vertexIndices.forEach { mesh.positions[it] = position.copy() }
+        }
+        // The original tangent frame no longer matches the smoothed surface.
+        // Clear it so the renderer can derive a new frame from UVs and normals.
+        mesh.tangents0.clear()
+        MeshEditing.recalculateNormals(mesh)
+        return true
+    }
+
+    fun applyToSource(node: SceneNode, primitiveKind: String? = null): Boolean {
+        val source = node.mesh ?: MeshFactory.create(primitiveKind ?: "CUBE")
+        val evaluated = evaluate(source, node.modifiers) ?: return false
+        node.mesh = evaluated
+        node.modifiers.clear()
+        return true
+    }
+}
+
+/** Basic triangle-level mesh editing utilities for the mobile edit mode. */
+
 object MeshEditing {
     private fun topologyTolerance(mesh:MeshData):Float {
         if(mesh.positions.isEmpty()) return 0.000001f
