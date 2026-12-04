@@ -1417,11 +1417,12 @@ class MainActivity : Activity() {
         when (meshSelectionMode) {
             "VERTEX" -> {
                 val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
-                val expanded = selectedMeshVertices.toMutableSet().ifEmpty { mutableSetOf(selectedVertexIndex) }
+                val original = selectedMeshVertices.toSet().ifEmpty { setOf(selectedVertexIndex) }
+                val expanded = original.toMutableSet()
                 for (offset in indices.indices step 3) {
                     if (offset + 2 >= indices.size) break
                     val triangle = indices.subList(offset, offset + 3)
-                    if (triangle.any { it in expanded }) expanded.addAll(triangle)
+                    if (triangle.any { it in original }) expanded.addAll(triangle)
                 }
                 selectedMeshVertices.clear()
                 selectedMeshVertices.addAll(expanded.filter { it in mesh.positions.indices })
@@ -1451,7 +1452,7 @@ class MainActivity : Activity() {
                 for (face in 0 until faceCount) {
                     val offset = face * 3
                     val triangle = listOf(indices[offset], indices[offset + 1], indices[offset + 2])
-                    if (triangle.any { it in selectedVertices }) selected.add(face)
+                    if (triangle.count { it in selectedVertices } >= 2) selected.add(face)
                 }
                 selectedMeshFaces.clear()
                 selectedMeshFaces.addAll(selected.filter { it in 0 until faceCount })
@@ -1850,12 +1851,10 @@ class MainActivity : Activity() {
             panel.addView(multiRow)
             val selectionTools = LinearLayout(this)
             selectionTools.addView(btn("Seleccionar todo", {
-                recordUndo()
                 selectAllMeshComponents(mesh)
                 openEditor("Transform")
             }), LinearLayout.LayoutParams(0, dp(38), 1f))
             selectionTools.addView(btn("Ampliar selección", {
-                recordUndo()
                 growMeshComponentSelection(mesh)
                 openEditor("Transform")
             }), LinearLayout.LayoutParams(0, dp(38), 1f))
