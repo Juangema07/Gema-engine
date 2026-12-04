@@ -568,6 +568,7 @@ class MainActivity : Activity() {
     }
 
     /** Keeps app controls inside the safe area on Android 15+ edge-to-edge windows. */
+    @Suppress("DEPRECATION")
     private fun applySystemBarInsets(content: View) {
         val baseLeft = content.paddingLeft
         val baseTop = content.paddingTop
@@ -587,7 +588,6 @@ class MainActivity : Activity() {
                 insetRight = safe.right
                 insetBottom = safe.bottom
             } else {
-                @Suppress("DEPRECATION")
                 run {
                     insetLeft = insets.systemWindowInsetLeft
                     insetTop = insets.systemWindowInsetTop
@@ -1121,6 +1121,7 @@ class MainActivity : Activity() {
 
         buildPanel()
         pushSceneToRenderer()
+        applySystemBarInsets(root)
         setContentView(root)
         glView.onResume()
     }
