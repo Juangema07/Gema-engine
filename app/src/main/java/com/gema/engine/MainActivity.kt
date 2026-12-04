@@ -1663,6 +1663,7 @@ class MainActivity : Activity() {
         panel.addView(btn("Editar valores exactos", { transformDialog(node) }))
         panel.addView(btn(if (meshEditMode) "● Modo edición de malla" else "Modo objeto · activar edición de malla", {
             meshEditMode = !meshEditMode
+            if (meshEditMode) transformMode = "MOVE"
             if (meshEditMode && node.mesh == null) node.mesh = MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
             selectedVertexIndex = 0
             selectedEdgeIndex = 0
@@ -1672,9 +1673,9 @@ class MainActivity : Activity() {
         if (meshEditMode) {
             val mesh = node.mesh ?: MeshFactory.create("CUBE").also { node.mesh = it }
             val selectionRow=LinearLayout(this)
-            selectionRow.addView(btn("Vértices", { meshSelectionMode="VERTEX"; openEditor("Transform") },meshSelectionMode=="VERTEX"))
-            selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
-            selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; openEditor("Transform") },meshSelectionMode=="FACE"))
+            selectionRow.addView(btn("Vértices", { meshSelectionMode="VERTEX"; transformMode="MOVE"; openEditor("Transform") },meshSelectionMode=="VERTEX"))
+            selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; transformMode="MOVE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
+            selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; transformMode="MOVE"; openEditor("Transform") },meshSelectionMode=="FACE"))
             panel.addView(selectionRow)
             if(meshSelectionMode=="VERTEX") {
                 selectedVertexIndex = selectedVertexIndex.coerceIn(0, (mesh.positions.size - 1).coerceAtLeast(0))
@@ -1682,7 +1683,7 @@ class MainActivity : Activity() {
                 if (vertex != null) {
                     panel.addView(text("Vértice " + (selectedVertexIndex + 1) + " / " + mesh.positions.size +
                         "  ·  X %.2f  Y %.2f  Z %.2f".format(vertex.x,vertex.y,vertex.z), 11f, ACCENT, true))
-                    panel.addView(text("Arrastra el gizmo del viewport para mover el vértice seleccionado.", 10f, MUTED))
+                    panel.addView(text("Arrastra el gizmo del viewport para mover la selección.", 10f, MUTED))
                     val row = LinearLayout(this)
                     row.addView(btn("◀", { selectedVertexIndex = (selectedVertexIndex - 1).coerceAtLeast(0); openEditor("Transform") }))
                     row.addView(btn("▶", { selectedVertexIndex = (selectedVertexIndex + 1).coerceAtMost(mesh.positions.lastIndex); openEditor("Transform") }))
