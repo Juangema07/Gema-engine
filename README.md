@@ -22,6 +22,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 
 ### Workspace and viewport improvements (feature/pro-workspace-foundation)
 - Non-destructive per-object modifier stack: Uniform Subdivision, Loop Subdivision, Laplacian Smooth and Mirror. Modifier order, enable/disable, iterations and type-specific parameters are persisted in `.gme`; viewport preview is evaluated on a cached copy, with an explicit Apply Stack action for destructive bake. Preview complexity is bounded.
+- Mesh editing now includes adjustable manifold-edge bevel, multi-selection of vertices/edges/faces, select-all/invert/clear, multi-vertex translation, multi-vertex/face deletion and multi-edge merge. Selection is shown as a viewport overlay and bulk operations are limited for mobile safety.
 - Selected-mesh and scene-wide OBJ/glTF export evaluate enabled modifiers on temporary copies; the original project mesh remains unchanged unless the user applies the stack.
 - UV0 workspace: planar XY/XZ/YZ and box projection, per-vertex UV dragging, UV-island detection/selection, island move/scale/rotate, fit-to-tile without changing aspect ratio, and simple grid packing. Island drags are hit-tested and clamped to the 0–1 tile; UV topology analysis is bounded for mobile memory. This is not a texel-density optimizer; multiple UV channels, seam authoring and texture painting remain future work.
 - The animation editor includes draggable position, rotation and scale channels on X/Y/Z; independent tangent handles, range selection and keyframe scaling remain future work.
