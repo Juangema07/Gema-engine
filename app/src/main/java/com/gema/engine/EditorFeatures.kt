@@ -757,6 +757,114 @@ object MeshEditing {
         return true
     }
 
+    /**
+     * Splits the selected geometric edge in every incident triangle.
+     * Triangle-soup meshes are supported: generated midpoint vertices remain duplicated
+     * per face so UV and material seams are not accidentally welded.
+     */
+    fun splitEdge(mesh: MeshData, edgeIndex: Int, factor: Float = 0.5f): Boolean {
+        val selected = uniqueEdges(mesh).getOrNull(edgeIndex) ?: return false
+        val targetA = mesh.positions.getOrNull(selected.first) ?: return false
+        val targetB = mesh.positions.getOrNull(selected.second) ?: return false
+        val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f) * 2f
+        val toleranceSquared = tolerance * tolerance
+        fun samePoint(a: Vec3, b: Vec3): Boolean {
+            val x = a.x - b.x
+            val y = a.y - b.y
+            val z = a.z - b.z
+            return x * x + y * y + z * z <= toleranceSquared
+        }
+        val source = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (source.size < 3 || source.size % 3 != 0) return false
+        val originalCount = mesh.positions.size
+        val hasUvs = mesh.texCoords0.size == originalCount
+        val hasTangents = mesh.tangents0.size == originalCount
+        val hasJoints = mesh.joints0.size == originalCount
+        val hasWeights = mesh.weights0.size == originalCount
+        val safeFactor = factor.coerceIn(0.05f, 0.95f)
+        val output = mutableListOf<Int>()
+        var splitCount = 0
+
+        fun midpoint(first: Int, second: Int): Int {
+            val a = mesh.positions[first]
+            val b = mesh.positions[second]
+            val index = mesh.positions.size
+            mesh.positions.add(Vec3(
+                a.x + (b.x - a.x) * safeFactor,
+                a.y + (b.y - a.y) * safeFactor,
+                a.z + (b.z - a.z) * safeFactor
+            ))
+            if (hasUvs) {
+                val ua = mesh.texCoords0[first]
+                val ub = mesh.texCoords0[second]
+                mesh.texCoords0.add(Vec2(
+                    ua.x + (ub.x - ua.x) * safeFactor,
+                    ua.y + (ub.y - ua.y) * safeFactor
+                ))
+            }
+            if (hasTangents) {
+                val ta = mesh.tangents0[first]
+                val tb = mesh.tangents0[second]
+                mesh.tangents0.add(Vec4(
+                    ta.x + (tb.x - ta.x) * safeFactor,
+                    ta.y + (tb.y - ta.y) * safeFactor,
+                    ta.z + (tb.z - ta.z) * safeFactor,
+                    if (ta.w == tb.w) ta.w else 1f
+                ))
+            }
+            if (hasJoints) mesh.joints0.add(mesh.joints0[first].copyOf())
+            if (hasWeights) {
+                val wa = mesh.weights0[first]
+                val wb = mesh.weights0[second]
+                mesh.weights0.add(Vec4(
+                    (wa.x + wb.x) * 0.5f,
+                    (wa.y + wb.y) * 0.5f,
+                    (wa.z + wb.z) * 0.5f,
+                    (wa.w + wb.w) * 0.5f
+                ))
+            }
+            return index
+        }
+
+        for (i in source.indices step 3) {
+            val a = source[i]
+            val b = source[i + 1]
+            val c = source[i + 2]
+            if (a !in 0 until originalCount || b !in 0 until originalCount || c !in 0 until originalCount) return false
+            val points = listOf(mesh.positions[a], mesh.positions[b], mesh.positions[c])
+            var edgeSlot = -1
+            var edgeStart = -1
+            var edgeEnd = -1
+            for (slot in 0..2) {
+                val start = slot
+                val end = (slot + 1) % 3
+                val p0 = points[start]
+                val p1 = points[end]
+                if ((samePoint(p0, targetA) && samePoint(p1, targetB)) ||
+                    (samePoint(p0, targetB) && samePoint(p1, targetA))) {
+                    edgeSlot = slot
+                    edgeStart = when (slot) { 0 -> a; 1 -> b; else -> c }
+                    edgeEnd = when (slot) { 0 -> b; 1 -> c; else -> a }
+                    break
+                }
+            }
+            if (edgeSlot < 0) {
+                output.add(a); output.add(b); output.add(c)
+                continue
+            }
+            val opposite = when (edgeSlot) { 0 -> c; 1 -> a; else -> b }
+            val middle = midpoint(edgeStart, edgeEnd)
+            output.add(edgeStart); output.add(middle); output.add(opposite)
+            output.add(middle); output.add(edgeEnd); output.add(opposite)
+            splitCount++
+        }
+        if (splitCount == 0) return false
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(output)
+        recalculateNormals(mesh)
+        return true
+    }
+
     fun subdivide(mesh: MeshData, levels: Int = 1): Boolean {
         val requestedLevels = levels.coerceIn(1, 2)
         val initialIndices = if (mesh.triangleIndices.isEmpty())
