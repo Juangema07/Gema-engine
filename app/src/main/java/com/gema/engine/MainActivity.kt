@@ -797,6 +797,7 @@ class MainActivity : Activity() {
     private var currentTime = 0f
     private var graphAxis = 1
     private var graphProperty = 0
+    private var selectedUvIndex = 0
     private lateinit var root: LinearLayout
     private lateinit var renderer: GemaRenderer
     private lateinit var glView: OrbitGLView
@@ -1232,7 +1233,7 @@ class MainActivity : Activity() {
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+        listOf("Scene", "Add", "Transform", "UV", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
             val tabButton = btn(if (activeTab == name) "● " + name else name, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
             tabStrip.addView(tabButton)
@@ -1385,6 +1386,7 @@ class MainActivity : Activity() {
             "Scene" -> scenePanel()
             "Add" -> addPanel()
             "Transform" -> transformPanel()
+            "UV" -> uvPanel()
             "Materials" -> materialsPanel()
             "Animation" -> animationPanel()
             "Physics" -> physicsPanel()
@@ -1789,6 +1791,106 @@ class MainActivity : Activity() {
                 node.transform.scale = Vec3(v[6].coerceAtLeast(0.01f),v[7].coerceAtLeast(0.01f),v[8].coerceAtLeast(0.01f))
                 pushSceneToRenderer(); openEditor("Transform")
             }.show()
+    }
+
+    private fun uvPanel() {
+        val node = selectedNode() ?: run {
+            section("Editor UV", "Selecciona un objeto con malla")
+            return
+        }
+        val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            .also { node.mesh = it }
+        section("Editor UV · Canal UV0", node.name)
+        panel.addView(text("Proyección planar y edición directa de coordenadas UV. Las costuras se conservan cuando el modelo tiene vértices separados.", 10f, MUTED))
+        val hasCompleteUv = mesh.texCoords0.size == mesh.positions.size && mesh.positions.isNotEmpty()
+        if (!hasCompleteUv) {
+            panel.addView(text("Este objeto aún no tiene un canal UV0 completo. Genera una proyección para comenzar.", 11f, ACCENT, true))
+        } else {
+            panel.addView(text(
+                "Vértices UV: " + mesh.texCoords0.size + "  ·  Caras: " +
+                    (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3,
+                10f, MUTED
+            ))
+            panel.addView(UvMapEditorView(
+                this,
+                mesh,
+                { selectedUvIndex },
+                { recordUndo() },
+                { index -> selectedUvIndex = index },
+                { pushSceneToRenderer() },
+                {
+                    pushSceneToRenderer()
+                    saveAutosave()
+                }
+            ), LinearLayout.LayoutParams(-1, dp(260)))
+        }
+
+        section("Proyección", "Genera o reemplaza las coordenadas del canal UV0")
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("XY", "XZ", "YZ").forEachIndexed { index, label ->
+            row.addView(btn(label, {
+                val axes = when (index) {
+                    1 -> 0 to 2
+                    2 -> 1 to 2
+                    else -> 0 to 1
+                }
+                recordUndo()
+                generatePlanarUv(mesh, axes.first, axes.second)
+                selectedUvIndex = 0
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("UV")
+                toast("Proyección UV " + label + " generada")
+            }, false), LinearLayout.LayoutParams(0, dp(42), 1f))
+        }
+        panel.addView(row)
+        panel.addView(btn("Ajustar UV al espacio 0–1", {
+            if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) {
+                toast("Genera primero una proyección UV.")
+            } else {
+                recordUndo()
+                fitUvToTile(mesh)
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("UV")
+            }
+        }))
+    }
+
+    private fun generatePlanarUv(mesh: MeshData, uAxis: Int, vAxis: Int) {
+        if (mesh.positions.isEmpty()) return
+        fun component(point: Vec3, axis: Int): Float = when (axis) {
+            0 -> point.x
+            2 -> point.z
+            else -> point.y
+        }
+        val minU = mesh.positions.minOf { component(it, uAxis) }
+        val maxU = mesh.positions.maxOf { component(it, uAxis) }
+        val minV = mesh.positions.minOf { component(it, vAxis) }
+        val maxV = mesh.positions.maxOf { component(it, vAxis) }
+        val rangeU = (maxU - minU).coerceAtLeast(0.00001f)
+        val rangeV = (maxV - minV).coerceAtLeast(0.00001f)
+        mesh.texCoords0.clear()
+        mesh.positions.forEach { point ->
+            mesh.texCoords0.add(Vec2(
+                0.02f + ((component(point, uAxis) - minU) / rangeU) * 0.96f,
+                0.02f + ((component(point, vAxis) - minV) / rangeV) * 0.96f
+            ))
+        }
+    }
+
+    private fun fitUvToTile(mesh: MeshData) {
+        if (mesh.texCoords0.isEmpty()) return
+        val minU = mesh.texCoords0.minOf { it.x }
+        val maxU = mesh.texCoords0.maxOf { it.x }
+        val minV = mesh.texCoords0.minOf { it.y }
+        val maxV = mesh.texCoords0.maxOf { it.y }
+        val rangeU = (maxU - minU).coerceAtLeast(0.00001f)
+        val rangeV = (maxV - minV).coerceAtLeast(0.00001f)
+        mesh.texCoords0.forEach { uv ->
+            uv.x = 0.02f + ((uv.x - minU) / rangeU) * 0.96f
+            uv.y = 0.02f + ((uv.y - minV) / rangeV) * 0.96f
+        }
     }
 
     private fun materialsPanel() {
