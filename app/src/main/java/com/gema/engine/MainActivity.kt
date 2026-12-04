@@ -1123,6 +1123,7 @@ class MainActivity : Activity() {
         buildPanel()
         pushSceneToRenderer()
         applySystemBarInsets(root)
+        root.requestApplyInsets()
         setContentView(root)
         glView.onResume()
     }
