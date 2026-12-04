@@ -746,6 +746,7 @@ class MainActivity : Activity() {
     private var activeTab = "Scene"
     private var activeWorkspaceId = "layout"
     private var activeAnimationIndex = 0
+    private var activeCollectionId = "collection-main"
     private var wideToolRailContent: LinearLayout? = null
     private val workspaceButtons = linkedMapOf<String, Button>()
     private var modeMenuButton: Button? = null
@@ -1212,6 +1213,7 @@ class MainActivity : Activity() {
         project.scene.cameras.add(CameraData())
         selectedId = null
         activeAnimationIndex = 0
+        activeCollectionId = "collection-main"
         activeTab = "Scene"
         meshSelectionMode = "VERTEX"
         transformMode = "MOVE"
@@ -1689,7 +1691,9 @@ class MainActivity : Activity() {
         })
         gizmoView = TransformGizmoView(this,
             { transformMode },
-            { selectedNode()?.let { it.visible && !it.locked && !meshEditMode } == true },
+            { selectedNode()?.let {
+                it.visible && sceneCollectionVisible(it.collectionId) && !it.locked && !meshEditMode
+            } == true },
             { selectedNode()?.let { renderer.projectPoint(worldTransform(it), glView.width.toFloat(), glView.height.toFloat()) } },
             { selectedNode()?.let { renderer.projectAxes(worldTransform(it), glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
             { recordUndo() },
@@ -1874,8 +1878,10 @@ class MainActivity : Activity() {
         val hierarchyHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         hierarchyHeader.addView(text("JERARQUÍA", 9f, TEXT, true),
             LinearLayout.LayoutParams(0, dp(30), 1f))
-        hierarchyHeader.addView(compactBtn("＋", { openEditor("Add") }, true, 30),
-            LinearLayout.LayoutParams(dp(32), dp(30)))
+        hierarchyHeader.addView(compactBtn("＋", { openEditor("Add") }, true, 28),
+            LinearLayout.LayoutParams(dp(30), dp(30)))
+        hierarchyHeader.addView(compactBtn("▣", { createSceneCollection() }, false, 28),
+            LinearLayout.LayoutParams(dp(30), dp(30)))
         hierarchyDock.addView(hierarchyHeader)
         val hierarchyScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
@@ -2167,7 +2173,7 @@ class MainActivity : Activity() {
 
     private fun applyGizmoDelta(axis: Int, delta: Float) {
         val node = selectedNode() ?: return
-        if (node.locked || !node.visible) return
+        if (node.locked || !node.visible || !sceneCollectionVisible(node.collectionId)) return
         when (transformMode) {
             "MOVE" -> {
                 val amount = snapDelta(axis, delta * 1.6f, 0.25f)
@@ -2275,29 +2281,35 @@ class MainActivity : Activity() {
     private fun buildWideHierarchyPanel() {
         val target = wideHierarchyPanel ?: return
         target.removeAllViews()
-        hierarchyOrderedNodes().forEach { node ->
+        val collectionHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        collectionHeader.addView(text("COLECCIONES", 8f, MUTED, true),
+            LinearLayout.LayoutParams(0, dp(25), 1f))
+        collectionHeader.addView(compactBtn("＋", { createSceneCollection() }, true, 28),
+            LinearLayout.LayoutParams(dp(30), dp(27)))
+        target.addView(collectionHeader)
+
+        fun addObjectRow(node: SceneNode) {
             val depth = hierarchyDepth(node)
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(3 + depth * 8), 0, dp(1), 0)
+                setPadding(dp(5 + depth * 8), 0, dp(1), 0)
             }
             val glyph = if (node.id == selectedId) "◆ " else if (depth == 0) "◇ " else "└ "
             row.addView(text(glyph + node.name, 9f,
                 if (node.id == selectedId) ACCENT else if (node.visible) TEXT else MUTED,
-                node.id == selectedId), LinearLayout.LayoutParams(0, dp(32), 1f))
+                node.id == selectedId), LinearLayout.LayoutParams(0, dp(31), 1f))
             row.addView(compactBtn(if (node.visible) "◉" else "○", {
                 setNodeVisibility(node, !node.visible)
-            }, node.visible, 26).apply {
+            }, node.visible, 24).apply {
                 contentDescription = if (node.visible) "Ocultar objeto" else "Mostrar objeto"
-            }, LinearLayout.LayoutParams(dp(28), dp(30)))
-            row.addView(compactBtn(if (node.locked) "🔒" else "◇", {
+            }, LinearLayout.LayoutParams(dp(26), dp(29)))
+            row.addView(compactBtn(if (node.locked) "L" else "U", {
                 setNodeLocked(node, !node.locked)
-            }, node.locked, 26).apply {
+            }, node.locked, 24).apply {
                 contentDescription = if (node.locked) "Desbloquear transformaciones" else "Bloquear transformaciones"
-                textSize = 10f
-            }, LinearLayout.LayoutParams(dp(28), dp(30)))
-            row.addView(compactBtn("⋯", { objectActions(node) }, false, 26),
-                LinearLayout.LayoutParams(dp(28), dp(30)))
+            }, LinearLayout.LayoutParams(dp(26), dp(29)))
+            row.addView(compactBtn("⋯", { objectActions(node) }, false, 24),
+                LinearLayout.LayoutParams(dp(26), dp(29)))
             row.setOnClickListener {
                 if (selectedId != node.id) {
                     meshEditMode = false
@@ -2305,20 +2317,184 @@ class MainActivity : Activity() {
                     clearMeshComponentSelection()
                 }
                 selectedId = node.id
+                activeCollectionId = node.collectionId ?: "collection-main"
                 pushSceneToRenderer()
                 openEditor("Transform")
             }
             row.setBackgroundColor(if (node.id == selectedId) 0xff2b1e42.toInt() else Color.TRANSPARENT)
-            target.addView(row, LinearLayout.LayoutParams(-1, dp(33)))
+            target.addView(row, LinearLayout.LayoutParams(-1, dp(32)))
         }
-        if (project.scene.nodes.isEmpty()) {
-            target.addView(text("Escena vacía · pulsa + para añadir.", 10f, MUTED))
+
+        val orderedNodes = hierarchyOrderedNodes()
+        val collectionIds = project.scene.collections.map { it.id }.toSet()
+        project.scene.collections.forEach { collection ->
+            val collectionRow = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), 0, dp(1), 0)
+                setBackgroundColor(if (activeCollectionId == collection.id) 0xff211a31.toInt() else 0xff171422.toInt())
+            }
+            collectionRow.addView(compactBtn(
+                if (collection.collapsed) "›" else "⌄",
+                {
+                    collection.collapsed = !collection.collapsed
+                    saveAutosave()
+                    buildWideHierarchyPanel()
+                }, collection.collapsed, 24
+            ), LinearLayout.LayoutParams(dp(25), dp(29)))
+            collectionRow.addView(text("▣  " + collection.name, 9f,
+                if (activeCollectionId == collection.id) ACCENT else TEXT,
+                activeCollectionId == collection.id),
+                LinearLayout.LayoutParams(0, dp(29), 1f))
+            collectionRow.addView(compactBtn(if (collection.visible) "◉" else "○", {
+                setCollectionVisibility(collection, !collection.visible)
+            }, collection.visible, 24), LinearLayout.LayoutParams(dp(26), dp(29)))
+            collectionRow.addView(compactBtn("⋯", {
+                collectionActions(collection)
+            }, false, 24), LinearLayout.LayoutParams(dp(26), dp(29)))
+            collectionRow.setOnClickListener {
+                activeCollectionId = collection.id
+                buildWideHierarchyPanel()
+            }
+            target.addView(collectionRow, LinearLayout.LayoutParams(-1, dp(30)))
+            if (!collection.collapsed) {
+                orderedNodes.filter { it.collectionId == collection.id }.forEach { addObjectRow(it) }
+            }
+        }
+        val unassigned = orderedNodes.filter { it.collectionId == null || it.collectionId !in collectionIds }
+        if (unassigned.isNotEmpty()) {
+            unassigned.forEach { addObjectRow(it) }
+        }
+        if (orderedNodes.isEmpty()) {
+            target.addView(text("Escena vacía · pulsa + para añadir un objeto.", 9f, MUTED))
         }
         target.addView(text(
-            project.scene.nodes.size.toString() + " objetos · " +
-                project.scene.cameras.size + " cámaras · " + project.lights.size + " luces",
-            9f, MUTED
-        ), LinearLayout.LayoutParams(-1, dp(24)))
+            project.scene.collections.size.toString() + " colecciones · " +
+                project.scene.nodes.size.toString() + " objetos",
+            8f, MUTED
+        ), LinearLayout.LayoutParams(-1, dp(23)))
+    }
+
+    private fun sceneCollectionVisible(collectionId: String?): Boolean {
+        var currentId = collectionId ?: "collection-main"
+        val visited = mutableSetOf<String>()
+        while (visited.add(currentId)) {
+            val collection = project.scene.collections.firstOrNull { it.id == currentId } ?: return true
+            if (!collection.visible) return false
+            currentId = collection.parentId ?: break
+        }
+        return true
+    }
+
+    private fun createSceneCollection() {
+        recordUndo()
+        val collection = SceneCollection(
+            id = UUID.randomUUID().toString(),
+            name = "Collection " + (project.scene.collections.size + 1)
+        )
+        project.scene.collections.add(collection)
+        activeCollectionId = collection.id
+        saveAutosave()
+        buildWideHierarchyPanel()
+        toast("Colección creada.")
+    }
+
+    private fun setCollectionVisibility(collection: SceneCollection, visible: Boolean) {
+        if (collection.visible == visible) return
+        recordUndo()
+        collection.visible = visible
+        if (!visible && selectedNode()?.collectionId == collection.id) {
+            meshEditMode = false
+            weightPaintMode = false
+            clearMeshComponentSelection()
+        }
+        pushSceneToRenderer()
+        saveAutosave()
+        buildWideHierarchyPanel()
+        if (selectedNode()?.collectionId == collection.id) buildPanel()
+        toast(if (visible) "Colección visible." else "Colección oculta.")
+    }
+
+    private fun renameSceneCollection(collection: SceneCollection) {
+        val input = EditText(this).apply { setText(collection.name); selectAll() }
+        AlertDialog.Builder(this).setTitle("Renombrar colección").setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Guardar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    recordUndo()
+                    collection.name = name
+                    saveAutosave()
+                    buildWideHierarchyPanel()
+                }
+            }.show()
+    }
+
+    private fun moveNodeToCollection(node: SceneNode, collection: SceneCollection) {
+        if (node.collectionId == collection.id) {
+            toast("El objeto ya pertenece a esta colección.")
+            return
+        }
+        recordUndo()
+        node.collectionId = collection.id
+        activeCollectionId = collection.id
+        saveAutosave()
+        buildWideHierarchyPanel()
+        toast("Objeto movido a " + collection.name + ".")
+    }
+
+    private fun moveSelectedNodeToCollection(collection: SceneCollection) {
+        val node = selectedNode() ?: run {
+            toast("Selecciona un objeto en el Outliner.")
+            return
+        }
+        moveNodeToCollection(node, collection)
+    }
+
+    private fun collectionActions(collection: SceneCollection) {
+        val actions = mutableListOf(
+            "Seleccionar colección",
+            if (collection.visible) "Ocultar colección" else "Mostrar colección",
+            if (collection.collapsed) "Expandir colección" else "Contraer colección",
+            "Renombrar colección",
+            "Mover objeto seleccionado aquí"
+        )
+        if (collection.id != "collection-main") actions.add("Eliminar colección")
+        AlertDialog.Builder(this).setTitle(collection.name)
+            .setItems(actions.toTypedArray()) { _, choice ->
+                when (actions[choice]) {
+                    "Seleccionar colección" -> {
+                        activeCollectionId = collection.id
+                        buildWideHierarchyPanel()
+                    }
+                    "Ocultar colección" -> setCollectionVisibility(collection, false)
+                    "Mostrar colección" -> setCollectionVisibility(collection, true)
+                    "Expandir colección" -> {
+                        collection.collapsed = false
+                        buildWideHierarchyPanel()
+                    }
+                    "Contraer colección" -> {
+                        collection.collapsed = true
+                        buildWideHierarchyPanel()
+                    }
+                    "Renombrar colección" -> renameSceneCollection(collection)
+                    "Mover objeto seleccionado aquí" -> moveSelectedNodeToCollection(collection)
+                    "Eliminar colección" -> {
+                        AlertDialog.Builder(this).setTitle("Eliminar colección")
+                            .setMessage("Los objetos se moverán a la colección principal.")
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Eliminar") { _, _ ->
+                                recordUndo()
+                                project.scene.nodes.filter { it.collectionId == collection.id }
+                                    .forEach { it.collectionId = "collection-main" }
+                                project.scene.collections.remove(collection)
+                                if (activeCollectionId == collection.id) activeCollectionId = "collection-main"
+                                saveAutosave()
+                                pushSceneToRenderer()
+                                buildWideHierarchyPanel()
+                            }.show()
+                    }
+                }
+            }.show()
     }
 
     private fun setNodeVisibility(node: SceneNode, visible: Boolean) {
@@ -2928,7 +3104,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(node.name)
             .setItems(arrayOf(
                 "Seleccionar", "Renombrar", "Duplicar", "Eliminar",
-                "Establecer padre", "Quitar padre", "Añadir física"
+                "Mover a colección", "Establecer padre", "Quitar padre", "Añadir física"
             )) { _, choice ->
                 when (choice) {
                     0 -> {
@@ -2941,9 +3117,18 @@ class MainActivity : Activity() {
                     1 -> renameNode(node)
                     2 -> duplicateNode(node)
                     3 -> deleteSceneNode(node)
-                    4 -> setNodeParent(node)
-                    5 -> changeNodeParent(node, null)
-                    6 -> {
+                    4 -> {
+                        selectedId = node.id
+                        val choices = project.scene.collections
+                        if (choices.isEmpty()) createSceneCollection()
+                        else AlertDialog.Builder(this).setTitle("Mover " + node.name + " a colección")
+                            .setItems(choices.map { it.name }.toTypedArray()) { _, index ->
+                                choices.getOrNull(index)?.let { moveNodeToCollection(node, it) }
+                            }.show()
+                    }
+                    5 -> setNodeParent(node)
+                    6 -> changeNodeParent(node, null)
+                    7 -> {
                         recordUndo()
                         node.physics = node.physics ?: PhysicsBody()
                         saveAutosave()
@@ -4834,7 +5019,12 @@ class MainActivity : Activity() {
     private fun addObject(name: String, kind: String, position: Vec3, select: Boolean) {
         recordUndo()
         val id=UUID.randomUUID().toString()
-        project.scene.nodes.add(SceneNode(id,name,Transform(position=position),mesh=MeshFactory.create(kind)))
+        val collectionId = project.scene.collections.firstOrNull { it.id == activeCollectionId }?.id
+            ?: project.scene.collections.first().id
+        project.scene.nodes.add(SceneNode(
+            id, name, Transform(position = position), mesh = MeshFactory.create(kind),
+            collectionId = collectionId
+        ))
         project.primitiveKinds[id]=kind
         if (select) selectedId=id
         pushSceneToRenderer()
@@ -5264,7 +5454,7 @@ class MainActivity : Activity() {
         renderer.effects=project.effects.copy()
         val activeNodeIds = project.scene.nodes.map { it.id }.toSet()
         modifierPreviewCache.keys.retainAll(activeNodeIds)
-        renderer.items=project.scene.nodes.filter { it.visible }.map { node ->
+        renderer.items=project.scene.nodes.filter { it.visible && sceneCollectionVisible(it.collectionId) }.map { node ->
             val baseMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
                 else MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
             val sourceMesh = meshWithModifierPreview(node, baseMesh).first

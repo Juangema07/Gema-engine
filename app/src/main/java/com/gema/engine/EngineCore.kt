@@ -87,7 +87,8 @@ data class SceneNode(
     var parentId: String? = null,
     val modifiers: MutableList<MeshModifier> = mutableListOf(),
     var visible: Boolean = true,
-    var locked: Boolean = false
+    var locked: Boolean = false,
+    var collectionId: String? = "collection-main"
 )
 
 data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3)
@@ -103,11 +104,22 @@ data class AnimationClip(
     val tracks: MutableList<AnimationTrack> = mutableListOf()
 )
 
+data class SceneCollection(
+    var id: String,
+    var name: String,
+    var parentId: String? = null,
+    var visible: Boolean = true,
+    var collapsed: Boolean = false
+)
+
 data class SceneDocument(
     var name: String = "Untitled",
     val nodes: MutableList<SceneNode> = mutableListOf(),
     val cameras: MutableList<CameraData> = mutableListOf(),
-    val animations: MutableList<AnimationClip> = mutableListOf()
+    val animations: MutableList<AnimationClip> = mutableListOf(),
+    val collections: MutableList<SceneCollection> = mutableListOf(
+        SceneCollection(id = "collection-main", name = "Collection")
+    )
 )
 
 /** Deterministic, versioned .gme scene document codec. */
@@ -119,6 +131,16 @@ object GmeCodec {
             .put("format", "GEMA_SCENE")
             .put("version", FORMAT_VERSION)
             .put("name", scene.name)
+        val collections = JSONArray()
+        scene.collections.forEach { collection ->
+            collections.put(JSONObject()
+                .put("id", collection.id)
+                .put("name", collection.name)
+                .put("parentId", collection.parentId)
+                .put("visible", collection.visible)
+                .put("collapsed", collection.collapsed))
+        }
+        root.put("collections", collections)
         val nodes = JSONArray()
         scene.nodes.forEach { node ->
             val item = JSONObject()
@@ -126,6 +148,7 @@ object GmeCodec {
                 .put("name", node.name)
                 .put("visible", node.visible)
                 .put("locked", node.locked)
+                .put("collectionId", node.collectionId)
                 .put("parentId", node.parentId)
                 .put("transform", transformToJson(node.transform))
                 .put("material", JSONObject()
@@ -228,7 +251,23 @@ object GmeCodec {
         val root = JSONObject(source)
         require(root.optString("format") == "GEMA_SCENE") { "Not a Gema scene file" }
         require(root.optInt("version", -1) in 1..FORMAT_VERSION) { "Unsupported GME version" }
-        val scene = SceneDocument(name = root.optString("name", "Untitled"))
+        val collections = mutableListOf<SceneCollection>()
+        val collectionArray = root.optJSONArray("collections")
+        if (collectionArray != null) {
+            for (index in 0 until collectionArray.length()) {
+                val item = collectionArray.optJSONObject(index) ?: continue
+                val id = item.optString("id").ifBlank { "collection-$index" }
+                collections.add(SceneCollection(
+                    id = id,
+                    name = item.optString("name", "Collection"),
+                    parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" },
+                    visible = item.optBoolean("visible", true),
+                    collapsed = item.optBoolean("collapsed", false)
+                ))
+            }
+        }
+        if (collections.isEmpty()) collections.add(SceneCollection("collection-main", "Collection"))
+        val scene = SceneDocument(name = root.optString("name", "Untitled"), collections = collections)
         val nodes = root.optJSONArray("nodes") ?: JSONArray()
         for (i in 0 until nodes.length()) {
             val item = nodes.getJSONObject(i)
@@ -238,7 +277,10 @@ object GmeCodec {
                 transform = transformFromJson(item.optJSONObject("transform") ?: JSONObject()),
                 parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" },
                 visible = item.optBoolean("visible", true),
-                locked = item.optBoolean("locked", false)
+                locked = item.optBoolean("locked", false),
+                collectionId = item.optString("collectionId", "collection-main")
+                    .takeIf { value -> scene.collections.any { it.id == value } }
+                    ?: scene.collections.first().id
             )
             item.optJSONObject("material")?.let { m ->
                 node.material = MaterialData(
