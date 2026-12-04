@@ -1443,19 +1443,10 @@ class MainActivity : Activity() {
             else -> {
                 val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
                 val faceCount = indices.size / 3
-                val selected = selectedMeshFaces.toMutableSet().ifEmpty { mutableSetOf(selectedFaceIndex) }
-                val selectedVertices = selected.flatMap { face ->
-                    val offset = face * 3
-                    if (offset < 0 || offset + 2 >= indices.size) emptyList()
-                    else listOf(indices[offset], indices[offset + 1], indices[offset + 2])
-                }.toSet()
-                for (face in 0 until faceCount) {
-                    val offset = face * 3
-                    val triangle = listOf(indices[offset], indices[offset + 1], indices[offset + 2])
-                    if (triangle.count { it in selectedVertices } >= 2) selected.add(face)
-                }
+                val selected = selectedMeshFaces.toSet().ifEmpty { setOf(selectedFaceIndex) }
                 selectedMeshFaces.clear()
-                selectedMeshFaces.addAll(selected.filter { it in 0 until faceCount })
+                selectedMeshFaces.addAll(MeshEditing.growFaceSelection(mesh, selected))
+                    .filter { it in 0 until faceCount }
                 selectedFaceIndex = selectedMeshFaces.lastOrNull() ?: 0
             }
         }
