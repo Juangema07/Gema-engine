@@ -47,9 +47,17 @@ jobs:
       - name: Verify APK
         run: test -s app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Create portable artifact name
+        shell: bash
+        env:
+          RAW_ARTIFACT_NAME: ${{ github.event.pull_request.number || github.ref_name }}
+        run: |
+          SAFE_ARTIFACT_NAME="${RAW_ARTIFACT_NAME//\//-}"
+          echo "ARTIFACT_NAME=gema-engine-${SAFE_ARTIFACT_NAME}-debug" >> "$GITHUB_ENV"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: gema-engine-${{ github.event.pull_request.number || github.ref_name }}-debug
+          name: ${{ env.ARTIFACT_NAME }}
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
