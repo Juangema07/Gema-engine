@@ -19,6 +19,12 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Atomic local autosave that preserves the previous valid project file if a save is interrupted; animation rotation interpolation follows the shortest angular path.
 - Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
 
+### Workspace and viewport improvements (feature/pro-workspace-foundation)
+- Wide-window workspace switches to a side-by-side layout: viewport and transform controls remain in the main column while the scene/inspector tabs occupy a compact right column. Narrow screens retain a stacked touch-first layout.
+- Viewport display modes: Wireframe hides filled triangles and draws mesh edges only; Solid suppresses texture maps; Material displays assigned material maps; Rendered adds the currently supported fog/vignette preview effects.
+- The Rendered view is still a viewport preview, not a separate offline/final render pipeline. Bloom, physically accurate shadows, and complete post-processing remain incomplete.
+- Animation clips can be extended in five-second increments or assigned a custom duration. Keyframes can be selected, nudged, and deleted from the Dope Sheet-style list. Each key can use Constant, Linear, or eased Bezier-style interpolation, with the mode serialized in .gme projects.
+
 ### Rendering and materials
 - OpenGL ES rendering pipeline source with depth testing, material uniforms, scene lights and studio fallback lighting.
 - GGX microfacet PBR shader source with roughness, metallic, Fresnel, normal, occlusion and emissive map inputs.
@@ -46,6 +52,10 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - PNG viewport capture and 2D sketch export.
 
 ## Known gaps before Prisma3D-level parity
+- A full Graph Editor with editable Bézier handles, independent transform-property channels, range selection, drag-on-timeline gestures and keyframe scaling is still outstanding. The current keyframe list provides discrete controls, not Blender's full Dope Sheet/Graph Editor interaction.
+- Camera and light data are still stored in separate scene collections rather than unified transformable scene nodes.
+- Vertex/edge/face selection still focuses on one element at a time; multi-selection, bevel, loop cuts and a non-destructive modifier stack are outstanding.
+
 
 These are still required or need substantial validation:
 - Build verification and testing on real Android devices, including low-memory and mid-range GPUs.
