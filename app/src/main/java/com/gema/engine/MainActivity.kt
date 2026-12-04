@@ -613,7 +613,7 @@ class MainActivity : Activity() {
         Button(this).apply {
             text = value; textSize = 12f; isAllCaps = false; minHeight = dp(48); minimumHeight = dp(48)
             setPadding(dp(10), dp(5), dp(10), dp(5))
-            setTextColor(if (primary) 0xff07131b.toInt() else TEXT)
+            setTextColor(if (primary) Color.WHITE else TEXT)
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (primary) ACCENT else SURFACE_2))
             setOnClickListener { action() }
         }
