@@ -1389,6 +1389,79 @@ class MainActivity : Activity() {
     private fun selectedMeshElementIndices(mesh: MeshData): List<Int> =
         selectedMeshElementGroups(mesh).flatten().distinct()
 
+    private fun selectAllMeshComponents(mesh: MeshData) {
+        when (meshSelectionMode) {
+            "VERTEX" -> {
+                selectedMeshVertices.clear()
+                selectedMeshVertices.addAll(mesh.positions.indices)
+                selectedVertexIndex = selectedMeshVertices.lastOrNull() ?: 0
+            }
+            "EDGE" -> {
+                selectedMeshEdges.clear()
+                selectedMeshEdges.addAll(MeshEditing.uniqueEdges(mesh).indices)
+                selectedEdgeIndex = selectedMeshEdges.lastOrNull() ?: 0
+            }
+            else -> {
+                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices else mesh.triangleIndices
+                val faceCount = indices.size / 3
+                selectedMeshFaces.clear()
+                selectedMeshFaces.addAll(0 until faceCount)
+                selectedFaceIndex = selectedMeshFaces.lastOrNull() ?: 0
+            }
+        }
+        gizmoView?.invalidate()
+        meshSelectionOverlay?.invalidate()
+    }
+
+    private fun growMeshComponentSelection(mesh: MeshData) {
+        when (meshSelectionMode) {
+            "VERTEX" -> {
+                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+                val expanded = selectedMeshVertices.toMutableSet().ifEmpty { mutableSetOf(selectedVertexIndex) }
+                for (offset in indices.indices step 3) {
+                    if (offset + 2 >= indices.size) break
+                    val triangle = indices.subList(offset, offset + 3)
+                    if (triangle.any { it in expanded }) expanded.addAll(triangle)
+                }
+                selectedMeshVertices.clear()
+                selectedMeshVertices.addAll(expanded.filter { it in mesh.positions.indices })
+                selectedVertexIndex = selectedMeshVertices.lastOrNull() ?: 0
+            }
+            "EDGE" -> {
+                val edges = MeshEditing.uniqueEdges(mesh)
+                val selected = selectedMeshEdges.toMutableSet().ifEmpty { mutableSetOf(selectedEdgeIndex) }
+                val endpoints = selected.mapNotNull { edges.getOrNull(it) }
+                    .flatMap { listOf(it.first, it.second) }.toSet()
+                edges.forEachIndexed { index, edge ->
+                    if (edge.first in endpoints || edge.second in endpoints) selected.add(index)
+                }
+                selectedMeshEdges.clear()
+                selectedMeshEdges.addAll(selected.filter { it in edges.indices })
+                selectedEdgeIndex = selectedMeshEdges.lastOrNull() ?: 0
+            }
+            else -> {
+                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+                val faceCount = indices.size / 3
+                val selected = selectedMeshFaces.toMutableSet().ifEmpty { mutableSetOf(selectedFaceIndex) }
+                val selectedVertices = selected.flatMap { face ->
+                    val offset = face * 3
+                    if (offset < 0 || offset + 2 >= indices.size) emptyList()
+                    else listOf(indices[offset], indices[offset + 1], indices[offset + 2])
+                }.toSet()
+                for (face in 0 until faceCount) {
+                    val offset = face * 3
+                    val triangle = listOf(indices[offset], indices[offset + 1], indices[offset + 2])
+                    if (triangle.any { it in selectedVertices }) selected.add(face)
+                }
+                selectedMeshFaces.clear()
+                selectedMeshFaces.addAll(selected.filter { it in 0 until faceCount })
+                selectedFaceIndex = selectedMeshFaces.lastOrNull() ?: 0
+            }
+        }
+        gizmoView?.invalidate()
+        meshSelectionOverlay?.invalidate()
+    }
+
     private fun resetMeshComponentSelection() {
         selectedMeshVertices.clear()
         selectedMeshEdges.clear()
@@ -1775,6 +1848,18 @@ class MainActivity : Activity() {
                 openEditor("Transform")
             }), LinearLayout.LayoutParams(0, dp(38), 1f))
             panel.addView(multiRow)
+            val selectionTools = LinearLayout(this)
+            selectionTools.addView(btn("Seleccionar todo", {
+                recordUndo()
+                selectAllMeshComponents(mesh)
+                openEditor("Transform")
+            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+            selectionTools.addView(btn("Ampliar selección", {
+                recordUndo()
+                growMeshComponentSelection(mesh)
+                openEditor("Transform")
+            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+            panel.addView(selectionTools)
             val selectionCount = when (meshSelectionMode) {
                 "VERTEX" -> selectedMeshVertices.size.coerceAtLeast(1)
                 "EDGE" -> selectedMeshEdges.size.coerceAtLeast(1)
