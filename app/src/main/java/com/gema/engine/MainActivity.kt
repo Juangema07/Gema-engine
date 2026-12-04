@@ -54,7 +54,11 @@ private const val MUTED = 0xffa6b4c5.toInt()
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
 
-private class SketchCanvasView(context: android.content.Context, val layer: Layer2D) : View(context) {
+private class SketchCanvasView(
+    context: android.content.Context,
+    val layer: Layer2D,
+    private val onStrokeStart: () -> Unit
+) : View(context) {
     private val density = resources.displayMetrics.density
     private var current: DrawStroke2D? = null
     private var penColor = 0xfff1f5fa.toInt()
@@ -132,6 +136,11 @@ private class SketchCanvasView(context: android.content.Context, val layer: Laye
 
 private data class GizmoAxis(val startX: Float, val startY: Float, val endX: Float, val endY: Float)
 
+private data class ModifierPreviewCacheEntry(
+    val signature: Long,
+    val evaluatedMesh: MeshData?
+)
+
 private data class RenderItem(
     val id: String, val name: String, val vertices: FloatArray,
     val sourceVertexIndices: IntArray,
@@ -154,8 +163,534 @@ private data class RenderItem(
     val alphaMode: String,
     val alphaCutoff: Float,
     val selected: Boolean,
-    val wireframe: Boolean, val outlines: Boolean
+    val wireframe: Boolean, val outlines: Boolean,
+    val displayMode: String
 )
+
+/** Touch-editable single-channel animation curve editor. */
+private class AnimationCurveEditorView(
+    context: android.content.Context,
+    private val clip: AnimationClip,
+    private val track: AnimationTrack,
+    private val propertyChannel: Int,
+    private val axis: Int,
+    private val onEdit: (String) -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val plot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var activeKey: TransformKeyframe? = null
+    private var dragLow = -1f
+    private var dragHigh = 1f
+    private val left get() = 42f * density
+    private val right get() = width - 14f * density
+    private val top get() = 16f * density
+    private val bottom get() = height - 28f * density
+
+    private fun channel(key: TransformKeyframe): Float {
+        val vector = when (propertyChannel) {
+            1 -> key.rotation
+            2 -> key.scale
+            else -> key.position
+        }
+        return when (axis) {
+            0 -> vector.x
+            2 -> vector.z
+            else -> vector.y
+        }
+    }
+
+    private fun setChannel(key: TransformKeyframe, value: Float) {
+        val vector = when (propertyChannel) {
+            1 -> key.rotation
+            2 -> key.scale
+            else -> key.position
+        }
+        when (axis) {
+            0 -> vector.x = value
+            2 -> vector.z = value
+            else -> vector.y = value
+        }
+    }
+
+    private fun range(): Pair<Float, Float> {
+        val values = track.keys.map { channel(it) }
+        if (values.isEmpty()) return -1f to 1f
+        var low = values.minOrNull() ?: -1f
+        var high = values.maxOrNull() ?: 1f
+        if (high - low < 0.001f) { low -= 1f; high += 1f }
+        val pad = (high - low) * 0.18f
+        return (low - pad) to (high + pad)
+    }
+
+    private fun point(key: TransformKeyframe, low: Float, high: Float): Pair<Float, Float> {
+        val duration = clip.duration.coerceAtLeast(0.01f)
+        val x = left + (key.time / duration).coerceIn(0f, 1f) * (right - left)
+        val y = bottom - ((channel(key) - low) / (high - low)) * (bottom - top)
+        return x to y
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(0xff0b111a.toInt())
+        plot.style = Paint.Style.STROKE
+        plot.strokeWidth = 1f * density
+        plot.color = 0xff293647.toInt()
+        for (i in 0..5) {
+            val x = left + (right - left) * i / 5f
+            canvas.drawLine(x, top, x, bottom, plot)
+        }
+        for (i in 0..4) {
+            val y = top + (bottom - top) * i / 4f
+            canvas.drawLine(left, y, right, y, plot)
+        }
+        plot.style = Paint.Style.FILL
+        plot.textSize = 10f * density
+        plot.color = 0xff8795a8.toInt()
+        canvas.drawText("0", left - 12f * density, bottom + 17f * density, plot)
+        canvas.drawText("%.1f s".format(clip.duration), right - 34f * density, bottom + 17f * density, plot)
+
+        val keys = track.keys.sortedBy { it.time }
+        if (keys.isEmpty()) {
+            plot.color = 0xff9aa8bb.toInt()
+            canvas.drawText("Añade keyframes para crear una curva", left, (top + bottom) * 0.5f, plot)
+            return
+        }
+        val (low, high) = range()
+        if (keys.size > 1) {
+            val curve = Path()
+            val first = point(keys.first(), low, high)
+            curve.moveTo(first.first, first.second)
+            for (i in 0 until keys.lastIndex) {
+                val current = point(keys[i], low, high)
+                val next = point(keys[i + 1], low, high)
+                val dx = next.first - current.first
+                when (keys[i].interpolation) {
+                    "CONSTANT" -> {
+                        curve.lineTo(next.first, current.second)
+                        curve.lineTo(next.first, next.second)
+                    }
+                    "BEZIER" -> curve.cubicTo(
+                        current.first + dx / 3f, current.second,
+                        next.first - dx / 3f, next.second,
+                        next.first, next.second
+                    )
+                    else -> curve.lineTo(next.first, next.second)
+                }
+            }
+            plot.color = 0xffa45bff.toInt()
+            plot.strokeWidth = 2.4f * density
+            plot.style = Paint.Style.STROKE
+            canvas.drawPath(curve, plot)
+            plot.style = Paint.Style.FILL
+        }
+        keys.forEach { key ->
+            val p = point(key, low, high)
+            val selected = key === activeKey
+            plot.color = if (selected) 0xffffffff.toInt() else 0xffb36cff.toInt()
+            val size = (if (selected) 6f else 4.5f) * density
+            val diamond = Path().apply {
+                moveTo(p.first, p.second - size)
+                lineTo(p.first + size, p.second)
+                lineTo(p.first, p.second + size)
+                lineTo(p.first - size, p.second)
+                close()
+            }
+            canvas.drawPath(diamond, plot)
+        }
+        plot.color = 0xff9aa8bb.toInt()
+        plot.textSize = 10f * density
+        val channelName = listOf("POS", "ROT", "SCALE")[propertyChannel.coerceIn(0, 2)]
+        canvas.drawText(channelName + " " + listOf("X", "Y", "Z")[axis.coerceIn(0, 2)], 8f * density, 13f * density, plot)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val (low, high) = range()
+                activeKey = track.keys.minByOrNull { key ->
+                    val p = point(key, low, high)
+                    val dx = p.first - event.x
+                    val dy = p.second - event.y
+                    dx * dx + dy * dy
+                }
+                val key = activeKey ?: return false
+                dragLow = low
+                dragHigh = high
+                val p = point(key, low, high)
+                val dx = p.first - event.x
+                val dy = p.second - event.y
+                if (dx * dx + dy * dy > (30f * density) * (30f * density)) {
+                    activeKey = null
+                    return false
+                }
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onEdit("start")
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val key = activeKey ?: return false
+                val low = dragLow
+                val high = dragHigh
+                val duration = clip.duration.coerceAtLeast(0.01f)
+                val fraction = ((event.x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val proposed = fraction * duration
+                val ordered = track.keys.sortedBy { it.time }
+                val index = ordered.indexOfFirst { it === key }
+                val minTime = if (index > 0) ordered[index - 1].time + 0.01f else 0f
+                val maxTime = if (index >= 0 && index < ordered.lastIndex) ordered[index + 1].time - 0.01f else duration
+                key.time = proposed.coerceIn(minTime.coerceAtMost(maxTime), maxTime.coerceAtLeast(minTime))
+                val valueFraction = ((bottom - event.y) / (bottom - top).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                setChannel(key, low + valueFraction * (high - low))
+                track.keys.sortBy { it.time }
+                invalidate()
+                onEdit("change")
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (activeKey != null) {
+                    track.keys.sortBy { it.time }
+                    onEdit("end")
+                    activeKey = null
+                    invalidate()
+                    performClick()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                activeKey = null
+                onEdit("end")
+                invalidate()
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
+/** Basic editable UV0 map: draws triangle UVs and supports direct point dragging. */
+private data class MeshSelectionGlyph(
+    val kind: String,
+    val points: List<Pair<Float, Float>>
+)
+
+/** Non-interactive overlay that makes selected mesh components visible in the viewport. */
+private class MeshSelectionOverlayView(
+    context: android.content.Context,
+    private val glyphProvider: () -> List<MeshSelectionGlyph>
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        glyphProvider().forEach { glyph ->
+            when (glyph.kind) {
+                "VERTEX" -> {
+                    val point = glyph.points.firstOrNull() ?: return@forEach
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xee100a1d.toInt()
+                    canvas.drawCircle(point.first, point.second, 8f * density, paint)
+                    paint.color = 0xffd7a5ff.toInt()
+                    canvas.drawCircle(point.first, point.second, 5f * density, paint)
+                    paint.color = 0xffffffff.toInt()
+                    canvas.drawCircle(point.first, point.second, 1.8f * density, paint)
+                }
+                "EDGE" -> {
+                    if (glyph.points.size < 2) return@forEach
+                    val a = glyph.points[0]
+                    val b = glyph.points[1]
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 5f * density
+                    paint.color = 0xdd160a29.toInt()
+                    canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                    paint.strokeWidth = 2.7f * density
+                    paint.color = 0xffc88cff.toInt()
+                    canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xffffffff.toInt()
+                    canvas.drawCircle(a.first, a.second, 3f * density, paint)
+                    canvas.drawCircle(b.first, b.second, 3f * density, paint)
+                }
+                "FACE" -> {
+                    if (glyph.points.size < 3) return@forEach
+                    val path = Path().apply {
+                        moveTo(glyph.points[0].first, glyph.points[0].second)
+                        lineTo(glyph.points[1].first, glyph.points[1].second)
+                        lineTo(glyph.points[2].first, glyph.points[2].second)
+                        close()
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0x447c35dd
+                    canvas.drawPath(path, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f * density
+                    paint.color = 0xffc88cff.toInt()
+                    canvas.drawPath(path, paint)
+                }
+            }
+        }
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
+
+private class UvMapEditorView(
+    context: android.content.Context,
+    private val mesh: MeshData,
+    private val selectedProvider: () -> Int,
+    private val onStartEdit: () -> Unit,
+    private val onSelect: (Int) -> Unit,
+    private val onChange: () -> Unit,
+    private val onFinishEdit: () -> Unit,
+    private val selectionModeProvider: () -> String = { "POINT" },
+    private val selectedIslandProvider: () -> UvIsland? = { null },
+    private val onMoveIsland: (Float, Float) -> Unit = { _, _ -> }
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var activeIndex = -1
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var left = 0f
+    private var top = 0f
+    private var side = 0f
+
+    private fun updateBounds() {
+        val margin = 16f * density
+        side = (minOf(width.toFloat(), height.toFloat()) - margin * 2f).coerceAtLeast(1f)
+        left = (width - side) * 0.5f
+        top = (height - side) * 0.5f
+    }
+
+    private fun toScreen(uv: Vec2): Pair<Float, Float> =
+        (left + uv.x * side) to (top + (1f - uv.y) * side)
+
+    private fun toUv(x: Float, y: Float): Pair<Float, Float> =
+        ((x - left) / side).coerceIn(0f, 1f) to (1f - (y - top) / side).coerceIn(0f, 1f)
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(0xff0b111a.toInt())
+        updateBounds()
+        if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) {
+            paint.color = 0xff9aa8bb.toInt()
+            paint.textSize = 11f * density
+            canvas.drawText("No hay UV0. Genera una proyección para empezar.", 12f * density, height * 0.5f, paint)
+            return
+        }
+
+        paint.style = Paint.Style.FILL
+        paint.color = 0xff151020.toInt()
+        canvas.drawRect(left, top, left + side, top + side, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f * density
+        for (step in 0..10) {
+            val offset = side * step / 10f
+            paint.color = if (step == 0 || step == 10) 0xff8062a7.toInt() else 0x334e3a70
+            canvas.drawLine(left + offset, top, left + offset, top + side, paint)
+            canvas.drawLine(left, top + offset, left + side, top + offset, paint)
+        }
+        paint.color = 0xffb98aff.toInt()
+        paint.strokeWidth = 1.5f * density
+        canvas.drawRect(left, top, left + side, top + side, paint)
+
+        canvas.save()
+        canvas.clipRect(left, top, left + side, top + side)
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+        val faceLimit = minOf(indices.size / 3, 6000)
+        val selectedIslandFaces = if (selectionModeProvider() == "ISLAND")
+            selectedIslandProvider()?.faceIndices.orEmpty() else emptySet()
+        selectedIslandFaces.filter { it in 0 until faceLimit }.forEach { face ->
+            val offset = face * 3
+            val aIndex = indices[offset]
+            val bIndex = indices[offset + 1]
+            val cIndex = indices[offset + 2]
+            if (aIndex !in mesh.texCoords0.indices || bIndex !in mesh.texCoords0.indices || cIndex !in mesh.texCoords0.indices) return@forEach
+            val a = toScreen(mesh.texCoords0[aIndex])
+            val b = toScreen(mesh.texCoords0[bIndex])
+            val d = toScreen(mesh.texCoords0[cIndex])
+            val path = Path().apply {
+                moveTo(a.first, a.second)
+                lineTo(b.first, b.second)
+                lineTo(d.first, d.second)
+                close()
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = 0x557c3bce
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xffe6d3ff.toInt()
+            paint.strokeWidth = 2f * density
+            canvas.drawPath(path, paint)
+        }
+        val selectedIslandVertices = if (selectionModeProvider() == "ISLAND")
+            selectedIslandProvider()?.vertexIndices.orEmpty() else emptySet()
+        paint.color = 0xffa77be3.toInt()
+        paint.strokeWidth = 1.2f * density
+        paint.style = Paint.Style.STROKE
+        for (face in 0 until faceLimit) {
+            val offset = face * 3
+            val aIndex = indices[offset]
+            val bIndex = indices[offset + 1]
+            val cIndex = indices[offset + 2]
+            if (aIndex !in mesh.texCoords0.indices || bIndex !in mesh.texCoords0.indices || cIndex !in mesh.texCoords0.indices) continue
+            val a = toScreen(mesh.texCoords0[aIndex])
+            val b = toScreen(mesh.texCoords0[bIndex])
+            val d = toScreen(mesh.texCoords0[cIndex])
+            canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+            canvas.drawLine(b.first, b.second, d.first, d.second, paint)
+            canvas.drawLine(d.first, d.second, a.first, a.second, paint)
+        }
+        paint.style = Paint.Style.FILL
+        val pointLimit = minOf(mesh.texCoords0.size, 9000)
+        for (index in 0 until pointLimit) {
+            val point = toScreen(mesh.texCoords0[index])
+            val selected = index == selectedProvider()
+            val islandMember = index in selectedIslandVertices
+            paint.color = when {
+                selected -> 0xffffffff.toInt()
+                islandMember -> 0xffe6c6ff.toInt()
+                else -> 0xffb18ae8.toInt()
+            }
+            canvas.drawCircle(point.first, point.second, (if (selected) 5f else if (islandMember) 4f else 2.8f) * density, paint)
+            if (selected) {
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xffa45bff.toInt()
+                paint.strokeWidth = 2f * density
+                canvas.drawCircle(point.first, point.second, 9f * density, paint)
+                paint.style = Paint.Style.FILL
+            }
+        }
+        canvas.restore()
+        paint.color = 0xff9aa8bb.toInt()
+        paint.textSize = 9f * density
+        paint.style = Paint.Style.FILL
+        canvas.drawText("UV0 · " + mesh.texCoords0.size + " puntos · " + faceLimit + " caras", left, top + side + 13f * density, paint)
+    }
+
+    private fun containsPoint(
+        x: Float, y: Float,
+        a: Pair<Float, Float>, b: Pair<Float, Float>, c: Pair<Float, Float>
+    ): Boolean {
+        fun sign(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float =
+            (px - bx) * (ay - by) - (ax - bx) * (py - by)
+        val d1 = sign(x, y, a.first, a.second, b.first, b.second)
+        val d2 = sign(x, y, b.first, b.second, c.first, c.second)
+        val d3 = sign(x, y, c.first, c.second, a.first, a.second)
+        val hasNegative = d1 < 0f || d2 < 0f || d3 < 0f
+        val hasPositive = d1 > 0f || d2 > 0f || d3 > 0f
+        return !(hasNegative && hasPositive)
+    }
+
+    private fun hitSelectedIsland(screenX: Float, screenY: Float): Boolean {
+        val island = selectedIslandProvider() ?: return false
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+        return island.faceIndices.any { face ->
+            val offset = face * 3
+            if (offset < 0 || offset + 2 >= indices.size) return@any false
+            val aIndex = indices[offset]
+            val bIndex = indices[offset + 1]
+            val cIndex = indices[offset + 2]
+            if (aIndex !in mesh.texCoords0.indices || bIndex !in mesh.texCoords0.indices || cIndex !in mesh.texCoords0.indices) {
+                return@any false
+            }
+            containsPoint(
+                screenX, screenY,
+                toScreen(mesh.texCoords0[aIndex]),
+                toScreen(mesh.texCoords0[bIndex]),
+                toScreen(mesh.texCoords0[cIndex])
+            )
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) return false
+        updateBounds()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (selectionModeProvider() == "ISLAND") {
+                    if (!hitSelectedIsland(event.x, event.y)) return false
+                    activeIndex = -2
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    onStartEdit()
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                    return true
+                }
+                var best = -1
+                var bestDistance = Float.POSITIVE_INFINITY
+                mesh.texCoords0.forEachIndexed { index, uv ->
+                    val point = toScreen(uv)
+                    val dx = point.first - event.x
+                    val dy = point.second - event.y
+                    val distance = dx * dx + dy * dy
+                    if (distance < bestDistance) { bestDistance = distance; best = index }
+                }
+                val hitRadius = 22f * density
+                if (best < 0 || bestDistance > hitRadius * hitRadius) return false
+                activeIndex = best
+                onStartEdit()
+                onSelect(best)
+                parent?.requestDisallowInterceptTouchEvent(true)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (activeIndex == -2) {
+                    val deltaU = (event.x - lastTouchX) / side.coerceAtLeast(1f)
+                    val deltaV = -(event.y - lastTouchY) / side.coerceAtLeast(1f)
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    onMoveIsland(deltaU, deltaV)
+                    invalidate()
+                    return true
+                }
+                val uv = mesh.texCoords0.getOrNull(activeIndex) ?: return false
+                val point = toUv(event.x, event.y)
+                uv.x = point.first
+                uv.y = point.second
+                onChange()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (activeIndex != -1) {
+                    activeIndex = -1
+                    onFinishEdit()
+                    invalidate()
+                    performClick()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (activeIndex != -1) onFinishEdit()
+                activeIndex = -1
+                invalidate()
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
 
 private class OrbitGLView(
     activity: Activity,
@@ -411,6 +946,8 @@ class MainActivity : Activity() {
     private var hasAutosave = false
     private var selectedId: String? = null
     private var activeTab = "Scene"
+    private var viewportDisplayMode = "SOLID"
+    private val modifierPreviewCache = mutableMapOf<String, ModifierPreviewCacheEntry>()
     private var transformMode = "MOVE"
     private var transformSpace = "LOCAL"
     private var snapEnabled = false
@@ -425,14 +962,30 @@ class MainActivity : Activity() {
     private var selectedVertexIndex = 0
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
+    private var meshBevelWidth = 0.15f
+    private var proportionalEditingEnabled = false
+    private var proportionalRadius = 1.0f
+    private var proportionalFalloff = "SMOOTH"
+    private var meshMultiSelectEnabled = false
+    private val selectedVertexIndices = linkedSetOf<Int>()
+    private val selectedEdgeIndices = linkedSetOf<Int>()
+    private val selectedFaceIndices = linkedSetOf<Int>()
     private var playing = false
     private var simulating = false
     private var currentTime = 0f
+    private var graphAxis = 1
+    private var graphProperty = 0
+    private var selectedUvIndex = 0
+    private var uvSelectionMode = "POINT"
+    private var selectedUvIslandIndex = 0
     private lateinit var root: LinearLayout
     private lateinit var renderer: GemaRenderer
     private lateinit var glView: OrbitGLView
     private lateinit var viewportInfo: TextView
     private lateinit var panel: LinearLayout
+    private var precisionRowView: LinearLayout? = null
+    private var viewportBadge: TextView? = null
+    private val displayModeButtons = linkedMapOf<String, Button>()
     private lateinit var panelWeightPreview: TextView
     private lateinit var timelineSeek: SeekBar
     private lateinit var timelineLabel: TextView
@@ -454,6 +1007,7 @@ class MainActivity : Activity() {
     private val externalAssets = linkedMapOf<String, ByteArray>()
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
+    private var meshSelectionOverlayView: MeshSelectionOverlayView? = null
 
     private val frameLoop = object : Runnable {
         override fun run() {
@@ -734,6 +1288,7 @@ class MainActivity : Activity() {
                         val vertex=renderer.pickVertex(x,y,w,h)
                         if(vertex!=null) runOnUiThread {
                             selectedVertexIndex=vertex
+                            recordMeshComponentSelection("VERTEX", vertex)
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -741,6 +1296,7 @@ class MainActivity : Activity() {
                         val edge=pickMeshEdgeAt(x,y,w,h)
                         if(edge!=null) runOnUiThread {
                             selectedEdgeIndex=edge
+                            recordMeshComponentSelection("EDGE", edge)
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -748,6 +1304,7 @@ class MainActivity : Activity() {
                         val face=renderer.pickFace(x,y,w,h)
                         if(face!=null) runOnUiThread {
                             selectedFaceIndex=face
+                            recordMeshComponentSelection("FACE", face)
                             activeTab="Transform"
                             openEditor("Transform")
                         }
@@ -788,6 +1345,8 @@ class MainActivity : Activity() {
             { axis, delta -> applyGizmoDelta(axis, delta) }
         )
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
+        meshSelectionOverlayView = MeshSelectionOverlayView(this) { meshSelectionGlyphs() }
+        canvas.addView(meshSelectionOverlayView, FrameLayout.LayoutParams(-1, -1))
         val cameraBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xcc14212d.toInt())
@@ -807,13 +1366,32 @@ class MainActivity : Activity() {
                     else -> renderer.setViewPreset(preset)
                 }
                 requestViewportRender()
-                gizmoView.invalidate()
+                gizmoView?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP or Gravity.END).apply {
             setMargins(dp(120), dp(4), dp(4), 0)
         })
-        root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+        val displayScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(0xcc101720.toInt())
+        }
+        val displayBar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        displayModeButtons.clear()
+        listOf("WIREFRAME" to "Malla", "SOLID" to "Sólido", "MATERIAL" to "Material", "RENDERED" to "Render").forEach { (mode,label) ->
+            val control = btn(label, {
+                viewportDisplayMode = mode
+                updateViewportDisplayButtons()
+                viewportBadge?.text = "PERSPECTIVA  •  " + label.uppercase()
+                pushSceneToRenderer()
+            }, viewportDisplayMode == mode)
+            displayModeButtons[mode] = control
+            displayBar.addView(control, LinearLayout.LayoutParams(dp(82), dp(38)))
+        }
+        displayScroll.addView(displayBar)
+        canvas.addView(displayScroll, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(dp(8), 0, dp(8), dp(38))
+        })
 
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
         modeButtons.clear()
@@ -826,8 +1404,8 @@ class MainActivity : Activity() {
             modeButtons[mode] = modeButton
             tools.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        root.addView(tools)
         val precisionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        precisionRowView = precisionRow
         precisionRow.addView(btn("Espacio: " + transformSpace, {
             transformSpace = if (transformSpace == "LOCAL") "WORLD" else "LOCAL"
             gizmoView?.invalidate()
@@ -838,25 +1416,42 @@ class MainActivity : Activity() {
             snapRemainders.fill(0f)
             updatePrecisionButtons()
         }))
-        root.addView(precisionRow)
-
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+        listOf("Scene", "Add", "Transform", "UV", "Materials", "Modifiers", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
             val tabButton = btn(if (activeTab == name) "● " + name else name, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
             tabStrip.addView(tabButton)
         }
         tabsScroll.addView(tabStrip)
-        root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
 
         val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(SURFACE) }
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(12)) }
         scroll.addView(panel)
         val panelHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.28f).toInt().coerceIn(176, 280)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
+        val isWideWorkspace = resources.configuration.screenWidthDp >= 720
+        if (isWideWorkspace) {
+            val centerColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            centerColumn.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+            centerColumn.addView(tools, LinearLayout.LayoutParams(-1, dp(46)))
+            centerColumn.addView(precisionRow, LinearLayout.LayoutParams(-1, dp(40)))
+            val inspectorColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SURFACE) }
+            inspectorColumn.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(48)))
+            inspectorColumn.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            val workspaceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            workspaceRow.addView(centerColumn, LinearLayout.LayoutParams(0, -1, 1f))
+            workspaceRow.addView(inspectorColumn, LinearLayout.LayoutParams(dp(316), -1))
+            root.addView(workspaceRow, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else {
+            root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(tools)
+            root.addView(precisionRow)
+            root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
+            root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
+        }
         buildPanel()
+        updateViewportDisplayButtons()
         val footer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         footer.addView(text("GME 0.3 DEV", 9f, MUTED), LinearLayout.LayoutParams(0, dp(24), 1f))
         footerInfo = text(project.scene.nodes.size.toString() + " OBJ  ·  " +
@@ -879,10 +1474,24 @@ class MainActivity : Activity() {
 
     private fun updatePrecisionButtons() {
         if (!editorOpen) return
-        val row = root.getChildAt(3) as? LinearLayout ?: return
+        val row = precisionRowView ?: return
         if (row.childCount >= 2) {
             (row.getChildAt(0) as? Button)?.text = "Espacio: " + transformSpace
             (row.getChildAt(1) as? Button)?.text = if (snapEnabled) "Imán: ON" else "Imán: OFF"
+        }
+    }
+
+    private fun updateViewportDisplayButtons() {
+        displayModeButtons.forEach { (mode, button) ->
+            val active = viewportDisplayMode == mode
+            button.text = when (mode) {
+                "WIREFRAME" -> "Malla"
+                "SOLID" -> "Sólido"
+                "MATERIAL" -> "Material"
+                else -> "Render"
+            }
+            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (active) ACCENT else SURFACE_2))
+            button.setTextColor(if (active) 0xff07131b.toInt() else TEXT)
         }
     }
 
@@ -950,6 +1559,7 @@ class MainActivity : Activity() {
         }
         pushSceneToRenderer()
         gizmoView?.invalidate()
+        meshSelectionOverlayView?.invalidate()
     }
 
     private fun refreshViewportSelection() {
@@ -963,7 +1573,9 @@ class MainActivity : Activity() {
             "Scene" -> scenePanel()
             "Add" -> addPanel()
             "Transform" -> transformPanel()
+            "UV" -> uvPanel()
             "Materials" -> materialsPanel()
+            "Modifiers" -> modifiersPanel()
             "Animation" -> animationPanel()
             "Physics" -> physicsPanel()
             "Rig" -> rigPanel()
@@ -977,27 +1589,52 @@ class MainActivity : Activity() {
     }
 
     private fun scenePanel() {
-        section("Jerarquía de escena", "Selecciona, renombra, duplica o elimina objetos")
+        section("Jerarquía", "Escena · objetos y componentes")
         val history = LinearLayout(this)
-        history.addView(btn("↶ Deshacer", { undoProject() }))
-        history.addView(btn("↷ Rehacer", { redoProject() }))
+        history.addView(btn("↶", { undoProject() }))
+        history.addView(btn("↷", { redoProject() }))
+        history.addView(btn("+ Añadir", { openEditor("Add") }, true))
+        history.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
+        history.addView(btn("Eliminar", { deleteSelected() }))
         panel.addView(history)
-        val actions = LinearLayout(this)
-        actions.addView(btn("+ Añadir", { openEditor("Add") }, true))
-        actions.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
-        actions.addView(btn("Eliminar", { deleteSelected() }))
-        panel.addView(actions)
+        section("Mallas y objetos", "Selecciona un elemento para editarlo")
         project.scene.nodes.forEach { node ->
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(2), dp(6), dp(2)) }
-            row.addView(text((if (node.id == selectedId) "◆  " else "◇  ") + node.name, 13f,
-                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId), LinearLayout.LayoutParams(0, dp(38), 1f))
+            val kind = if (node.mesh != null || project.primitiveKinds.containsKey(node.id)) "⬡" else "◇"
+            row.addView(text(kind, 18f, if (node.id == selectedId) ACCENT else MUTED),
+                LinearLayout.LayoutParams(dp(30), dp(38)))
+            row.addView(text(node.name, 13f, if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId),
+                LinearLayout.LayoutParams(0, dp(38), 1f))
             row.addView(btn("⋯", { objectActions(node) }))
-            row.setOnClickListener { selectedId = node.id; openEditor("Scene") }
+            row.setOnClickListener { selectedId = node.id; meshEditMode = false; openEditor("Scene") }
             row.setBackgroundColor(if (node.id == selectedId) 0xff263a4e.toInt() else Color.TRANSPARENT)
             panel.addView(row)
         }
-        panel.addView(text("Cámaras: " + project.scene.cameras.size + "  ·  Luces: " + project.lights.size +
-            "  ·  Armatures: " + project.rigs.size, 10f, MUTED))
+        section("Cámaras", "Componentes de cámara de la escena")
+        project.scene.cameras.forEachIndexed { index, camera ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+            row.addView(text("▣", 17f, 0xffffc56e.toInt()), LinearLayout.LayoutParams(dp(30), dp(36)))
+            row.addView(text(camera.name, 12f, TEXT), LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(btn("Editar", { openEditor("Camera") }))
+            panel.addView(row)
+        }
+        section("Luces", "Fuentes de iluminación")
+        project.lights.forEachIndexed { index, light ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+            row.addView(text("☼", 19f, 0xffffd36b.toInt()), LinearLayout.LayoutParams(dp(30), dp(36)))
+            row.addView(text(light.name + " · " + light.kind, 12f, TEXT), LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(btn("Editar", { openEditor("Camera") }))
+            panel.addView(row)
+        }
+        section("Armatures", project.rigs.size.toString() + " sistemas")
+        project.rigs.forEach { rig ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(text("♧", 18f, ACCENT, true), LinearLayout.LayoutParams(dp(30), dp(36)))
+            row.addView(text(rig.name + " · " + rig.bones.size + " huesos", 12f, TEXT),
+                LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(btn("Abrir", { openEditor("Rig") }))
+            panel.addView(row)
+        }
     }
 
     private fun objectActions(node: SceneNode) {
@@ -1078,15 +1715,127 @@ class MainActivity : Activity() {
             selectedVertexIndex = 0
             selectedEdgeIndex = 0
             selectedFaceIndex = 0
+            clearMeshComponentSelection()
             openEditor("Transform")
         }, meshEditMode))
         if (meshEditMode) {
             val mesh = node.mesh ?: MeshFactory.create("CUBE").also { node.mesh = it }
             val selectionRow=LinearLayout(this)
-            selectionRow.addView(btn("Vértices", { meshSelectionMode="VERTEX"; openEditor("Transform") },meshSelectionMode=="VERTEX"))
-            selectionRow.addView(btn("Aristas", { meshSelectionMode="EDGE"; openEditor("Transform") },meshSelectionMode=="EDGE"))
-            selectionRow.addView(btn("Caras", { meshSelectionMode="FACE"; openEditor("Transform") },meshSelectionMode=="FACE"))
+            selectionRow.addView(btn("Vértices", {
+                if (meshSelectionMode != "VERTEX") clearMeshComponentSelection()
+                meshSelectionMode = "VERTEX"
+                openEditor("Transform")
+            }, meshSelectionMode == "VERTEX"))
+            selectionRow.addView(btn("Aristas", {
+                if (meshSelectionMode != "EDGE") clearMeshComponentSelection()
+                meshSelectionMode = "EDGE"
+                openEditor("Transform")
+            }, meshSelectionMode == "EDGE"))
+            selectionRow.addView(btn("Caras", {
+                if (meshSelectionMode != "FACE") clearMeshComponentSelection()
+                meshSelectionMode = "FACE"
+                openEditor("Transform")
+            }, meshSelectionMode == "FACE"))
             panel.addView(selectionRow)
+            val multiSelectionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            multiSelectionRow.addView(btn(
+                if (meshMultiSelectEnabled) "● Multi" else "Multi",
+                {
+                    meshMultiSelectEnabled = !meshMultiSelectEnabled
+                    selectedVertexIndices.clear()
+                    selectedEdgeIndices.clear()
+                    selectedFaceIndices.clear()
+                    if (meshMultiSelectEnabled) {
+                        when (meshSelectionMode) {
+                            "VERTEX" -> selectedVertexIndices.add(selectedVertexIndex)
+                            "EDGE" -> selectedEdgeIndices.add(selectedEdgeIndex)
+                            "FACE" -> selectedFaceIndices.add(selectedFaceIndex)
+                        }
+                    }
+                    meshSelectionOverlayView?.invalidate()
+                    openEditor("Transform")
+                }, meshMultiSelectEnabled
+            ), LinearLayout.LayoutParams(0, dp(40), 1f))
+            multiSelectionRow.addView(btn("Todo", { selectAllMeshComponents(mesh) }, true),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            multiSelectionRow.addView(btn("Invertir", { invertMeshComponentSelection(mesh) }),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            multiSelectionRow.addView(btn("Limpiar", { clearMeshComponentSelection(); openEditor("Transform") }),
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            panel.addView(multiSelectionRow)
+
+            if (meshMultiSelectEnabled) {
+                val count = when (meshSelectionMode) {
+                    "VERTEX" -> selectedVertexIndices.size
+                    "EDGE" -> selectedEdgeIndices.size
+                    else -> selectedFaceIndices.size
+                }
+                panel.addView(text("Selección múltiple · " + count + " componentes", 10f, ACCENT, true))
+                when (meshSelectionMode) {
+                    "VERTEX" -> {
+                        val moveRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                        listOf("X", "Y", "Z").forEachIndexed { axis, label ->
+                            moveRow.addView(btn(label + "−", {
+                                recordUndo()
+                                selectedVertexIndices.forEach { index ->
+                                    val point = mesh.positions.getOrNull(index) ?: return@forEach
+                                    when (axis) { 0 -> point.x -= 0.1f; 1 -> point.y -= 0.1f; else -> point.z -= 0.1f }
+                                }
+                                pushSceneToRenderer(); saveAutosave()
+                            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                            moveRow.addView(btn(label + "+", {
+                                recordUndo()
+                                selectedVertexIndices.forEach { index ->
+                                    val point = mesh.positions.getOrNull(index) ?: return@forEach
+                                    when (axis) { 0 -> point.x += 0.1f; 1 -> point.y += 0.1f; else -> point.z += 0.1f }
+                                }
+                                pushSceneToRenderer(); saveAutosave()
+                            }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                        }
+                        panel.addView(moveRow)
+                        panel.addView(btn("Eliminar vértices seleccionados", {
+                            recordUndo()
+                            if (MeshEditing.deleteVertices(mesh, selectedVertexIndices.toSet())) {
+                                selectedVertexIndices.clear()
+                                selectedEdgeIndices.clear()
+                                selectedFaceIndices.clear()
+                                selectedVertexIndex = 0
+                                selectedEdgeIndex = 0
+                                selectedFaceIndex = 0
+                                meshMultiSelectEnabled = false
+                                pushSceneToRenderer(); saveAutosave()
+                                toast("Vértices seleccionados eliminados")
+                                openEditor("Transform")
+                            } else toast("No hay vértices válidos para eliminar.")
+                        }))
+                    }
+                    "EDGE" -> {
+                        panel.addView(btn("Fusionar aristas seleccionadas", {
+                            recordUndo()
+                            if (MeshEditing.mergeEdges(mesh, selectedEdgeIndices.toSet())) {
+                                clearMeshComponentSelection()
+                                selectedEdgeIndex = 0
+                                pushSceneToRenderer(); saveAutosave()
+                                toast("Aristas fusionadas")
+                                openEditor("Transform")
+                            } else toast("No se pudieron fusionar las aristas seleccionadas.")
+                        }))
+                    }
+                    "FACE" -> {
+                        panel.addView(btn("Eliminar caras seleccionadas", {
+                            recordUndo()
+                            if (MeshEditing.deleteTriangles(mesh, selectedFaceIndices.toSet())) {
+                                clearMeshComponentSelection()
+                                selectedFaceIndex = 0
+                                pushSceneToRenderer(); saveAutosave()
+                                toast("Caras seleccionadas eliminadas")
+                                openEditor("Transform")
+                            } else toast("No hay caras válidas para eliminar.")
+                        }))
+                    }
+                }
+            }
+
             if(meshSelectionMode=="VERTEX") {
                 selectedVertexIndex = selectedVertexIndex.coerceIn(0, (mesh.positions.size - 1).coerceAtLeast(0))
                 val vertex = mesh.positions.getOrNull(selectedVertexIndex)
@@ -1096,13 +1845,43 @@ class MainActivity : Activity() {
                     val row = LinearLayout(this)
                     row.addView(btn("◀", { selectedVertexIndex = (selectedVertexIndex - 1).coerceAtLeast(0); openEditor("Transform") }))
                     row.addView(btn("▶", { selectedVertexIndex = (selectedVertexIndex + 1).coerceAtMost(mesh.positions.lastIndex); openEditor("Transform") }))
-                    row.addView(btn("X−", { recordUndo(); vertex.x -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("X+", { recordUndo(); vertex.x += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Y−", { recordUndo(); vertex.y -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Y+", { recordUndo(); vertex.y += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Z−", { recordUndo(); vertex.z -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Z+", { recordUndo(); vertex.z += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
+                    row.addView(btn("X−", { applyVertexSelectionDelta(mesh, 0, -0.1f) }))
+                    row.addView(btn("X+", { applyVertexSelectionDelta(mesh, 0, 0.1f) }))
+                    row.addView(btn("Y−", { applyVertexSelectionDelta(mesh, 1, -0.1f) }))
+                    row.addView(btn("Y+", { applyVertexSelectionDelta(mesh, 1, 0.1f) }))
+                    row.addView(btn("Z−", { applyVertexSelectionDelta(mesh, 2, -0.1f) }))
+                    row.addView(btn("Z+", { applyVertexSelectionDelta(mesh, 2, 0.1f) }))
                     panel.addView(row)
+                    panel.addView(btn(
+                        if (proportionalEditingEnabled) "● Edición proporcional" else "Edición proporcional: OFF",
+                        {
+                            proportionalEditingEnabled = !proportionalEditingEnabled
+                            openEditor("Transform")
+                        },
+                        proportionalEditingEnabled
+                    ))
+                    if (proportionalEditingEnabled) {
+                        panel.addView(text("Radio de influencia · %.2f".format(proportionalRadius), 10f, MUTED))
+                        panel.addView(SeekBar(this).apply {
+                            max = 100
+                            progress = (proportionalRadius * 10f).toInt().coerceIn(1, 100)
+                            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                                override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                                    if (fromUser) proportionalRadius = (value / 10f).coerceAtLeast(0.1f)
+                                }
+                                override fun onStartTrackingTouch(seek: SeekBar?) {}
+                                override fun onStopTrackingTouch(seek: SeekBar?) { openEditor("Transform") }
+                            })
+                        })
+                        panel.addView(btn("Caída: " + proportionalFalloff, {
+                            proportionalFalloff = when (proportionalFalloff) {
+                                "SMOOTH" -> "LINEAR"
+                                "LINEAR" -> "SHARP"
+                                else -> "SMOOTH"
+                            }
+                            openEditor("Transform")
+                        }))
+                    }
                     panel.addView(btn("Eliminar vértice seleccionado", {
                         recordUndo()
                         if(MeshEditing.deleteVertex(mesh,selectedVertexIndex)) {
@@ -1134,7 +1913,49 @@ class MainActivity : Activity() {
                             openEditor("Transform")
                         }
                     },true))
+                    navigation.addView(btn("Dividir", {
+                        recordUndo()
+                        if (MeshEditing.splitEdge(mesh, selectedEdgeIndex)) {
+                            selectedEdgeIndex = 0
+                            selectedFaceIndex = 0
+                            pushSceneToRenderer()
+                            toast("Arista dividida en todas sus caras conectadas")
+                            openEditor("Transform")
+                        } else {
+                            toast("No se pudo dividir la arista seleccionada")
+                        }
+                    }))
                     panel.addView(navigation)
+                    panel.addView(text("Bisel de arista · ancho %.2f".format(meshBevelWidth), 10f, MUTED))
+                    panel.addView(SeekBar(this).apply {
+                        max = 38
+                        progress = ((meshBevelWidth.coerceIn(0.02f, 0.40f) - 0.02f) / 0.38f * 38f).toInt()
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                                if (fromUser) {
+                                    meshBevelWidth = 0.02f + value / 100f
+                                }
+                            }
+                            override fun onStartTrackingTouch(seek: SeekBar?) {}
+                            override fun onStopTrackingTouch(seek: SeekBar?) {
+                                openEditor("Transform")
+                            }
+                        })
+                    })
+                    panel.addView(btn("Aplicar bisel", {
+                        recordUndo()
+                        if (MeshEditing.bevelEdge(mesh, selectedEdgeIndex, meshBevelWidth)) {
+                            selectedEdgeIndex = 0
+                            selectedFaceIndex = 0
+                            pushSceneToRenderer()
+                            saveAutosave()
+                            toast("Bisel aplicado a la arista")
+                            openEditor("Transform")
+                        } else {
+                            toast("El bisel necesita una arista interior con dos caras manifold. Prueba otra arista o reduce el ancho.")
+                        }
+                    }, true))
+                    panel.addView(text("El bisel actual trabaja sobre aristas interiores de dos caras triangulares; los bordes abiertos o zonas no manifold no se biselan.", 9f, MUTED))
                     panel.addView(text("Mover ambos extremos de la arista",10f,MUTED))
                     val moveEdge=LinearLayout(this)
                     listOf("X","Y","Z").forEachIndexed { axis,label ->
@@ -1225,6 +2046,172 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun meshComponentCount(mesh: MeshData): Int = when (meshSelectionMode) {
+        "VERTEX" -> mesh.positions.size
+        "EDGE" -> MeshEditing.uniqueEdges(mesh).size
+        else -> {
+            val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+                else mesh.triangleIndices
+            indices.size / 3
+        }
+    }
+
+    private fun selectAllMeshComponents(mesh: MeshData) {
+        val count = meshComponentCount(mesh)
+        if (count <= 0) {
+            toast("No hay componentes que seleccionar.")
+            return
+        }
+        if (count > 10_000) {
+            toast("Selección masiva limitada a 10 000 componentes para proteger el rendimiento móvil.")
+            return
+        }
+        meshMultiSelectEnabled = true
+        selectedVertexIndices.clear()
+        selectedEdgeIndices.clear()
+        selectedFaceIndices.clear()
+        when (meshSelectionMode) {
+            "VERTEX" -> {
+                selectedVertexIndices.addAll(mesh.positions.indices.toList())
+                selectedVertexIndex = 0
+            }
+            "EDGE" -> {
+                selectedEdgeIndices.addAll(MeshEditing.uniqueEdges(mesh).indices.toList())
+                selectedEdgeIndex = 0
+            }
+            else -> {
+                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList()
+                    else mesh.triangleIndices
+                selectedFaceIndices.addAll(0 until indices.size / 3)
+                selectedFaceIndex = 0
+            }
+        }
+        meshSelectionOverlayView?.invalidate()
+        openEditor("Transform")
+    }
+
+    private fun invertMeshComponentSelection(mesh: MeshData) {
+        val count = meshComponentCount(mesh)
+        if (count > 10_000) {
+            toast("Invertir selección está limitado a 10 000 componentes en esta versión.")
+            return
+        }
+        val active = when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndices
+            "EDGE" -> selectedEdgeIndices
+            else -> selectedFaceIndices
+        }
+        val current = if (meshMultiSelectEnabled) active.toSet() else {
+            when (meshSelectionMode) {
+                "VERTEX" -> setOf(selectedVertexIndex)
+                "EDGE" -> setOf(selectedEdgeIndex)
+                else -> setOf(selectedFaceIndex)
+            }
+        }
+        val inverse = (0 until count).filterNot { it in current }
+        selectedVertexIndices.clear()
+        selectedEdgeIndices.clear()
+        selectedFaceIndices.clear()
+        when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndices.addAll(inverse)
+            "EDGE" -> selectedEdgeIndices.addAll(inverse)
+            else -> selectedFaceIndices.addAll(inverse)
+        }
+        meshMultiSelectEnabled = true
+        when (meshSelectionMode) {
+            "VERTEX" -> selectedVertexIndex = inverse.firstOrNull() ?: 0
+            "EDGE" -> selectedEdgeIndex = inverse.firstOrNull() ?: 0
+            else -> selectedFaceIndex = inverse.firstOrNull() ?: 0
+        }
+        meshSelectionOverlayView?.invalidate()
+        openEditor("Transform")
+    }
+
+    private fun clearMeshComponentSelection() {
+        meshMultiSelectEnabled = false
+        selectedVertexIndices.clear()
+        selectedEdgeIndices.clear()
+        selectedFaceIndices.clear()
+        meshSelectionOverlayView?.invalidate()
+    }
+
+    private fun recordMeshComponentSelection(mode: String, index: Int) {
+        val selection = when (mode) {
+            "VERTEX" -> selectedVertexIndices
+            "EDGE" -> selectedEdgeIndices
+            else -> selectedFaceIndices
+        }
+        if (meshMultiSelectEnabled) {
+            if (!selection.add(index)) selection.remove(index)
+        } else {
+            selection.clear()
+            selection.add(index)
+        }
+        meshSelectionOverlayView?.invalidate()
+    }
+
+    private fun meshSelectionGlyphs(): List<MeshSelectionGlyph> {
+        if (!meshEditMode || !::renderer.isInitialized || !::glView.isInitialized) return emptyList()
+        val node = selectedNode() ?: return emptyList()
+        val mesh = node.mesh ?: return emptyList()
+        val width = glView.width.toFloat()
+        val height = glView.height.toFloat()
+        if (width <= 0f || height <= 0f) return emptyList()
+
+        val matrix = transformMatrix(worldTransform(node))
+        fun projectVertex(index: Int): Pair<Float, Float>? {
+            val point = mesh.positions.getOrNull(index) ?: return null
+            val world = FloatArray(4)
+            Matrix.multiplyMV(world, 0, matrix, 0,
+                floatArrayOf(point.x, point.y, point.z, 1f), 0)
+            val w = world[3]
+            if (!w.isFinite() || kotlin.math.abs(w) < 0.00001f) return null
+            return renderer.projectPoint(
+                Transform(position = Vec3(world[0] / w, world[1] / w, world[2] / w)),
+                width, height
+            )
+        }
+
+        return when (meshSelectionMode) {
+            "VERTEX" -> {
+                val selected = if (meshMultiSelectEnabled) selectedVertexIndices
+                    else setOf(selectedVertexIndex)
+                selected.mapNotNull { index ->
+                    projectVertex(index)?.let { MeshSelectionGlyph("VERTEX", listOf(it)) }
+                }
+            }
+            "EDGE" -> {
+                val edges = MeshEditing.uniqueEdges(mesh)
+                val selected = if (meshMultiSelectEnabled) selectedEdgeIndices
+                    else setOf(selectedEdgeIndex)
+                selected.mapNotNull { index ->
+                    val edge = edges.getOrNull(index) ?: return@mapNotNull null
+                    val a = projectVertex(edge.first) ?: return@mapNotNull null
+                    val b = projectVertex(edge.second) ?: return@mapNotNull null
+                    MeshSelectionGlyph("EDGE", listOf(a, b))
+                }
+            }
+            else -> {
+                val indices = if (mesh.triangleIndices.isEmpty())
+                    mesh.positions.indices.toList() else mesh.triangleIndices
+                val faceCount = indices.size / 3
+                val selected = if (meshMultiSelectEnabled) selectedFaceIndices
+                    else setOf(selectedFaceIndex)
+                selected.mapNotNull { face ->
+                    if (face !in 0 until faceCount) return@mapNotNull null
+                    val offset = face * 3
+                    val points = listOf(
+                        projectVertex(indices[offset]),
+                        projectVertex(indices[offset + 1]),
+                        projectVertex(indices[offset + 2])
+                    )
+                    if (points.any { it == null }) null
+                    else MeshSelectionGlyph("FACE", points.filterNotNull())
+                }
+            }
+        }
+    }
+
     private fun hasSharedIndexedEdges(mesh: MeshData, maxVertices: Int = 90_000): Boolean {
         val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
         if (indices.size < 6 || indices.size % 3 != 0) return false
@@ -1308,6 +2295,40 @@ class MainActivity : Activity() {
         panel.addView(row)
     }
 
+    private fun applyVertexSelectionDelta(mesh: MeshData, axis: Int, amount: Float) {
+        val indices = if (meshMultiSelectEnabled) selectedVertexIndices.toSet() else setOf(selectedVertexIndex)
+        if (indices.isEmpty()) {
+            toast("Selecciona al menos un vértice.")
+            return
+        }
+        recordUndo()
+        val delta = when (axis) {
+            0 -> Vec3(amount, 0f, 0f)
+            1 -> Vec3(0f, amount, 0f)
+            else -> Vec3(0f, 0f, amount)
+        }
+        val changed = if (proportionalEditingEnabled) {
+            MeshEditing.proportionalTranslate(mesh, indices, delta, proportionalRadius, proportionalFalloff)
+        } else {
+            var any = false
+            indices.forEach { index ->
+                val point = mesh.positions.getOrNull(index) ?: return@forEach
+                point.x += delta.x
+                point.y += delta.y
+                point.z += delta.z
+                any = true
+            }
+            if (any) MeshEditing.recalculateNormals(mesh)
+            any
+        }
+        if (changed) {
+            pushSceneToRenderer()
+            saveAutosave()
+            meshSelectionOverlayView?.invalidate()
+            openEditor("Transform")
+        } else toast("No se pudo mover la selección.")
+    }
+
     private fun transformDialog(node: SceneNode) {
         val values = listOf(node.transform.position.x,node.transform.position.y,node.transform.position.z,
             node.transform.rotationEuler.x,node.transform.rotationEuler.y,node.transform.rotationEuler.z,
@@ -1330,6 +2351,240 @@ class MainActivity : Activity() {
                 node.transform.scale = Vec3(v[6].coerceAtLeast(0.01f),v[7].coerceAtLeast(0.01f),v[8].coerceAtLeast(0.01f))
                 pushSceneToRenderer(); openEditor("Transform")
             }.show()
+    }
+
+    private fun uvPanel() {
+        val node = selectedNode() ?: run {
+            section("Editor UV", "Selecciona un objeto con malla")
+            return
+        }
+        val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            .also { node.mesh = it }
+        section("Editor UV · Canal UV0", node.name)
+        panel.addView(text(
+            "Edita las coordenadas UV o trabaja con islas completas. Las costuras se reconocen donde cambia la continuidad UV.",
+            10f, MUTED
+        ))
+        val hasCompleteUv = mesh.texCoords0.size == mesh.positions.size && mesh.positions.isNotEmpty()
+        if (!hasCompleteUv) {
+            panel.addView(text("Este objeto aún no tiene un canal UV0 completo. Genera una proyección para comenzar.", 11f, ACCENT, true))
+        } else {
+            val faceCount = (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3
+            val islands = UvEditing.islands(mesh)
+            selectedUvIslandIndex = selectedUvIslandIndex.coerceIn(0, (islands.size - 1).coerceAtLeast(0))
+            val selectedIsland = islands.getOrNull(selectedUvIslandIndex)
+            selectedUvIndex = selectedUvIndex.coerceIn(0, mesh.texCoords0.lastIndex)
+            panel.addView(text(
+                "UV0 · " + mesh.texCoords0.size + " puntos · " + faceCount + " caras · " + islands.size + " islas",
+                10f, MUTED
+            ))
+
+            val modeRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            modeRow.addView(btn("Puntos", {
+                uvSelectionMode = "POINT"
+                openEditor("UV")
+            }, uvSelectionMode == "POINT"), LinearLayout.LayoutParams(0, dp(40), 1f))
+            modeRow.addView(btn("Islas", {
+                uvSelectionMode = "ISLAND"
+                openEditor("UV")
+            }, uvSelectionMode == "ISLAND"), LinearLayout.LayoutParams(0, dp(40), 1f))
+            panel.addView(modeRow)
+
+            if (uvSelectionMode == "ISLAND") {
+                section("Islas UV", "Selecciona una isla para transformarla")
+                islands.take(32).forEachIndexed { index, island ->
+                    panel.addView(btn(
+                        (if (index == selectedUvIslandIndex) "● " else "") +
+                            "Isla " + (index + 1) + " · " + island.faceIndices.size + " caras",
+                        {
+                            selectedUvIslandIndex = index
+                            selectedUvIndex = island.vertexIndices.minOrNull() ?: selectedUvIndex
+                            openEditor("UV")
+                        },
+                        index == selectedUvIslandIndex
+                    ))
+                }
+                if (islands.size > 32) {
+                    panel.addView(text("Se muestran las primeras 32 islas. El análisis incluye las " + islands.size + ".", 9f, MUTED))
+                }
+                selectedIsland?.let { island ->
+                    panel.addView(text(
+                        "Isla " + (selectedUvIslandIndex + 1) + " · " + island.vertexIndices.size +
+                            " vértices · " + island.faceIndices.size + " caras",
+                        10f, ACCENT, true
+                    ))
+                    if (island.sharedVertexIndices.isNotEmpty()) {
+                        panel.addView(text(
+                            "Esta isla comparte " + island.sharedVertexIndices.size +
+                                " índices con otras islas. Sus transformaciones individuales están bloqueadas para evitar alterar ambas.",
+                            9f, 0xffffc477.toInt()
+                        ))
+                    } else {
+                        panel.addView(text("Arrastra dentro del mapa UV para mover la isla seleccionada.", 9f, MUTED))
+                        val transformRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                        transformRow.addView(btn("− Escala", {
+                            recordUndo()
+                            if (UvEditing.scale(mesh, island, 0.9f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        transformRow.addView(btn("+ Escala", {
+                            recordUndo()
+                            if (UvEditing.scale(mesh, island, 1.1f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        panel.addView(transformRow)
+                        val rotateRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                        rotateRow.addView(btn("−15°", {
+                            recordUndo()
+                            if (UvEditing.rotate(mesh, island, -15f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        rotateRow.addView(btn("+15°", {
+                            recordUndo()
+                            if (UvEditing.rotate(mesh, island, 15f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        panel.addView(rotateRow)
+                    }
+                }
+            }
+
+            val map = UvMapEditorView(
+                this,
+                mesh,
+                { selectedUvIndex },
+                { recordUndo() },
+                { index -> selectedUvIndex = index },
+                { pushSceneToRenderer() },
+                {
+                    pushSceneToRenderer()
+                    saveAutosave()
+                    openEditor("UV")
+                },
+                { uvSelectionMode },
+                { islands.getOrNull(selectedUvIslandIndex) },
+                { deltaU, deltaV ->
+                    islands.getOrNull(selectedUvIslandIndex)?.let { island ->
+                        if (island.sharedVertexIndices.isEmpty()) {
+                            val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
+                            if (points.isNotEmpty()) {
+                                val minU = points.minOf { it.x }
+                                val maxU = points.maxOf { it.x }
+                                val minV = points.minOf { it.y }
+                                val maxV = points.maxOf { it.y }
+                                val safeU = deltaU.coerceIn(-minU, 1f - maxU)
+                                val safeV = deltaV.coerceIn(-minV, 1f - maxV)
+                                if (UvEditing.translate(mesh, island, safeU, safeV)) pushSceneToRenderer()
+                            }
+                        }
+                    }
+                }
+            )
+            panel.addView(map, LinearLayout.LayoutParams(-1, dp(260)))
+            if (uvSelectionMode == "ISLAND") {
+                panel.addView(btn("Empaquetar islas en cuadrícula", {
+                    recordUndo()
+                    if (UvEditing.packGrid(mesh, 0.025f)) {
+                        selectedUvIslandIndex = 0
+                        pushSceneToRenderer()
+                        saveAutosave()
+                        openEditor("UV")
+                        toast("Islas empaquetadas en celdas UV")
+                    } else {
+                        toast("No se pudieron empaquetar las islas. Comprueba que no compartan índices de vértices.")
+                    }
+                }, true))
+                panel.addView(text("El empaquetado actual usa una cuadrícula uniforme; no optimiza rotación ni densidad de texeles como Blender.", 9f, MUTED))
+            }
+        }
+
+        section("Proyección", "Genera UV0 desde los ejes del modelo")
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("XY", "XZ", "YZ").forEachIndexed { index, label ->
+            row.addView(btn(label, {
+                val axes = when (index) {
+                    1 -> 0 to 2
+                    2 -> 1 to 2
+                    else -> 0 to 1
+                }
+                recordUndo()
+                generatePlanarUv(mesh, axes.first, axes.second)
+                selectedUvIndex = 0
+                uvSelectionMode = "POINT"
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("UV")
+                toast("Proyección UV " + label + " generada")
+            }), LinearLayout.LayoutParams(0, dp(42), 1f))
+        }
+        panel.addView(row)
+        panel.addView(btn("Proyección cúbica", {
+            recordUndo()
+            if (UvEditing.generateBoxProjection(mesh) && UvEditing.packGrid(mesh, 0.025f)) {
+                selectedUvIndex = 0
+                selectedUvIslandIndex = 0
+                uvSelectionMode = "ISLAND"
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("UV")
+            } else {
+                toast("No se pudo generar la proyección cúbica para esta malla.")
+            }
+        }))
+        panel.addView(btn("Ajustar UV al espacio 0–1", {
+            if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) {
+                toast("Genera primero una proyección UV.")
+            } else {
+                recordUndo()
+                fitUvToTile(mesh)
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("UV")
+            }
+        }))
+    }
+
+    private fun generatePlanarUv(mesh: MeshData, uAxis: Int, vAxis: Int) {
+        if (mesh.positions.isEmpty()) return
+        fun component(point: Vec3, axis: Int): Float = when (axis) {
+            0 -> point.x
+            2 -> point.z
+            else -> point.y
+        }
+        val minU = mesh.positions.minOf { component(it, uAxis) }
+        val maxU = mesh.positions.maxOf { component(it, uAxis) }
+        val minV = mesh.positions.minOf { component(it, vAxis) }
+        val maxV = mesh.positions.maxOf { component(it, vAxis) }
+        val rangeU = (maxU - minU).coerceAtLeast(0.00001f)
+        val rangeV = (maxV - minV).coerceAtLeast(0.00001f)
+        mesh.texCoords0.clear()
+        mesh.positions.forEach { point ->
+            mesh.texCoords0.add(Vec2(
+                0.02f + ((component(point, uAxis) - minU) / rangeU) * 0.96f,
+                0.02f + ((component(point, vAxis) - minV) / rangeV) * 0.96f
+            ))
+        }
+    }
+
+    private fun fitUvToTile(mesh: MeshData) {
+        if (mesh.texCoords0.isEmpty()) return
+        val minU = mesh.texCoords0.minOf { it.x }
+        val maxU = mesh.texCoords0.maxOf { it.x }
+        val minV = mesh.texCoords0.minOf { it.y }
+        val maxV = mesh.texCoords0.maxOf { it.y }
+        val rangeU = (maxU - minU).coerceAtLeast(0.00001f)
+        val rangeV = (maxV - minV).coerceAtLeast(0.00001f)
+        val factor = minOf(0.96f / rangeU, 0.96f / rangeV)
+        val centerU = (minU + maxU) * 0.5f
+        val centerV = (minV + maxV) * 0.5f
+        mesh.texCoords0.forEach { uv ->
+            uv.x = 0.5f + (uv.x - centerU) * factor
+            uv.y = 0.5f + (uv.y - centerV) * factor
+        }
     }
 
     private fun materialsPanel() {
@@ -1397,16 +2652,211 @@ class MainActivity : Activity() {
         panel.addView(text(if(status.isBlank()) "Sin mapas de textura asignados." else "Mapas: " + status,10f,MUTED))
     }
 
+    private fun modifierLabel(type: String): String = when (type) {
+        "SUBDIVISION" -> "Subdivisión uniforme"
+        "LOOP_SUBDIVISION" -> "Subdivisión Loop"
+        "SMOOTH" -> "Suavizado Laplaciano"
+        "MIRROR" -> "Espejo"
+        else -> type
+    }
+
+    private fun modifiersPanel() {
+        val node = selectedNode() ?: run { section("Modificadores", "Selecciona un objeto"); return }
+        val baseMesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+        section("Pila de modificadores", node.name)
+        panel.addView(text("La pila se evalúa sobre una copia. La malla original se conserva hasta que pulses Aplicar pila.", 10f, MUTED))
+
+        fun addModifier(type: String, name: String, strength: Float = 0.35f) {
+            if (node.modifiers.size >= 12) { toast("La pila admite hasta 12 modificadores."); return }
+            recordUndo()
+            val count = node.modifiers.count { it.type == type } + 1
+            node.modifiers.add(MeshModifier(type, name + " " + count, true, 1, strength))
+            modifierPreviewCache.remove(node.id)
+            pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+        }
+
+        val row1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row1.addView(btn("+ Subdivisión", { addModifier("SUBDIVISION", "Subdivisión") }, true),
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        row1.addView(btn("+ Loop", { addModifier("LOOP_SUBDIVISION", "Loop") }),
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+        panel.addView(row1)
+        val row2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row2.addView(btn("+ Suavizado", { addModifier("SMOOTH", "Suavizado", 0.25f) }),
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        row2.addView(btn("+ Espejo", { addModifier("MIRROR", "Espejo") }),
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+        panel.addView(row2)
+
+        val preview = meshWithModifierPreview(node, baseMesh)
+        panel.addView(text(
+            when {
+                node.modifiers.none { it.enabled } -> "Vista previa desactivada · malla base"
+                preview.second -> "Vista previa activa · " + preview.first.positions.size + " vértices"
+                else -> "No se pudo evaluar la pila · revisa la topología o el límite de geometría"
+            },
+            10f,
+            if (node.modifiers.none { it.enabled } || preview.second) ACCENT else 0xffffbb78.toInt(),
+            true
+        ))
+        if (node.modifiers.isEmpty()) {
+            panel.addView(text("Añade subdivisión, suavizado o espejo. Puedes cambiar el orden y los parámetros sin alterar la geometría fuente.", 10f, MUTED))
+            return
+        }
+
+        node.modifiers.toList().forEachIndexed { index, modifier ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                setBackgroundColor(if (modifier.enabled) SURFACE_2 else SURFACE)
+            }
+            val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            heading.addView(text((index + 1).toString() + ". " + modifier.name, 11f, if (modifier.enabled) TEXT else MUTED, true),
+                LinearLayout.LayoutParams(0, dp(34), 1f))
+            heading.addView(btn(if (modifier.enabled) "ON" else "OFF", {
+                recordUndo(); modifier.enabled = !modifier.enabled
+                modifierPreviewCache.remove(node.id)
+                pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+            }, modifier.enabled))
+            heading.addView(btn("↑", {
+                if (index > 0) {
+                    recordUndo()
+                    val item = node.modifiers.removeAt(index)
+                    node.modifiers.add(index - 1, item)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }
+            }, index > 0))
+            heading.addView(btn("↓", {
+                if (index < node.modifiers.lastIndex) {
+                    recordUndo()
+                    val item = node.modifiers.removeAt(index)
+                    node.modifiers.add(index + 1, item)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }
+            }, index < node.modifiers.lastIndex))
+            heading.addView(btn("×", {
+                recordUndo(); node.modifiers.removeAt(index)
+                modifierPreviewCache.remove(node.id)
+                pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+            }))
+            card.addView(heading)
+            card.addView(text(modifierLabel(modifier.type), 9f, ACCENT, true))
+
+            if (modifier.type == "MIRROR") {
+                val mirrorRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                mirrorRow.addView(btn("Eje " + modifier.axis, {
+                    recordUndo()
+                    modifier.axis = when (modifier.axis) { "X" -> "Y"; "Y" -> "Z"; else -> "X" }
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                mirrorRow.addView(btn(if (modifier.mergeCenter) "Soldar centro: ON" else "Soldar centro: OFF", {
+                    recordUndo(); modifier.mergeCenter = !modifier.mergeCenter
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }, modifier.mergeCenter), LinearLayout.LayoutParams(0, dp(38), 1f))
+                card.addView(mirrorRow)
+            } else {
+                val iterations = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                iterations.addView(btn("− Nivel", {
+                    recordUndo(); modifier.iterations = (modifier.iterations - 1).coerceAtLeast(1)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }))
+                iterations.addView(text("Nivel " + modifier.iterations, 10f, TEXT).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(0, dp(38), 1f))
+                iterations.addView(btn("+ Nivel", {
+                    recordUndo(); modifier.iterations = (modifier.iterations + 1).coerceAtMost(2)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }))
+                card.addView(iterations)
+            }
+            if (modifier.type == "SMOOTH") {
+                card.addView(text("Fuerza %.2f".format(modifier.strength), 9f, MUTED))
+                card.addView(SeekBar(this).apply {
+                    max = 100
+                    progress = (modifier.strength * 100f).toInt().coerceIn(1, 100)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) {
+                                modifier.strength = (value / 100f).coerceIn(0.01f, 1f)
+                                modifierPreviewCache.remove(node.id)
+                                pushSceneToRenderer()
+                            }
+                        }
+                        override fun onStartTrackingTouch(seek: SeekBar?) { recordUndo() }
+                        override fun onStopTrackingTouch(seek: SeekBar?) { saveAutosave(); openEditor("Modifiers") }
+                    })
+                })
+            }
+            panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        }
+
+        panel.addView(btn("Aplicar pila a la malla", {
+            val evaluated = MeshModifierStack.evaluate(baseMesh, node.modifiers)
+            if (evaluated == null) toast("No se pudo aplicar la pila. Revisa los límites de geometría y la topología.")
+            else {
+                recordUndo()
+                node.mesh = evaluated
+                node.modifiers.clear()
+                modifierPreviewCache.remove(node.id)
+                pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                toast("Modificadores aplicados a la geometría")
+            }
+        }, true))
+    }
+
+    private fun modifierInputSignature(node: SceneNode, mesh: MeshData): Long {
+        var hash = 1469598103934665603L
+        fun add(value: Long) { hash = (hash xor value) * 1099511628211L }
+        add(mesh.positions.hashCode().toLong())
+        add(mesh.triangleIndices.hashCode().toLong())
+        add(mesh.texCoords0.hashCode().toLong())
+        add(mesh.normals.hashCode().toLong())
+        add(mesh.tangents0.hashCode().toLong())
+        add(mesh.joints0.hashCode().toLong())
+        add(mesh.weights0.hashCode().toLong())
+        node.modifiers.forEach { modifier ->
+            add(modifier.type.hashCode().toLong())
+            add(if (modifier.enabled) 1L else 0L)
+            add(modifier.iterations.toLong())
+            add(modifier.strength.toBits().toLong())
+            add(modifier.axis.hashCode().toLong())
+            add(if (modifier.mergeCenter) 1L else 0L)
+        }
+        return hash
+    }
+
+    private fun meshWithModifierPreview(node: SceneNode, baseMesh: MeshData): Pair<MeshData, Boolean> {
+        if (node.modifiers.none { it.enabled }) {
+            modifierPreviewCache.remove(node.id)
+            return baseMesh to true
+        }
+        val signature = modifierInputSignature(node, baseMesh)
+        val cached = modifierPreviewCache[node.id]
+        val result = if (cached != null && cached.signature == signature) cached.evaluatedMesh
+        else MeshModifierStack.evaluate(baseMesh, node.modifiers).also { evaluated ->
+            modifierPreviewCache[node.id] = ModifierPreviewCacheEntry(signature, evaluated)
+        }
+        return (result ?: baseMesh) to (result != null)
+    }
+
     private fun animationPanel() {
         val node = selectedNode()
         val clip = activeClip()
-        section("Timeline de animación", "Clips, reproducción y keyframes de transformación")
+        section("Animación", "Dope Sheet · pistas y fotogramas clave")
         val controls = LinearLayout(this)
-        controls.addView(btn(if (playing) "Ⅱ Pausa" else "▶ Play", { togglePlayback() }, true))
-        controls.addView(btn("+ Keyframe", { addKeyframe() }))
-        controls.addView(btn("Nuevo clip", {
+        controls.addView(btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }, true))
+        controls.addView(btn("◆ Key", { addKeyframe() }))
+        controls.addView(btn("Duración", { editClipDuration(clip) }))
+        controls.addView(btn("+5 s", { extendClipDuration(clip, 5f) }))
+        controls.addView(btn("+ Clip", {
             recordUndo()
             project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
+            currentTime = 0f
             openEditor("Animation")
         }))
         panel.addView(controls)
@@ -1427,10 +2877,121 @@ class MainActivity : Activity() {
             })
         }
         panel.addView(timelineSeek)
-        panel.addView(text("Clip: " + clip.name + "  ·  Pistas: " + clip.tracks.size +
-            "  ·  Keyframes: " + clip.tracks.sumOf { it.keys.size },10f,MUTED))
-        if (node != null) panel.addView(text("Seleccionado: " + node.name,10f,MUTED))
-        panel.addView(text("Interpolación lineal activa. Curvas Bézier y edición por canales quedan para la próxima etapa.",10f,MUTED))
+        panel.addView(text("Clip: " + clip.name + "  ·  " + clip.tracks.size + " pistas  ·  " +
+            clip.tracks.sumOf { it.keys.size } + " keyframes",10f,MUTED))
+        if (node != null) panel.addView(text("Objeto activo: " + node.name,10f,MUTED))
+        val graphTrack = node?.let { activeNode -> clip.tracks.firstOrNull { it.nodeId == activeNode.id } }
+            ?: clip.tracks.firstOrNull()
+        section("Graph Editor", "Canales de transformación · arrastra los puntos para cambiar tiempo y valor")
+        if (graphTrack != null && graphTrack.keys.isNotEmpty()) {
+            val propertyControls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("Posición", "Rotación", "Escala").forEachIndexed { index, label ->
+                propertyControls.addView(btn(label, {
+                    graphProperty = index
+                    openEditor("Animation")
+                }, graphProperty == index), LinearLayout.LayoutParams(0, dp(38), 1f))
+            }
+            panel.addView(propertyControls)
+            val axisControls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("X", "Y", "Z").forEachIndexed { index, label ->
+                axisControls.addView(btn(label, {
+                    graphAxis = index
+                    openEditor("Animation")
+                }, graphAxis == index), LinearLayout.LayoutParams(0, dp(36), 1f))
+            }
+            panel.addView(axisControls)
+            val curveEditor = AnimationCurveEditorView(this, clip, graphTrack, graphProperty, graphAxis) { event ->
+                when (event) {
+                    "start" -> recordUndo()
+                    "end" -> {
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                        saveAutosave()
+                    }
+                }
+            }
+            panel.addView(curveEditor, LinearLayout.LayoutParams(-1, dp(214)))
+        } else {
+            panel.addView(text("Crea un keyframe en el objeto seleccionado para empezar a editar su curva.", 10f, MUTED))
+        }
+        clip.tracks.forEach { track ->
+            val target = project.scene.nodes.firstOrNull { it.id == track.nodeId } ?: return@forEach
+            section(target.name, "Transformación · " + track.keys.size + " claves")
+            track.keys.sortedBy { it.time }.forEach { key ->
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(text("◆  %.2f s".format(key.time),11f,ACCENT,true),
+                    LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(btn("Ir", {
+                    currentTime=key.time
+                    TimelineEvaluator.apply(clip,currentTime,project.scene)
+                    updateTimelineUi(); pushSceneToRenderer()
+                }))
+                row.addView(btn(when(key.interpolation) { "LINEAR" -> "Lin"; "BEZIER" -> "Béz"; else -> "Const" }, {
+                    recordUndo()
+                    key.interpolation = when (key.interpolation) {
+                        "LINEAR" -> "BEZIER"
+                        "BEZIER" -> "CONSTANT"
+                        else -> "LINEAR"
+                    }
+                    openEditor("Animation")
+                }))
+                row.addView(btn("−", { moveKeyframe(track,key,-0.1f,clip) }))
+                row.addView(btn("+", { moveKeyframe(track,key,0.1f,clip) }))
+                row.addView(btn("×", { deleteKeyframe(track,key) }))
+                panel.addView(row)
+            }
+        }
+        panel.addView(text("El Graph Editor permite editar posición, rotación y escala en X/Y/Z. Los tiradores Bézier independientes y la selección por rango aún están pendientes.",10f,MUTED))
+    }
+
+    private fun extendClipDuration(clip: AnimationClip, seconds: Float) {
+        recordUndo()
+        clip.duration = (clip.duration + seconds).coerceAtMost(86400f)
+        updateTimelineUi()
+        openEditor("Animation")
+        toast("Duración ampliada a %.1f s".format(clip.duration))
+    }
+
+    private fun editClipDuration(clip: AnimationClip) {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(clip.duration.toString())
+            hint = "Duración en segundos"
+        }
+        AlertDialog.Builder(this).setTitle("Duración del clip").setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar") { _, _ ->
+                val duration = input.text.toString().toFloatOrNull()
+                if (duration == null || duration <= 0f) toast("Introduce una duración mayor que cero")
+                else {
+                    recordUndo()
+                    clip.duration = duration.coerceAtMost(86400f)
+                    currentTime = currentTime.coerceAtMost(clip.duration)
+                    updateTimelineUi()
+                    openEditor("Animation")
+                }
+            }.show()
+    }
+
+    private fun moveKeyframe(track: AnimationTrack, key: TransformKeyframe, delta: Float, clip: AnimationClip) {
+        val nextTime = (key.time + delta).coerceIn(0f, clip.duration)
+        if (track.keys.any { it !== key && kotlin.math.abs(it.time - nextTime) < 0.001f }) {
+            toast("Ya existe un keyframe en ese tiempo")
+            return
+        }
+        recordUndo()
+        val index = track.keys.indexOf(key)
+        if (index >= 0) track.keys[index] = key.copy(time = nextTime)
+        track.keys.sortBy { it.time }
+        openEditor("Animation")
+    }
+
+    private fun deleteKeyframe(track: AnimationTrack, key: TransformKeyframe) {
+        recordUndo()
+        track.keys.remove(key)
+        if (track.keys.isEmpty()) activeClip().tracks.remove(track)
+        openEditor("Animation")
     }
 
     private fun physicsPanel() {
@@ -2255,9 +3816,12 @@ class MainActivity : Activity() {
         if (!::renderer.isInitialized) return
         renderer.lights=project.lights.map { it.copy(position=it.position.copy(),color=it.color.copy()) }
         renderer.effects=project.effects.copy()
+        val activeNodeIds = project.scene.nodes.map { it.id }.toSet()
+        modifierPreviewCache.keys.retainAll(activeNodeIds)
         renderer.items=project.scene.nodes.map { node ->
-            val sourceMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
+            val baseMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
                 else MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            val sourceMesh = meshWithModifierPreview(node, baseMesh).first
             val transform = worldTransform(node)
             val rig = project.rigs.firstOrNull { it.boundMeshId == node.id || node.id in it.boundMeshIds }
             val mesh = if (rig != null) deformMeshForRig(sourceMesh, rig, transform) else sourceMesh
@@ -2338,7 +3902,7 @@ class MainActivity : Activity() {
                 transform.scale.copy(),node.material.baseColor.copy(),node.material.emissiveColor.copy(),
                 node.material.roughness,node.material.metallic,node.material.baseColorAlpha,
                 node.material.alphaMode,node.material.alphaCutoff,node.id==selectedId,
-                project.effects.wireframe,project.effects.outlines)
+                project.effects.wireframe,project.effects.outlines,viewportDisplayMode)
         }
         if (::viewportInfo.isInitialized) viewportInfo.text = (selectedNode()?.name ?: "Sin selección") + "  ·  " + project.scene.nodes.size + " objetos"
         requestViewportRender()
@@ -2466,7 +4030,7 @@ class MainActivity : Activity() {
     }
 
     private fun resolveExternalAsset(path: String): ByteArray? {
-        val normalized = Uri.decode(path).replace('\\\\', '/').removePrefix("./").trimStart('/')
+        val normalized = Uri.decode(path).replace('\\', '/').removePrefix("./").trimStart('/')
         return externalAssets[normalized]
             ?: externalAssets[normalized.lowercase()]
             ?: externalAssets[normalized.substringAfterLast('/')]
@@ -3271,21 +4835,25 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             if(intensity>=0) GLES20.glUniform1fv(intensity,lightCount,intensities,0)
             if(type>=0) GLES20.glUniform1fv(type,lightCount,types,0)
         }
-        uniform1("uFogEnabled",if(effects.fog) 1f else 0f)
+        val finalPreview = item.displayMode == "RENDERED"
+        uniform1("uFogEnabled",if(finalPreview && effects.fog) 1f else 0f)
         uniform1("uFogDensity",0.035f)
         uniform3("uFogColor",Vec3(0.10f,0.12f,0.15f))
-        uniform1("uVignetteEnabled",if(effects.vignette) 1f else 0f)
+        uniform1("uVignetteEnabled",if(finalPreview && effects.vignette) 1f else 0f)
         uniform1("uVignetteStrength",0.55f)
-        bindMap(program,"uTexture","uUseTexture",item.textureUri,0)
-        bindMap(program,"uNormalTexture","uUseNormalTexture",item.normalTextureUri,1)
-        bindMap(program,"uMetallicRoughnessTexture","uUseMetallicRoughnessTexture",item.metallicRoughnessTextureUri,2)
-        bindMap(program,"uOcclusionTexture","uUseOcclusionTexture",item.occlusionTextureUri,3)
-        bindMap(program,"uEmissiveTexture","uUseEmissiveTexture",item.emissiveTextureUri,4)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,item.vertices.size/3)
+        val useMaterialMaps = item.displayMode == "MATERIAL" || item.displayMode == "RENDERED"
+        bindMap(program,"uTexture","uUseTexture",if(useMaterialMaps) item.textureUri else null,0)
+        bindMap(program,"uNormalTexture","uUseNormalTexture",if(useMaterialMaps) item.normalTextureUri else null,1)
+        bindMap(program,"uMetallicRoughnessTexture","uUseMetallicRoughnessTexture",if(useMaterialMaps) item.metallicRoughnessTextureUri else null,2)
+        bindMap(program,"uOcclusionTexture","uUseOcclusionTexture",if(useMaterialMaps) item.occlusionTextureUri else null,3)
+        bindMap(program,"uEmissiveTexture","uUseEmissiveTexture",if(useMaterialMaps) item.emissiveTextureUri else null,4)
+        if(item.displayMode != "WIREFRAME") {
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,item.vertices.size/3)
+        }
         for(location in intArrayOf(aPosition,aNormal,aTangent,aUv)) if(location>=0) GLES20.glDisableVertexAttribArray(location)
         for(unit in 0..4) { GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0) }
-        if(item.wireframe || (item.selected && item.outlines)) {
-            val colorLine=if(item.selected) floatArrayOf(1f,0.58f,0.16f,1f) else floatArrayOf(0.05f,0.06f,0.08f,0.8f)
+        if(item.wireframe || item.displayMode == "WIREFRAME" || (item.selected && item.outlines)) {
+            val colorLine=if(item.selected) floatArrayOf(1f,0.58f,0.16f,1f) else floatArrayOf(0.55f,0.62f,0.72f,0.95f)
             drawLines(item.id,item.wireVertices,model,colorLine)
         }
     }

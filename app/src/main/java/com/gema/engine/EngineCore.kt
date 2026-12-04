@@ -67,6 +67,16 @@ data class PhysicsBody(
     var friction: Float = 0.45f
 )
 
+data class MeshModifier(
+    var type: String = "SUBDIVISION",
+    var name: String = "Subdivisión",
+    var enabled: Boolean = true,
+    var iterations: Int = 1,
+    var strength: Float = 0.35f,
+    var axis: String = "X",
+    var mergeCenter: Boolean = true
+)
+
 data class SceneNode(
     var id: String,
     var name: String,
@@ -74,10 +84,11 @@ data class SceneNode(
     var mesh: MeshData? = null,
     var material: MaterialData = MaterialData(),
     var physics: PhysicsBody? = null,
-    var parentId: String? = null
+    var parentId: String? = null,
+    val modifiers: MutableList<MeshModifier> = mutableListOf()
 )
 
-data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3)
+data class TransformKeyframe(var time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3, var interpolation: String = "LINEAR")
 
 data class AnimationTrack(
     val nodeId: String,
@@ -140,6 +151,20 @@ object GmeCodec {
                     .put("colliderRadius",body.colliderRadius.toDouble())
                     .put("friction",body.friction.toDouble()))
             }
+            if (node.modifiers.isNotEmpty()) {
+                val modifiers = JSONArray()
+                node.modifiers.forEach { modifier ->
+                    modifiers.put(JSONObject()
+                        .put("type", modifier.type)
+                        .put("name", modifier.name)
+                        .put("enabled", modifier.enabled)
+                        .put("iterations", modifier.iterations)
+                        .put("strength", modifier.strength.toDouble())
+                        .put("axis", modifier.axis)
+                        .put("mergeCenter", modifier.mergeCenter))
+                }
+                item.put("modifiers", modifiers)
+            }
             node.mesh?.let { mesh ->
                 val vertices = JSONArray()
                 mesh.positions.forEach { vertices.put(vecToJson(it)) }
@@ -184,7 +209,8 @@ object GmeCodec {
                     keys.put(JSONObject().put("time", key.time.toDouble())
                         .put("position", vecToJson(key.position))
                         .put("rotation", vecToJson(key.rotation))
-                        .put("scale", vecToJson(key.scale)))
+                        .put("scale", vecToJson(key.scale))
+                        .put("interpolation", key.interpolation))
                 }
                 tracks.put(JSONObject().put("nodeId", track.nodeId).put("keys", keys))
             }
@@ -238,6 +264,21 @@ object GmeCodec {
                     colliderRadius = p.optDouble("colliderRadius",0.5).toFloat().coerceIn(0.01f,1000f),
                     friction = p.optDouble("friction",0.45).toFloat().coerceIn(0f,1f)
                 )
+            }
+            val modifierArray = item.optJSONArray("modifiers") ?: JSONArray()
+            for (modifierIndex in 0 until modifierArray.length()) {
+                val modifier = modifierArray.optJSONObject(modifierIndex) ?: continue
+                val type = modifier.optString("type", "SUBDIVISION")
+                if (type !in setOf("SUBDIVISION", "LOOP_SUBDIVISION", "SMOOTH", "MIRROR")) continue
+                node.modifiers.add(MeshModifier(
+                    type = type,
+                    name = modifier.optString("name", type),
+                    enabled = modifier.optBoolean("enabled", true),
+                    iterations = modifier.optInt("iterations", 1).coerceIn(1, 2),
+                    strength = modifier.optDouble("strength", 0.35).toFloat().coerceIn(0.01f, 1f),
+                    axis = modifier.optString("axis", "X").takeIf { it in setOf("X", "Y", "Z") } ?: "X",
+                    mergeCenter = modifier.optBoolean("mergeCenter", true)
+                ))
             }
             item.optJSONObject("mesh")?.let { m ->
                 val mesh = MeshData()
@@ -302,7 +343,10 @@ object GmeCodec {
                         time = key.optDouble("time", 0.0).toFloat(),
                         position = vecFromJson(key.optJSONObject("position")),
                         rotation = vecFromJson(key.optJSONObject("rotation")),
-                        scale = key.optJSONObject("scale")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f)
+                        scale = key.optJSONObject("scale")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f),
+                        interpolation = key.optString("interpolation", "LINEAR").uppercase().let {
+                            if (it in setOf("CONSTANT", "LINEAR", "BEZIER")) it else "LINEAR"
+                        }
                     ))
                 }
                 clip.tracks.add(track)
@@ -514,7 +558,12 @@ object TimelineEvaluator {
             val before = keys.lastOrNull { it.time <= time } ?: keys.first()
             val after = keys.firstOrNull { it.time >= time } ?: keys.last()
             val span = after.time - before.time
-            val t = if (span <= 0f) 0f else ((time - before.time) / span).coerceIn(0f, 1f)
+            val rawT = if (span <= 0f) 0f else ((time - before.time) / span).coerceIn(0f, 1f)
+            val t = when (before.interpolation) {
+                "CONSTANT" -> if (rawT < 1f) 0f else 1f
+                "BEZIER" -> rawT * rawT * (3f - 2f * rawT)
+                else -> rawT
+            }
             node.transform.position = lerp(before.position, after.position, t)
             node.transform.rotationEuler = lerpRotationShortest(before.rotation, after.rotation, t)
             node.transform.scale = lerp(before.scale, after.scale, t)

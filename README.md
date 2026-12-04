@@ -13,11 +13,23 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Local/world transform-space control, snapping, numeric transform editing and undo/redo.
 - Touch targets and viewport panel sizing adjusted for smaller screens.
 - Primitive creation and mesh editing for vertices, visible edges and triangular faces.
+- Selected-edge split inserts midpoint geometry across every incident triangle while retaining UV and per-vertex attribute seams.
 - Vertex and face deletion, edge welding/movement, face extrusion and inset, normal recalculation and normal flipping.
 - Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
 - Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
 - Atomic local autosave that preserves the previous valid project file if a save is interrupted; animation rotation interpolation follows the shortest angular path.
 - Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
+
+### Workspace and viewport improvements (feature/pro-workspace-foundation)
+- Non-destructive per-object modifier stack: Uniform Subdivision, Loop Subdivision, Laplacian Smooth and Mirror. Modifier order, enable/disable, iterations and type-specific parameters are persisted in `.gme`; viewport preview is evaluated on a cached copy, with an explicit Apply Stack action for destructive bake. Preview complexity is bounded.
+- Mesh editing now includes adjustable manifold-edge bevel, multi-selection of vertices/edges/faces, select-all/invert/clear, multi-vertex translation, multi-vertex/face deletion and multi-edge merge. Vertex moves can use proportional influence with adjustable radius and Smooth/Linear/Sharp falloff. Selection is shown as a viewport overlay and bulk operations are limited for mobile safety.
+- Selected-mesh and scene-wide OBJ/glTF export evaluate enabled modifiers on temporary copies; the original project mesh remains unchanged unless the user applies the stack.
+- UV0 workspace: planar XY/XZ/YZ and box projection, per-vertex UV dragging, UV-island detection/selection, island move/scale/rotate, fit-to-tile without changing aspect ratio, and simple grid packing. Island drags are hit-tested and clamped to the 0–1 tile; UV topology analysis is bounded for mobile memory. This is not a texel-density optimizer; multiple UV channels, seam authoring and texture painting remain future work.
+- The animation editor includes draggable position, rotation and scale channels on X/Y/Z; independent tangent handles, range selection and keyframe scaling remain future work.
+- Wide-window workspace switches to a side-by-side layout: viewport and transform controls remain in the main column while the scene/inspector tabs occupy a compact right column. Narrow screens retain a stacked touch-first layout.
+- Viewport display modes: Wireframe hides filled triangles and draws mesh edges only; Solid suppresses texture maps; Material displays assigned material maps; Rendered adds the currently supported fog/vignette preview effects.
+- The Rendered view is still a viewport preview, not a separate offline/final render pipeline. Bloom, physically accurate shadows, and complete post-processing remain incomplete.
+- Animation clips can be extended in five-second increments or assigned a custom duration. Keyframes can be selected, nudged, and deleted from the Dope Sheet-style list. Each key can use Constant, Linear, or eased Bezier-style interpolation, with the mode serialized in .gme projects.
 
 ### Rendering and materials
 - OpenGL ES rendering pipeline source with depth testing, material uniforms, scene lights and studio fallback lighting.
@@ -46,6 +58,11 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - PNG viewport capture and 2D sketch export.
 
 ## Known gaps before Prisma3D-level parity
+- The initial Graph Editor draws and allows dragging position, rotation and scale keyframes on the X/Y/Z channels in time and value, and visualizes Constant, Linear and eased Bezier-style segments. Independent Bézier tangent handles, range selection, keyframe scaling and full Blender-style Dope Sheet interaction are still outstanding.
+- UV island editor supports selection, move/scale/rotate and basic grid packing; automatic seam authoring, multiple UV sets and texel-density-aware packing remain outstanding.
+- Camera and light data are still stored in separate scene collections rather than unified transformable scene nodes.
+- Vertex/edge/face selection still focuses on one element at a time; multi-selection, bevel, loop cuts and a non-destructive modifier stack are outstanding.
+
 
 These are still required or need substantial validation:
 - Build verification and testing on real Android devices, including low-memory and mid-range GPUs.
