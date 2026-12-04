@@ -987,9 +987,9 @@ class MainActivity : Activity() {
         })
         gizmoView = TransformGizmoView(this,
             { transformMode },
-            { selectedNode() != null && !meshEditMode },
-            { selectedNode()?.let { renderer.projectPoint(worldTransform(it), glView.width.toFloat(), glView.height.toFloat()) } },
-            { selectedNode()?.let { renderer.projectAxes(worldTransform(it), glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
+            { selectedNode() != null && (!meshEditMode || (meshSelectionMode == "VERTEX" && transformMode == "MOVE")) },
+            { currentGizmoTransform()?.let { renderer.projectPoint(it, glView.width.toFloat(), glView.height.toFloat()) } },
+            { currentGizmoTransform()?.let { renderer.projectAxes(it, glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
             { recordUndo() },
             { axis, delta -> applyGizmoDelta(axis, delta) }
         )
@@ -1276,6 +1276,36 @@ class MainActivity : Activity() {
     }
 
     private fun applyGizmoDelta(axis: Int, delta: Float) {
+        if (meshEditMode) {
+            if (meshSelectionMode != "VERTEX" || transformMode != "MOVE") return
+            val node = selectedNode() ?: return
+            val mesh = node.mesh ?: return
+            val vertex = mesh.positions.getOrNull(selectedVertexIndex) ?: return
+            val amount = snapDelta(axis, delta * 1.6f, 0.25f)
+            val direction = when (axis) {
+                0 -> Vec3(1f, 0f, 0f)
+                1 -> Vec3(0f, 1f, 0f)
+                else -> Vec3(0f, 0f, 1f)
+            }
+            val localDelta = if (transformSpace == "LOCAL") {
+                direction * amount
+            } else {
+                val inverse = FloatArray(16)
+                if (Matrix.invertM(inverse, 0, transformMatrix(worldTransform(node)), 0)) {
+                    val out = FloatArray(4)
+                    Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(direction.x, direction.y, direction.z, 0f), 0)
+                    Vec3(out[0] * amount, out[1] * amount, out[2] * amount)
+                } else direction * amount
+            }
+            vertex.x += localDelta.x
+            vertex.y += localDelta.y
+            vertex.z += localDelta.z
+            MeshEditing.recalculateNormals(mesh)
+            pushSceneToRenderer()
+            gizmoView?.invalidate()
+            meshSelectionOverlay?.invalidate()
+            return
+        }
         val node = selectedNode() ?: return
         when (transformMode) {
             "MOVE" -> {
@@ -1321,6 +1351,24 @@ class MainActivity : Activity() {
         }
         pushSceneToRenderer()
         gizmoView?.invalidate()
+    }
+
+    private fun currentGizmoTransform(): Transform? {
+        val node = selectedNode() ?: return null
+        val world = worldTransform(node)
+        if (!meshEditMode) return world
+        if (meshSelectionMode != "VERTEX") return null
+        val vertex = node.mesh?.positions?.getOrNull(selectedVertexIndex) ?: return null
+        val matrix = transformMatrix(world)
+        val position = FloatArray(4)
+        Matrix.multiplyMV(position, 0, matrix, 0, floatArrayOf(vertex.x, vertex.y, vertex.z, 1f), 0)
+        val w = position[3]
+        if (!w.isFinite() || kotlin.math.abs(w) < 0.00001f) return null
+        return Transform(
+            position = Vec3(position[0] / w, position[1] / w, position[2] / w),
+            rotationEuler = world.rotationEuler.copy(),
+            scale = world.scale.copy()
+        )
     }
 
     private fun meshSelectionScreenPoints(): List<Pair<Float, Float>> {
@@ -1611,6 +1659,7 @@ class MainActivity : Activity() {
                 if (vertex != null) {
                     panel.addView(text("Vértice " + (selectedVertexIndex + 1) + " / " + mesh.positions.size +
                         "  ·  X %.2f  Y %.2f  Z %.2f".format(vertex.x,vertex.y,vertex.z), 11f, ACCENT, true))
+                    panel.addView(text("Arrastra el gizmo del viewport para mover el vértice seleccionado.", 10f, MUTED))
                     val row = LinearLayout(this)
                     row.addView(btn("◀", { selectedVertexIndex = (selectedVertexIndex - 1).coerceAtLeast(0); openEditor("Transform") }))
                     row.addView(btn("▶", { selectedVertexIndex = (selectedVertexIndex + 1).coerceAtMost(mesh.positions.lastIndex); openEditor("Transform") }))
