@@ -961,7 +961,10 @@ class MainActivity : Activity() {
                 }
             } else {
                 renderer.pick(x, y, w, h)?.let { picked ->
-                    selectedId = picked
+                    if (selectedId != picked) {
+                        selectedId = picked
+                        runOnUiThread { resetMeshComponentSelection() }
+                    }
                     pushSceneToRenderer()
                     runOnUiThread { refreshViewportSelection(); if (activeTab == "Scene") openEditor("Scene") }
                 }
@@ -1614,7 +1617,10 @@ class MainActivity : Activity() {
                 ), LinearLayout.LayoutParams(0, dp(38), 1f))
                 row.addView(btn("⋯", { objectActions(node) }))
                 row.setOnClickListener {
-                    selectedId = node.id
+                    if (selectedId != node.id) {
+                        selectedId = node.id
+                        resetMeshComponentSelection()
+                    }
                     pushSceneToRenderer()
                     refreshViewportSelection()
                     openEditor("Scene")
