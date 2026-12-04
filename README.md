@@ -21,6 +21,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
 
 ### Workspace and viewport improvements (feature/pro-workspace-foundation)
+- UV0 workspace: planar XY/XZ/YZ projection, draggable per-vertex UV coordinates and fit-to-0–1 tile controls. Automatic seam/UV-island unwrap and packing, multiple UV channels and texture painting remain future work.
 - The animation editor includes a draggable position-channel curve view for X/Y/Z; it is a first version and does not yet expose independent tangent handles or all transform channels.
 - Wide-window workspace switches to a side-by-side layout: viewport and transform controls remain in the main column while the scene/inspector tabs occupy a compact right column. Narrow screens retain a stacked touch-first layout.
 - Viewport display modes: Wireframe hides filled triangles and draws mesh edges only; Solid suppresses texture maps; Material displays assigned material maps; Rendered adds the currently supported fog/vignette preview effects.
