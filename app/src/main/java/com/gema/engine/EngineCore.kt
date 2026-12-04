@@ -67,6 +67,16 @@ data class PhysicsBody(
     var friction: Float = 0.45f
 )
 
+data class MeshModifier(
+    var type: String = "SUBDIVISION",
+    var name: String = "Subdivisión",
+    var enabled: Boolean = true,
+    var iterations: Int = 1,
+    var strength: Float = 0.35f,
+    var axis: String = "X",
+    var mergeCenter: Boolean = true
+)
+
 data class SceneNode(
     var id: String,
     var name: String,
@@ -74,7 +84,11 @@ data class SceneNode(
     var mesh: MeshData? = null,
     var material: MaterialData = MaterialData(),
     var physics: PhysicsBody? = null,
-    var parentId: String? = null
+    var parentId: String? = null,
+    val modifiers: MutableList<MeshModifier> = mutableListOf(),
+    var visible: Boolean = true,
+    var locked: Boolean = false,
+    var collectionId: String? = "collection-main"
 )
 
 data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3)
@@ -90,11 +104,22 @@ data class AnimationClip(
     val tracks: MutableList<AnimationTrack> = mutableListOf()
 )
 
+data class SceneCollection(
+    var id: String,
+    var name: String,
+    var parentId: String? = null,
+    var visible: Boolean = true,
+    var collapsed: Boolean = false
+)
+
 data class SceneDocument(
     var name: String = "Untitled",
     val nodes: MutableList<SceneNode> = mutableListOf(),
     val cameras: MutableList<CameraData> = mutableListOf(),
-    val animations: MutableList<AnimationClip> = mutableListOf()
+    val animations: MutableList<AnimationClip> = mutableListOf(),
+    val collections: MutableList<SceneCollection> = mutableListOf(
+        SceneCollection(id = "collection-main", name = "Collection")
+    )
 )
 
 /** Deterministic, versioned .gme scene document codec. */
@@ -106,11 +131,24 @@ object GmeCodec {
             .put("format", "GEMA_SCENE")
             .put("version", FORMAT_VERSION)
             .put("name", scene.name)
+        val collections = JSONArray()
+        scene.collections.forEach { collection ->
+            collections.put(JSONObject()
+                .put("id", collection.id)
+                .put("name", collection.name)
+                .put("parentId", collection.parentId)
+                .put("visible", collection.visible)
+                .put("collapsed", collection.collapsed))
+        }
+        root.put("collections", collections)
         val nodes = JSONArray()
         scene.nodes.forEach { node ->
             val item = JSONObject()
                 .put("id", node.id)
                 .put("name", node.name)
+                .put("visible", node.visible)
+                .put("locked", node.locked)
+                .put("collectionId", node.collectionId)
                 .put("parentId", node.parentId)
                 .put("transform", transformToJson(node.transform))
                 .put("material", JSONObject()
@@ -139,6 +177,20 @@ object GmeCodec {
                     .put("collisionShape",body.collisionShape)
                     .put("colliderRadius",body.colliderRadius.toDouble())
                     .put("friction",body.friction.toDouble()))
+            }
+            if (node.modifiers.isNotEmpty()) {
+                val modifiers = JSONArray()
+                node.modifiers.forEach { modifier ->
+                    modifiers.put(JSONObject()
+                        .put("type", modifier.type)
+                        .put("name", modifier.name)
+                        .put("enabled", modifier.enabled)
+                        .put("iterations", modifier.iterations)
+                        .put("strength", modifier.strength.toDouble())
+                        .put("axis", modifier.axis)
+                        .put("mergeCenter", modifier.mergeCenter))
+                }
+                item.put("modifiers", modifiers)
             }
             node.mesh?.let { mesh ->
                 val vertices = JSONArray()
@@ -199,7 +251,23 @@ object GmeCodec {
         val root = JSONObject(source)
         require(root.optString("format") == "GEMA_SCENE") { "Not a Gema scene file" }
         require(root.optInt("version", -1) in 1..FORMAT_VERSION) { "Unsupported GME version" }
-        val scene = SceneDocument(name = root.optString("name", "Untitled"))
+        val collections = mutableListOf<SceneCollection>()
+        val collectionArray = root.optJSONArray("collections")
+        if (collectionArray != null) {
+            for (index in 0 until collectionArray.length()) {
+                val item = collectionArray.optJSONObject(index) ?: continue
+                val id = item.optString("id").ifBlank { "collection-$index" }
+                collections.add(SceneCollection(
+                    id = id,
+                    name = item.optString("name", "Collection"),
+                    parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" },
+                    visible = item.optBoolean("visible", true),
+                    collapsed = item.optBoolean("collapsed", false)
+                ))
+            }
+        }
+        if (collections.isEmpty()) collections.add(SceneCollection("collection-main", "Collection"))
+        val scene = SceneDocument(name = root.optString("name", "Untitled"), collections = collections)
         val nodes = root.optJSONArray("nodes") ?: JSONArray()
         for (i in 0 until nodes.length()) {
             val item = nodes.getJSONObject(i)
@@ -207,7 +275,12 @@ object GmeCodec {
                 id = item.optString("id", "node-$i"),
                 name = item.optString("name", "Object $i"),
                 transform = transformFromJson(item.optJSONObject("transform") ?: JSONObject()),
-                parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" }
+                parentId = item.optString("parentId").takeIf { it.isNotBlank() && it != "null" },
+                visible = item.optBoolean("visible", true),
+                locked = item.optBoolean("locked", false),
+                collectionId = item.optString("collectionId", "collection-main")
+                    .takeIf { value -> scene.collections.any { it.id == value } }
+                    ?: scene.collections.first().id
             )
             item.optJSONObject("material")?.let { m ->
                 node.material = MaterialData(
@@ -237,6 +310,23 @@ object GmeCodec {
                     collisionShape = p.optString("collisionShape","SPHERE"),
                     colliderRadius = p.optDouble("colliderRadius",0.5).toFloat().coerceIn(0.01f,1000f),
                     friction = p.optDouble("friction",0.45).toFloat().coerceIn(0f,1f)
+                )
+            }
+            val modifiers = item.optJSONArray("modifiers") ?: JSONArray()
+            for (modifierIndex in 0 until modifiers.length()) {
+                val modifierJson = modifiers.optJSONObject(modifierIndex) ?: continue
+                val type = modifierJson.optString("type", "SUBDIVISION")
+                if (type !in setOf("SUBDIVISION", "LOOP_SUBDIVISION", "SMOOTH", "MIRROR")) continue
+                node.modifiers.add(
+                    MeshModifier(
+                        type = type,
+                        name = modifierJson.optString("name", type),
+                        enabled = modifierJson.optBoolean("enabled", true),
+                        iterations = modifierJson.optInt("iterations", 1).coerceIn(1, 2),
+                        strength = modifierJson.optDouble("strength", 0.35).toFloat().coerceIn(0.01f, 1f),
+                        axis = modifierJson.optString("axis", "X").takeIf { it in setOf("X", "Y", "Z") } ?: "X",
+                        mergeCenter = modifierJson.optBoolean("mergeCenter", true)
+                    )
                 )
             }
             item.optJSONObject("mesh")?.let { m ->

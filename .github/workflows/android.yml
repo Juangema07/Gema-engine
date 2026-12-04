@@ -1,9 +1,12 @@
-name: Android APK
+name: Gema Engine · Blender Workflow APK
 
-# Builds are intentionally manual-only during the 0.3 development phase.
-# Run this workflow only when the project owner explicitly authorizes a build.
+# V4 landscape studio builds are run on the development branch or on demand.
+# Tagged prereleases are generated only for commits marked [release].
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - studio-3d-foundation
 
 permissions:
   contents: write
@@ -27,7 +30,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon clean assembleDebug
 
       - name: Verify APK exists
         run: test -s app/build/outputs/apk/debug/app-debug.apk
@@ -35,21 +38,25 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gema-engine-debug-apk
+          name: gema-engine-blender-workflow-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
       - name: Publish GitHub prerelease
-        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/studio-3d-foundation' && contains(github.event.head_commit.message, '[release]'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0-build-${{ github.run_number }}
-          name: Gema Engine v0.3.0 build ${{ github.run_number }}
+          tag_name: v0.5.2-dev-blender-${{ github.run_id }}
+          name: Gema Engine · v0.5.2-dev Operator Search build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           prerelease: true
           generate_release_notes: true
           body: |
-            Android debug build from the current main branch.
-            Early engine development build; see README for verified capabilities and limits.
+            Gema Engine 0.5.2-dev Blender-inspired mobile 3D workflow with scene collections and searchable operator palette.
+            Source commit: ${{ github.sha }}
+            Includes persistent Outliner visibility/transform locks, independent scene collections with per-collection visibility/collapse/reassignment, workspace-specific tool profiles, F3/touch operator search, object/edit keyboard shortcuts, mesh selection operations and active animation clip management.
+            Workspaces marked planned remain incomplete. Debug APK for testing; not a signed production release.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true

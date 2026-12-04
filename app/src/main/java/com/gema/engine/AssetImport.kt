@@ -275,7 +275,7 @@ object FbxAsciiSceneImporter {
                     restTransform=transform
                 )
             }
-            val rig=EditorRig(models.first { it.id==rootId }.name.ifBlank { "FBX Armature" },bones)
+            val rig=EditorRig(models.first { it.id==rootId }.name.ifBlank { "FBX Armature" },bones.toMutableList())
             val newRigIndex=asset.rigs.size
             ordered.forEach { rigIndexByModel[it]=newRigIndex }
             asset.rigs.add(rig)
@@ -441,8 +441,8 @@ object GltfSceneImporter {
         val skins = readSkins(root, nodes, parents, AccessorReader(buffers, views, accessors))
         val asset = ImportedAsset(fileName.substringBeforeLast('.'))
         asset.rigs.addAll(skins)
-        asset.cameras.addAll(readCameras(root,nodes,visibleNodes))
-        asset.lights.addAll(readPunctualLights(root,nodes,visibleNodes))
+        asset.cameras.addAll(readCameras(root,nodes,visibleNodes.toList()))
+        asset.lights.addAll(readPunctualLights(root,nodes,visibleNodes.toList()))
         visibleNodes.forEach { nodeIndex ->
             val node=nodes.getJSONObject(nodeIndex)
             asset.hierarchyNodes.add(ImportedHierarchyNode(
@@ -1179,7 +1179,10 @@ object GltfSceneExporter {
             nodeJson.put("rotation",JSONArray().put(quaternion[0].toDouble()).put(quaternion[1].toDouble())
                 .put(quaternion[2].toDouble()).put(quaternion[3].toDouble()))
             nodeJson.put("scale",JSONArray().put(scale.x.toDouble()).put(scale.y.toDouble()).put(scale.z.toDouble()))
-            val mesh=node.mesh
+            val baseMesh = node.mesh
+            val mesh = if (baseMesh != null && node.modifiers.any { it.enabled }) {
+                MeshModifierStack.evaluate(baseMesh, node.modifiers) ?: baseMesh
+            } else baseMesh
             if (mesh != null && mesh.positions.isNotEmpty() && project.primitiveKinds[node.id] != "BONE_PROXY") {
                 val positions=FloatArray(mesh.positions.size*3)
                 mesh.positions.forEachIndexed { i,v ->
