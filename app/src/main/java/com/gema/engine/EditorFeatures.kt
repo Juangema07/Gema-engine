@@ -2296,5 +2296,12 @@ object GltfCodec {
 }
 
 fun EditorProject.meshForExport(node: SceneNode): MeshData {
-    return node.mesh ?: MeshFactory.create(primitiveKinds[node.id] ?: "CUBE")
+    val base = node.mesh ?: when (primitiveKinds[node.id]) {
+        null, "CUBE" -> MeshFactory.create("CUBE")
+        "EMPTY", "BONE_PROXY" -> MeshData()
+        else -> MeshFactory.create(primitiveKinds[node.id] ?: "CUBE")
+    }
+    return if (node.modifiers.any { it.enabled }) {
+        MeshModifierStack.evaluate(base, node.modifiers) ?: base
+    } else base
 }
