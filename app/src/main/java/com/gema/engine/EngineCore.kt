@@ -514,7 +514,12 @@ object TimelineEvaluator {
             val before = keys.lastOrNull { it.time <= time } ?: keys.first()
             val after = keys.firstOrNull { it.time >= time } ?: keys.last()
             val span = after.time - before.time
-            val t = if (span <= 0f) 0f else ((time - before.time) / span).coerceIn(0f, 1f)
+            val rawT = if (span <= 0f) 0f else ((time - before.time) / span).coerceIn(0f, 1f)
+            val t = when (before.interpolation) {
+                "CONSTANT" -> if (rawT < 1f) 0f else 1f
+                "BEZIER" -> rawT * rawT * (3f - 2f * rawT)
+                else -> rawT
+            }
             node.transform.position = lerp(before.position, after.position, t)
             node.transform.rotationEuler = lerpRotationShortest(before.rotation, after.rotation, t)
             node.transform.scale = lerp(before.scale, after.scale, t)
