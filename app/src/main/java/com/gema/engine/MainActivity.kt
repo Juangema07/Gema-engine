@@ -963,6 +963,10 @@ class MainActivity : Activity() {
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
     private var meshBevelWidth = 0.15f
+    private var meshMultiSelectEnabled = false
+    private val selectedVertexIndices = linkedSetOf<Int>()
+    private val selectedEdgeIndices = linkedSetOf<Int>()
+    private val selectedFaceIndices = linkedSetOf<Int>()
     private var playing = false
     private var simulating = false
     private var currentTime = 0f
@@ -1000,6 +1004,7 @@ class MainActivity : Activity() {
     private val externalAssets = linkedMapOf<String, ByteArray>()
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
+    private var meshSelectionOverlayView: MeshSelectionOverlayView? = null
 
     private val frameLoop = object : Runnable {
         override fun run() {
