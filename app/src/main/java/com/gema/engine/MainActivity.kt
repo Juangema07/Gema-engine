@@ -813,7 +813,26 @@ class MainActivity : Activity() {
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP or Gravity.END).apply {
             setMargins(dp(120), dp(4), dp(4), 0)
         })
-        root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+        val displayScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(0xcc101720.toInt())
+        }
+        val displayBar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        displayModeButtons.clear()
+        listOf("WIREFRAME" to "Malla", "SOLID" to "Sólido", "MATERIAL" to "Material", "RENDERED" to "Render").forEach { (mode,label) ->
+            val control = btn(label, {
+                viewportDisplayMode = mode
+                updateViewportDisplayButtons()
+                viewportBadge?.text = "PERSPECTIVA  •  " + label.uppercase()
+                pushSceneToRenderer()
+            }, viewportDisplayMode == mode)
+            displayModeButtons[mode] = control
+            displayBar.addView(control, LinearLayout.LayoutParams(dp(82), dp(38)))
+        }
+        displayScroll.addView(displayBar)
+        canvas.addView(displayScroll, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(dp(8), 0, dp(8), dp(38))
+        })
 
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
         modeButtons.clear()
@@ -828,6 +847,7 @@ class MainActivity : Activity() {
         }
         root.addView(tools)
         val precisionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        precisionRowView = precisionRow
         precisionRow.addView(btn("Espacio: " + transformSpace, {
             transformSpace = if (transformSpace == "LOCAL") "WORLD" else "LOCAL"
             gizmoView?.invalidate()
@@ -855,8 +875,28 @@ class MainActivity : Activity() {
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(12)) }
         scroll.addView(panel)
         val panelHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.28f).toInt().coerceIn(176, 280)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
+        val isWideWorkspace = resources.configuration.screenWidthDp >= 720
+        if (isWideWorkspace) {
+            val centerColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            centerColumn.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+            centerColumn.addView(tools, LinearLayout.LayoutParams(-1, dp(46)))
+            centerColumn.addView(precisionRow, LinearLayout.LayoutParams(-1, dp(40)))
+            val inspectorColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SURFACE) }
+            inspectorColumn.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(48)))
+            inspectorColumn.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            val workspaceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            workspaceRow.addView(centerColumn, LinearLayout.LayoutParams(0, -1, 1f))
+            workspaceRow.addView(inspectorColumn, LinearLayout.LayoutParams(dp(316), -1))
+            root.addView(workspaceRow, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else {
+            root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(tools)
+            root.addView(precisionRow)
+            root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
+            root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
+        }
         buildPanel()
+        updateViewportDisplayButtons()
         val footer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         footer.addView(text("GME 0.3 DEV", 9f, MUTED), LinearLayout.LayoutParams(0, dp(24), 1f))
         footerInfo = text(project.scene.nodes.size.toString() + " OBJ  ·  " +
@@ -879,10 +919,24 @@ class MainActivity : Activity() {
 
     private fun updatePrecisionButtons() {
         if (!editorOpen) return
-        val row = root.getChildAt(3) as? LinearLayout ?: return
+        val row = precisionRowView ?: return
         if (row.childCount >= 2) {
             (row.getChildAt(0) as? Button)?.text = "Espacio: " + transformSpace
             (row.getChildAt(1) as? Button)?.text = if (snapEnabled) "Imán: ON" else "Imán: OFF"
+        }
+    }
+
+    private fun updateViewportDisplayButtons() {
+        displayModeButtons.forEach { (mode, button) ->
+            val active = viewportDisplayMode == mode
+            button.text = when (mode) {
+                "WIREFRAME" -> "Malla"
+                "SOLID" -> "Sólido"
+                "MATERIAL" -> "Material"
+                else -> "Render"
+            }
+            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (active) ACCENT else SURFACE_2))
+            button.setTextColor(if (active) 0xff07131b.toInt() else TEXT)
         }
     }
 
