@@ -970,6 +970,8 @@ class MainActivity : Activity() {
         panelScroll.addView(panel)
         dock.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         if (compactUi) {
+            dock.removeView(tabsScroll)
+            dock.removeView(panelScroll)
             center.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(44)))
             center.addView(panelScroll, LinearLayout.LayoutParams(-1, dp(
                 if (resources.configuration.screenWidthDp < 500) 112 else 138
