@@ -54,7 +54,11 @@ private const val MUTED = 0xffa6b4c5.toInt()
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
 
-private class SketchCanvasView(context: android.content.Context, val layer: Layer2D) : View(context) {
+private class SketchCanvasView(
+    context: android.content.Context,
+    val layer: Layer2D,
+    private val onStrokeStart: () -> Unit
+) : View(context) {
     private val density = resources.displayMetrics.density
     private var current: DrawStroke2D? = null
     private var penColor = 0xfff1f5fa.toInt()
@@ -1005,7 +1009,7 @@ class MainActivity : Activity() {
                     else -> renderer.setViewPreset(preset)
                 }
                 requestViewportRender()
-                gizmoView.invalidate()
+                gizmoView?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP or Gravity.END).apply {
@@ -2857,7 +2861,7 @@ class MainActivity : Activity() {
     }
 
     private fun resolveExternalAsset(path: String): ByteArray? {
-        val normalized = Uri.decode(path).replace('\\\\', '/').removePrefix("./").trimStart('/')
+        val normalized = Uri.decode(path).replace('\\', '/').removePrefix("./").trimStart('/')
         return externalAssets[normalized]
             ?: externalAssets[normalized.lowercase()]
             ?: externalAssets[normalized.substringAfterLast('/')]
