@@ -1326,7 +1326,9 @@ class MainActivity : Activity() {
                 if (expanded) children.forEach { addNode(it, depth + 1) }
             }
             nodes.filter { it.parentId == null || it.parentId !in nodesById }.forEach { addNode(it, 0) }
-            nodes.filter { it.id !in visited }.forEach { addNode(it, 0) }
+            if (tree.childCount == 0) {
+                nodes.firstOrNull { it.id in visibleIds }?.let { addNode(it, 0) }
+            }
             if (tree.childCount == 0) {
                 tree.addView(text(if (query.isEmpty()) "La escena está vacía" else "No hay objetos que coincidan", 11f, MUTED))
             }
