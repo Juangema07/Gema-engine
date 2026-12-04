@@ -302,7 +302,10 @@ object GmeCodec {
                         time = key.optDouble("time", 0.0).toFloat(),
                         position = vecFromJson(key.optJSONObject("position")),
                         rotation = vecFromJson(key.optJSONObject("rotation")),
-                        scale = key.optJSONObject("scale")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f)
+                        scale = key.optJSONObject("scale")?.let { vecFromJson(it) } ?: Vec3(1f, 1f, 1f),
+                        interpolation = key.optString("interpolation", "LINEAR").uppercase().let {
+                            if (it in setOf("CONSTANT", "LINEAR", "BEZIER")) it else "LINEAR"
+                        }
                     ))
                 }
                 clip.tracks.add(track)
