@@ -1366,6 +1366,238 @@ object MeshEditing {
      * This is an edge split for triangular meshes, not a quad-based loop cut.
      */
 
+    private fun clearMeshGeometry(mesh: MeshData) {
+        mesh.positions.clear()
+        mesh.triangleIndices.clear()
+        mesh.normals.clear()
+        mesh.texCoords0.clear()
+        mesh.tangents0.clear()
+        mesh.joints0.clear()
+        mesh.weights0.clear()
+    }
+
+    fun deleteVertices(mesh: MeshData, vertexIndices: Set<Int>): Boolean {
+        val oldCount = mesh.positions.size
+        val removed = vertexIndices.filterTo(hashSetOf()) { it in 0 until oldCount }
+        if (removed.isEmpty()) return false
+
+        val remap = IntArray(oldCount) { -1 }
+        val nextPositions = mutableListOf<Vec3>()
+        for (index in 0 until oldCount) {
+            if (index in removed) continue
+            remap[index] = nextPositions.size
+            nextPositions.add(mesh.positions[index].copy())
+        }
+
+        val sourceIndices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        val nextIndices = mutableListOf<Int>()
+        for (offset in sourceIndices.indices step 3) {
+            if (offset + 2 >= sourceIndices.size) break
+            val triangle = intArrayOf(
+                sourceIndices[offset], sourceIndices[offset + 1], sourceIndices[offset + 2]
+            )
+            if (triangle.any { it !in 0 until oldCount || it in removed }) continue
+            val a = remap[triangle[0]]
+            val b = remap[triangle[1]]
+            val c = remap[triangle[2]]
+            if (a < 0 || b < 0 || c < 0 || a == b || b == c || c == a) continue
+            nextIndices.add(a)
+            nextIndices.add(b)
+            nextIndices.add(c)
+        }
+
+        if (mesh.normals.size == oldCount) {
+            val next = mesh.normals.filterIndexed { index, _ -> index !in removed }.map { it.copy() }
+            mesh.normals.clear()
+            mesh.normals.addAll(next)
+        } else mesh.normals.clear()
+
+        if (mesh.texCoords0.size == oldCount) {
+            val next = mesh.texCoords0.filterIndexed { index, _ -> index !in removed }.map { it.copy() }
+            mesh.texCoords0.clear()
+            mesh.texCoords0.addAll(next)
+        } else mesh.texCoords0.clear()
+
+        if (mesh.tangents0.size == oldCount) {
+            val next = mesh.tangents0.filterIndexed { index, _ -> index !in removed }.map { it.copy() }
+            mesh.tangents0.clear()
+            mesh.tangents0.addAll(next)
+        } else mesh.tangents0.clear()
+
+        if (mesh.joints0.size == oldCount) {
+            val next = mesh.joints0.filterIndexed { index, _ -> index !in removed }.map { it.copyOf() }
+            mesh.joints0.clear()
+            mesh.joints0.addAll(next)
+        } else mesh.joints0.clear()
+
+        if (mesh.weights0.size == oldCount) {
+            val next = mesh.weights0.filterIndexed { index, _ -> index !in removed }.map { it.copy() }
+            mesh.weights0.clear()
+            mesh.weights0.addAll(next)
+        } else mesh.weights0.clear()
+
+        if (nextIndices.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.positions.clear()
+            mesh.positions.addAll(nextPositions)
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(nextIndices)
+            recalculateNormals(mesh)
+        }
+        return true
+    }
+
+    /** Removes several triangle faces without rebuilding or reordering vertices. */
+    fun deleteTriangles(mesh: MeshData, faceIndices: Set<Int>): Boolean {
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        val faceCount = source.size / 3
+        val removed = faceIndices.filterTo(hashSetOf()) { it in 0 until faceCount }
+        if (removed.isEmpty()) return false
+
+        val next = ArrayList<Int>((faceCount - removed.size).coerceAtLeast(0) * 3)
+        for (face in 0 until faceCount) {
+            if (face in removed) continue
+            val offset = face * 3
+            val a = source[offset]
+            val b = source[offset + 1]
+            val c = source[offset + 2]
+            if (a !in mesh.positions.indices || b !in mesh.positions.indices ||
+                c !in mesh.positions.indices || a == b || b == c || c == a) continue
+            next.add(a)
+            next.add(b)
+            next.add(c)
+        }
+        if (next.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(next)
+            recalculateNormals(mesh)
+        }
+        return true
+    }
+
+    /**
+     * Merges the endpoints of a set of visible edges. Geometric copies at UV or
+     * material seams follow the same merge. Separate edge groups stay separate.
+     */
+    fun mergeEdges(mesh: MeshData, edgeIndices: Set<Int>): Boolean {
+        if (mesh.positions.size < 2) return false
+        val edges = uniqueEdges(mesh)
+        val selected = edgeIndices.mapNotNull { edges.getOrNull(it) }
+        if (selected.isEmpty()) return false
+
+        val parent = IntArray(mesh.positions.size) { it }
+        val rank = IntArray(mesh.positions.size)
+
+        fun find(value: Int): Int {
+            var root = value
+            while (parent[root] != root) root = parent[root]
+            var current = value
+            while (parent[current] != current) {
+                val next = parent[current]
+                parent[current] = root
+                current = next
+            }
+            return root
+        }
+
+        fun union(first: Int, second: Int) {
+            var a = find(first)
+            var b = find(second)
+            if (a == b) return
+            if (rank[a] < rank[b]) {
+                val swap = a
+                a = b
+                b = swap
+            }
+            parent[b] = a
+            if (rank[a] == rank[b]) rank[a]++
+        }
+
+        data class PointKey(val x: Long, val y: Long, val z: Long)
+        val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+        val duplicates = HashMap<PointKey, Int>()
+        mesh.positions.forEachIndexed { index, point ->
+            val key = PointKey(
+                kotlin.math.round(point.x / tolerance).toLong(),
+                kotlin.math.round(point.y / tolerance).toLong(),
+                kotlin.math.round(point.z / tolerance).toLong()
+            )
+            val previous = duplicates.putIfAbsent(key, index)
+            if (previous != null) union(previous, index)
+        }
+
+        selected.forEach { (first, second) ->
+            if (first in mesh.positions.indices && second in mesh.positions.indices) union(first, second)
+        }
+
+        val selectedRoots = selected.flatMap { listOf(it.first, it.second) }
+            .filter { it in mesh.positions.indices }
+            .map { find(it) }
+            .toSet()
+        if (selectedRoots.isEmpty()) return false
+
+        val groups = mesh.positions.indices.groupBy { find(it) }
+        selectedRoots.forEach { root ->
+            val members = groups[root] ?: return@forEach
+            if (members.size < 2) return@forEach
+            val center = Vec3()
+            members.forEach { index ->
+                val point = mesh.positions[index]
+                center.x += point.x
+                center.y += point.y
+                center.z += point.z
+            }
+            val count = members.size.toFloat()
+            center.x /= count
+            center.y /= count
+            center.z /= count
+            members.forEach { index -> mesh.positions[index] = center.copy() }
+        }
+
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        val next = mutableListOf<Int>()
+        val areaThreshold = tolerance * tolerance
+        for (offset in source.indices step 3) {
+            if (offset + 2 >= source.size) break
+            val aIndex = source[offset]
+            val bIndex = source[offset + 1]
+            val cIndex = source[offset + 2]
+            if (aIndex !in mesh.positions.indices || bIndex !in mesh.positions.indices ||
+                cIndex !in mesh.positions.indices) continue
+            val a = mesh.positions[aIndex]
+            val b = mesh.positions[bIndex]
+            val c = mesh.positions[cIndex]
+            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
+            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
+            val cross = Vec3(
+                ab.y * ac.z - ab.z * ac.y,
+                ab.z * ac.x - ab.x * ac.z,
+                ab.x * ac.y - ab.y * ac.x
+            )
+            val areaSquared = cross.x * cross.x + cross.y * cross.y + cross.z * cross.z
+            if (aIndex != bIndex && bIndex != cIndex && cIndex != aIndex &&
+                areaSquared > areaThreshold * areaThreshold) {
+                next.add(aIndex)
+                next.add(bIndex)
+                next.add(cIndex)
+            }
+        }
+        if (next.isEmpty()) {
+            clearMeshGeometry(mesh)
+        } else {
+            mesh.triangleIndices.clear()
+            mesh.triangleIndices.addAll(next)
+            recalculateNormals(mesh)
+        }
+        return true
+    }
+
     fun splitEdge(mesh: MeshData, edgeIndex: Int, factor: Float = 0.5f): Boolean {
         val selected = uniqueEdges(mesh).getOrNull(edgeIndex) ?: return false
         val targetA = mesh.positions.getOrNull(selected.first) ?: return false
