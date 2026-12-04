@@ -167,6 +167,7 @@ private class AnimationCurveEditorView(
     context: android.content.Context,
     private val clip: AnimationClip,
     private val track: AnimationTrack,
+    private val propertyChannel: Int,
     private val axis: Int,
     private val onEdit: (String) -> Unit
 ) : View(context) {
@@ -180,17 +181,29 @@ private class AnimationCurveEditorView(
     private val top get() = 16f * density
     private val bottom get() = height - 28f * density
 
-    private fun channel(key: TransformKeyframe): Float = when (axis) {
-        0 -> key.position.x
-        2 -> key.position.z
-        else -> key.position.y
+    private fun channel(key: TransformKeyframe): Float {
+        val vector = when (propertyChannel) {
+            1 -> key.rotation
+            2 -> key.scale
+            else -> key.position
+        }
+        return when (axis) {
+            0 -> vector.x
+            2 -> vector.z
+            else -> vector.y
+        }
     }
 
     private fun setChannel(key: TransformKeyframe, value: Float) {
+        val vector = when (propertyChannel) {
+            1 -> key.rotation
+            2 -> key.scale
+            else -> key.position
+        }
         when (axis) {
-            0 -> key.position.x = value
-            2 -> key.position.z = value
-            else -> key.position.y = value
+            0 -> vector.x = value
+            2 -> vector.z = value
+            else -> vector.y = value
         }
     }
 
@@ -281,7 +294,8 @@ private class AnimationCurveEditorView(
         }
         plot.color = 0xff9aa8bb.toInt()
         plot.textSize = 10f * density
-        canvas.drawText("POS " + listOf("X", "Y", "Z")[axis.coerceIn(0, 2)], 8f * density, 13f * density, plot)
+        val channelName = listOf("POS", "ROT", "SCALE")[propertyChannel.coerceIn(0, 2)]
+        canvas.drawText(channelName + " " + listOf("X", "Y", "Z")[axis.coerceIn(0, 2)], 8f * density, 13f * density, plot)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -627,6 +641,7 @@ class MainActivity : Activity() {
     private var simulating = false
     private var currentTime = 0f
     private var graphAxis = 1
+    private var graphProperty = 0
     private lateinit var root: LinearLayout
     private lateinit var renderer: GemaRenderer
     private lateinit var glView: OrbitGLView
@@ -1724,17 +1739,25 @@ class MainActivity : Activity() {
         if (node != null) panel.addView(text("Objeto activo: " + node.name,10f,MUTED))
         val graphTrack = node?.let { activeNode -> clip.tracks.firstOrNull { it.nodeId == activeNode.id } }
             ?: clip.tracks.firstOrNull()
-        section("Graph Editor", "Curva de posición · arrastra los puntos para cambiar tiempo y valor")
+        section("Graph Editor", "Canales de transformación · arrastra los puntos para cambiar tiempo y valor")
         if (graphTrack != null && graphTrack.keys.isNotEmpty()) {
+            val propertyControls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("Posición", "Rotación", "Escala").forEachIndexed { index, label ->
+                propertyControls.addView(btn(label, {
+                    graphProperty = index
+                    openEditor("Animation")
+                }, graphProperty == index), LinearLayout.LayoutParams(0, dp(38), 1f))
+            }
+            panel.addView(propertyControls)
             val axisControls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             listOf("X", "Y", "Z").forEachIndexed { index, label ->
-                axisControls.addView(btn("Pos $label", {
+                axisControls.addView(btn(label, {
                     graphAxis = index
                     openEditor("Animation")
-                }, graphAxis == index), LinearLayout.LayoutParams(0, dp(38), 1f))
+                }, graphAxis == index), LinearLayout.LayoutParams(0, dp(36), 1f))
             }
             panel.addView(axisControls)
-            val curveEditor = AnimationCurveEditorView(this, clip, graphTrack, graphAxis) { event ->
+            val curveEditor = AnimationCurveEditorView(this, clip, graphTrack, graphProperty, graphAxis) { event ->
                 when (event) {
                     "start" -> recordUndo()
                     "end" -> {
@@ -1776,7 +1799,7 @@ class MainActivity : Activity() {
                 panel.addView(row)
             }
         }
-        panel.addView(text("Arrastra los puntos del gráfico para cambiar el tiempo y el valor de Posición X/Y/Z. Los tiradores Bézier independientes y los canales de rotación/escala aún están pendientes.",10f,MUTED))
+        panel.addView(text("El Graph Editor permite editar posición, rotación y escala en X/Y/Z. Los tiradores Bézier independientes y la selección por rango aún están pendientes.",10f,MUTED))
     }
 
     private fun extendClipDuration(clip: AnimationClip, seconds: Float) {
