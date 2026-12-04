@@ -1290,13 +1290,12 @@ class MainActivity : Activity() {
             openEditor("Scene")
         }), LinearLayout.LayoutParams(0, dp(38), 1f))
         hierarchyActions.addView(btn("Contraer todo", {
-            val nodeIds = project.scene.nodes.map { it.id }.toSet()
             collapsedHierarchyNodes.clear()
             project.scene.nodes.filter { node ->
                 project.scene.nodes.any { child -> child.parentId == node.id }
             }.forEach { collapsedHierarchyNodes.add(it.id) }
             openEditor("Scene")
-        }), LinearLayout.LayoutParams(0, dp(38), 1f))
+        }).apply { contentDescription = "Expandir todos los objetos" }, LinearLayout.LayoutParams(0, dp(38), 1f))
         panel.addView(hierarchyActions)
 
         val search = EditText(this).apply {
