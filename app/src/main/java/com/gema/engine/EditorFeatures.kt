@@ -611,6 +611,49 @@ object MeshEditing {
     }
 
 
+    fun growFaceSelection(mesh:MeshData, selectedFaces:Set<Int>):Set<Int> {
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+        val faceCount = indices.size / 3
+        if (faceCount == 0) return emptySet()
+        data class PointKey(val x:Long,val y:Long,val z:Long)
+        data class EdgeKey(val first:PointKey,val second:PointKey)
+        val tolerance = topologyTolerance(mesh).coerceAtLeast(0.000001f)
+        fun pointKey(index:Int):PointKey {
+            val point = mesh.positions[index]
+            return PointKey(
+                kotlin.math.round(point.x / tolerance).toLong(),
+                kotlin.math.round(point.y / tolerance).toLong(),
+                kotlin.math.round(point.z / tolerance).toLong()
+            )
+        }
+        fun edgeKey(first:Int,second:Int):EdgeKey {
+            val a = pointKey(first)
+            val b = pointKey(second)
+            val compare = compareValuesBy(a,b,{it.x},{it.y},{it.z})
+            return if (compare <= 0) EdgeKey(a,b) else EdgeKey(b,a)
+        }
+        val selectedEdges = mutableSetOf<EdgeKey>()
+        selectedFaces.filter { it in 0 until faceCount }.forEach { face ->
+            val offset = face * 3
+            val triangle = intArrayOf(indices[offset],indices[offset+1],indices[offset+2])
+            if (triangle.any { it !in mesh.positions.indices }) return@forEach
+            for (corner in 0..2) selectedEdges.add(edgeKey(triangle[corner],triangle[(corner+1)%3]))
+        }
+        if (selectedEdges.isEmpty()) return selectedFaces.filter { it in 0 until faceCount }.toSet()
+        val expanded = selectedFaces.filter { it in 0 until faceCount }.toMutableSet()
+        for (face in 0 until faceCount) {
+            if (face in expanded) continue
+            val offset = face * 3
+            val triangle = intArrayOf(indices[offset],indices[offset+1],indices[offset+2])
+            if (triangle.any { it !in mesh.positions.indices }) continue
+            val adjacent = (0..2).any { corner ->
+                edgeKey(triangle[corner],triangle[(corner+1)%3]) in selectedEdges
+            }
+            if (adjacent) expanded.add(face)
+        }
+        return expanded
+    }
+
     fun deleteVertex(mesh:MeshData,vertexIndex:Int):Boolean {
         if(vertexIndex !in mesh.positions.indices) return false
         val oldCount=mesh.positions.size

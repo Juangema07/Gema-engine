@@ -275,7 +275,7 @@ object FbxAsciiSceneImporter {
                     restTransform=transform
                 )
             }
-            val rig=EditorRig(models.first { it.id==rootId }.name.ifBlank { "FBX Armature" },bones)
+            val rig=EditorRig(models.first { it.id==rootId }.name.ifBlank { "FBX Armature" },bones.toMutableList())
             val newRigIndex=asset.rigs.size
             ordered.forEach { rigIndexByModel[it]=newRigIndex }
             asset.rigs.add(rig)
@@ -441,8 +441,8 @@ object GltfSceneImporter {
         val skins = readSkins(root, nodes, parents, AccessorReader(buffers, views, accessors))
         val asset = ImportedAsset(fileName.substringBeforeLast('.'))
         asset.rigs.addAll(skins)
-        asset.cameras.addAll(readCameras(root,nodes,visibleNodes))
-        asset.lights.addAll(readPunctualLights(root,nodes,visibleNodes))
+        asset.cameras.addAll(readCameras(root,nodes,visibleNodes.toList()))
+        asset.lights.addAll(readPunctualLights(root,nodes,visibleNodes.toList()))
         visibleNodes.forEach { nodeIndex ->
             val node=nodes.getJSONObject(nodeIndex)
             asset.hierarchyNodes.add(ImportedHierarchyNode(
