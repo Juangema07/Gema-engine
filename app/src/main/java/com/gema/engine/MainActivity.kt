@@ -567,6 +567,38 @@ class MainActivity : Activity() {
         openEditor("Scene")
     }
 
+    /** Keeps app controls inside the safe area on Android 15+ edge-to-edge windows. */
+    private fun applySystemBarInsets(content: View) {
+        val baseLeft = content.paddingLeft
+        val baseTop = content.paddingTop
+        val baseRight = content.paddingRight
+        val baseBottom = content.paddingBottom
+        content.setOnApplyWindowInsetsListener { view, insets ->
+            var insetLeft = 0
+            var insetTop = 0
+            var insetRight = 0
+            var insetBottom = 0
+            if (Build.VERSION.SDK_INT >= 30) {
+                val safe = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()
+                )
+                insetLeft = safe.left
+                insetTop = safe.top
+                insetRight = safe.right
+                insetBottom = safe.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    insetLeft = insets.systemWindowInsetLeft
+                    insetTop = insets.systemWindowInsetTop
+                    insetRight = insets.systemWindowInsetRight
+                    insetBottom = insets.systemWindowInsetBottom
+                }
+            }
+            view.setPadding(baseLeft + insetLeft, baseTop + insetTop, baseRight + insetRight, baseBottom + insetBottom)
+            insets
+        }
+    }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun newRoot() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(BG)
@@ -684,6 +716,7 @@ class MainActivity : Activity() {
         })
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        applySystemBarInsets(root)
         setContentView(root)
     }
 
