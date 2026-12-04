@@ -2248,7 +2248,7 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(9), dp(7), dp(9), dp(7))
-                background = panelBackground(modifier.enabled)
+                setBackgroundColor(if (modifier.enabled) SURFACE_2 else SURFACE)
             }
             val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             heading.addView(text((index + 1).toString() + ". " + modifier.name, 11f, if (modifier.enabled) TEXT else MUTED, true),
