@@ -452,6 +452,8 @@ class MainActivity : Activity() {
     private val workspaceButtons = linkedMapOf<String,Button>()
     private val toolButtons = linkedMapOf<String,Button>()
     private var activeWorkspace = "Editor"
+    private var hierarchyFilter = ""
+    private val collapsedHierarchyNodes = mutableSetOf<String>()
     private val precisionButtons = linkedMapOf<String,Button>()
     private var assetsTreeUri: Uri? = null
     private var pendingImportUri: Uri? = null
@@ -1236,7 +1238,7 @@ class MainActivity : Activity() {
     }
 
     private fun scenePanel() {
-        section("Jerarquía de escena", "Selecciona, renombra, duplica o elimina objetos")
+        section("Jerarquía de escena", "Organiza objetos y relaciones padre / hijo")
         val history = LinearLayout(this)
         history.addView(btn("↶ Deshacer", { undoProject() }))
         history.addView(btn("↷ Rehacer", { redoProject() }))
@@ -1246,20 +1248,103 @@ class MainActivity : Activity() {
         actions.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
         actions.addView(btn("Eliminar", { deleteSelected() }))
         panel.addView(actions)
-        project.scene.nodes.forEach { node ->
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(2), dp(6), dp(2)) }
-            row.addView(text((if (node.id == selectedId) "◆  " else "◇  ") + node.name, 13f,
-                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId), LinearLayout.LayoutParams(0, dp(38), 1f))
-            row.addView(btn("⋯", { objectActions(node) }))
-            row.setOnClickListener { selectedId = node.id; openEditor("Scene") }
-            row.setBackgroundColor(if (node.id == selectedId) 0xff263a4e.toInt() else Color.TRANSPARENT)
-            panel.addView(row)
+
+        val search = EditText(this).apply {
+            hint = "Buscar objetos en la escena"
+            setSingleLine(true)
+            textSize = 12f
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+            setText(hierarchyFilter)
         }
-        panel.addView(text("Cámaras: " + project.scene.cameras.size + "  ·  Luces: " + project.lights.size +
-            "  ·  Armatures: " + project.rigs.size, 10f, MUTED))
+        panel.addView(search, LinearLayout.LayoutParams(-1, dp(42)).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(5)
+        })
+
+        val tree = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel.addView(tree)
+        fun renderTree(rawQuery: String) {
+            tree.removeAllViews()
+            val nodes = project.scene.nodes
+            val nodesById = nodes.associateBy { it.id }
+            val childrenByParent = nodes.groupBy { it.parentId }
+            val query = rawQuery.trim()
+            val visibleIds = linkedSetOf<String>()
+            if (query.isEmpty()) {
+                visibleIds.addAll(nodes.map { it.id })
+            } else {
+                nodes.filter { it.name.contains(query, ignoreCase = true) }.forEach { match ->
+                    var cursor: SceneNode? = match
+                    val chain = mutableSetOf<String>()
+                    while (cursor != null && chain.add(cursor.id)) {
+                        visibleIds.add(cursor.id)
+                        cursor = cursor.parentId?.let { nodesById[it] }
+                    }
+                }
+            }
+            val visited = mutableSetOf<String>()
+            fun addNode(node: SceneNode, depth: Int) {
+                if (node.id !in visibleIds || !visited.add(node.id)) return
+                val children = childrenByParent[node.id].orEmpty().filter { it.id in visibleIds }
+                val expanded = query.isNotEmpty() || node.id !in collapsedHierarchyNodes
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(5 + depth * 12), dp(1), dp(3), dp(1))
+                    setBackgroundColor(if (node.id == selectedId) 0xff30204a.toInt() else Color.TRANSPARENT)
+                }
+                val disclosure = text(
+                    if (children.isEmpty()) " " else if (expanded) "▾" else "▸",
+                    13f, MUTED, true
+                ).apply {
+                    gravity = Gravity.CENTER
+                    setOnClickListener {
+                        if (children.isNotEmpty()) {
+                            if (node.id in collapsedHierarchyNodes) collapsedHierarchyNodes.remove(node.id)
+                            else collapsedHierarchyNodes.add(node.id)
+                            renderTree(search.text?.toString().orEmpty())
+                        }
+                    }
+                }
+                row.addView(disclosure, LinearLayout.LayoutParams(dp(24), dp(38)))
+                row.addView(text(
+                    (if (node.mesh != null) "⬡  " else "◇  ") + node.name,
+                    12f, if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId
+                ), LinearLayout.LayoutParams(0, dp(38), 1f))
+                row.addView(btn("⋯", { objectActions(node) }))
+                row.setOnClickListener {
+                    selectedId = node.id
+                    pushSceneToRenderer()
+                    refreshViewportSelection()
+                    openEditor("Scene")
+                }
+                row.setOnLongClickListener { objectActions(node); true }
+                tree.addView(row)
+                if (expanded) children.forEach { addNode(it, depth + 1) }
+            }
+            nodes.filter { it.parentId == null || it.parentId !in nodesById }.forEach { addNode(it, 0) }
+            nodes.filter { it.id !in visited }.forEach { addNode(it, 0) }
+            if (tree.childCount == 0) {
+                tree.addView(text(if (query.isEmpty()) "La escena está vacía" else "No hay objetos que coincidan", 11f, MUTED))
+            }
+            tree.addView(text("${visibleIds.size} objetos visibles · ${nodes.size} en total", 9f, MUTED))
+        }
+        renderTree(hierarchyFilter)
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                hierarchyFilter = s?.toString().orEmpty()
+                renderTree(hierarchyFilter)
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        panel.addView(text("Cámaras: ${project.scene.cameras.size}  ·  Luces: ${project.lights.size}  ·  Armatures: ${project.rigs.size}", 10f, MUTED))
     }
 
-    private fun objectActions(node: SceneNode) {
+        private fun objectActions(node: SceneNode) {
         AlertDialog.Builder(this).setTitle(node.name)
             .setItems(arrayOf("Seleccionar", "Renombrar", "Duplicar", "Eliminar", "Añadir física")) { _, choice ->
                 when (choice) {
