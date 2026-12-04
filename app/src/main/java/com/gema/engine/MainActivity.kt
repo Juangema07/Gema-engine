@@ -1967,6 +1967,48 @@ class MainActivity : Activity() {
                     panel.addView(faceRow)
                 }
             }
+            if (meshSelectionMode == "FACE") {
+                val selectedFaceIndices = {
+                    val activeFaces = selectedMeshFaces.ifEmpty { setOf(selectedFaceIndex) }
+                    activeFaces.filter { it in 0 until faceCount }.distinct().sortedDescending()
+                }
+                val faceOperations = LinearLayout(this)
+                faceOperations.addView(btn("Extruir selección", {
+                    val targets = selectedFaceIndices()
+                    if (targets.isEmpty()) {
+                        toast("No hay caras válidas seleccionadas.")
+                    } else {
+                        recordUndo()
+                        val completed = targets.count { MeshEditing.extrudeTriangle(mesh, it, 0.25f) }
+                        if (completed > 0) {
+                            pushSceneToRenderer()
+                            toast("$completed cara(s) extruida(s)")
+                            openEditor("Transform")
+                        } else {
+                            toast("No se pudo extruir la selección.")
+                        }
+                    }
+                }, true), LinearLayout.LayoutParams(0, dp(38), 1f))
+                faceOperations.addView(btn("Inset selección", {
+                    val targets = selectedFaceIndices()
+                    if (targets.isEmpty()) {
+                        toast("No hay caras válidas seleccionadas.")
+                    } else {
+                        recordUndo()
+                        val completed = targets.count { MeshEditing.insetTriangle(mesh, it) }
+                        if (completed > 0) {
+                            pushSceneToRenderer()
+                            toast("Inset aplicado a $completed cara(s)")
+                            openEditor("Transform")
+                        } else {
+                            toast("No se pudo aplicar inset a la selección.")
+                        }
+                    }
+                }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                panel.addView(text("OPERACIONES SOBRE LA SELECCIÓN", 10f, MUTED, true))
+                panel.addView(faceOperations)
+            }
+
             val topologyRow=LinearLayout(this)
             topologyRow.addView(btn("Subdividir · uniforme", {
                 recordUndo()
