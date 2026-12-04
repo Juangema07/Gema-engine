@@ -77,7 +77,7 @@ data class SceneNode(
     var parentId: String? = null
 )
 
-data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3, var interpolation: String = "LINEAR")
+data class TransformKeyframe(var time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3, var interpolation: String = "LINEAR")
 
 data class AnimationTrack(
     val nodeId: String,
