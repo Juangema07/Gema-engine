@@ -450,6 +450,7 @@ class MainActivity : Activity() {
     private val tabButtons = linkedMapOf<String,Button>()
     private val modeButtons = linkedMapOf<String,Button>()
     private val workspaceButtons = linkedMapOf<String,Button>()
+    private val toolButtons = linkedMapOf<String,Button>()
     private var activeWorkspace = "Editor"
     private val precisionButtons = linkedMapOf<String,Button>()
     private var assetsTreeUri: Uri? = null
@@ -701,6 +702,7 @@ class MainActivity : Activity() {
             updateTabButtons()
             updateModeButtons()
             updateWorkspaceButtons()
+            updateToolButtons()
             buildPanel()
             pushSceneToRenderer()
             gizmoView?.invalidate()
@@ -784,24 +786,36 @@ class MainActivity : Activity() {
             Triple("☼", "Efectos", "Effects"),
             Triple("▦", "Assets", "Assets")
         )
+        toolButtons.clear()
         toolItems.forEach { item ->
-            val active = when (item.third) {
-                "MOVE" -> transformMode == "MOVE"
-                "ROTATE" -> transformMode == "ROTATE"
-                "SCALE" -> transformMode == "SCALE"
-                else -> activeTab == item.third
+            val active = when (item.second) {
+                "Mover" -> transformMode == "MOVE"
+                "Rotar" -> transformMode == "ROTATE"
+                "Escalar" -> transformMode == "SCALE"
+                "Modelado", "Escultura" -> activeTab == "Transform"
+                "Rigging" -> activeTab == "Rig"
+                "Animación" -> activeTab == "Animation"
+                "Materiales" -> activeTab == "Materials"
+                "Efectos" -> activeTab == "Effects"
+                "Assets" -> activeTab == "Assets"
+                else -> activeTab == "Scene"
             }
-            rail.addView(btn(item.first + "\n" + item.second, {
-                when (item.third) {
-                    "MOVE", "ROTATE", "SCALE" -> {
-                        transformMode = item.third
-                        updateModeButtons()
-                        gizmoView?.invalidate()
-                        if (activeTab != "Transform") openEditor("Transform")
+            val toolButton = btn(
+                if (resources.configuration.screenWidthDp < 500) item.first else item.first + "\n" + item.second,
+                {
+                    when (item.third) {
+                        "MOVE", "ROTATE", "SCALE" -> {
+                            transformMode = item.third
+                            updateModeButtons()
+                            gizmoView?.invalidate()
+                            if (activeTab != "Transform") openEditor("Transform") else updateToolButtons()
+                        }
+                        else -> openEditor(item.third)
                     }
-                    else -> openEditor(item.third)
-                }
-            }, active), LinearLayout.LayoutParams(-1, dp(54)).apply {
+                }, active
+            ).apply { contentDescription = item.second }
+            toolButtons[item.second] = toolButton
+            rail.addView(toolButton, LinearLayout.LayoutParams(-1, dp(54)).apply {
                 bottomMargin = dp(5)
             })
         }
@@ -1088,6 +1102,25 @@ class MainActivity : Activity() {
             }
         }
         updateWorkspaceButtons()
+    }
+
+    private fun updateToolButtons() {
+        toolButtons.forEach { (name, button) ->
+            val active = when (name) {
+                "Mover" -> transformMode == "MOVE"
+                "Rotar" -> transformMode == "ROTATE"
+                "Escalar" -> transformMode == "SCALE"
+                "Modelado", "Escultura" -> activeTab == "Transform"
+                "Rigging" -> activeTab == "Rig"
+                "Animación" -> activeTab == "Animation"
+                "Materiales" -> activeTab == "Materials"
+                "Efectos" -> activeTab == "Effects"
+                "Assets" -> activeTab == "Assets"
+                else -> activeTab == "Scene"
+            }
+            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (active) ACCENT else SURFACE_2))
+            button.setTextColor(if (active) Color.WHITE else TEXT)
+        }
     }
 
     private fun updateWorkspaceButtons() {
