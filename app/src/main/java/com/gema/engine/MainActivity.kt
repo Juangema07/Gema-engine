@@ -157,6 +157,193 @@ private data class RenderItem(
     val wireframe: Boolean, val outlines: Boolean
 )
 
+/** Touch-editable single-channel animation curve editor. */
+private class AnimationCurveEditorView(
+    context: android.content.Context,
+    private val clip: AnimationClip,
+    private val track: AnimationTrack,
+    private val axis: Int,
+    private val onEdit: (String) -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val plot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var activeKey: TransformKeyframe? = null
+    private val left get() = 42f * density
+    private val right get() = width - 14f * density
+    private val top get() = 16f * density
+    private val bottom get() = height - 28f * density
+
+    private fun channel(key: TransformKeyframe): Float = when (axis) {
+        0 -> key.position.x
+        2 -> key.position.z
+        else -> key.position.y
+    }
+
+    private fun setChannel(key: TransformKeyframe, value: Float) {
+        when (axis) {
+            0 -> key.position.x = value
+            2 -> key.position.z = value
+            else -> key.position.y = value
+        }
+    }
+
+    private fun range(): Pair<Float, Float> {
+        val values = track.keys.map { channel(it) }
+        if (values.isEmpty()) return -1f to 1f
+        var low = values.minOrNull() ?: -1f
+        var high = values.maxOrNull() ?: 1f
+        if (high - low < 0.001f) { low -= 1f; high += 1f }
+        val pad = (high - low) * 0.18f
+        return (low - pad) to (high + pad)
+    }
+
+    private fun point(key: TransformKeyframe, low: Float, high: Float): Pair<Float, Float> {
+        val duration = clip.duration.coerceAtLeast(0.01f)
+        val x = left + (key.time / duration).coerceIn(0f, 1f) * (right - left)
+        val y = bottom - ((channel(key) - low) / (high - low)) * (bottom - top)
+        return x to y
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(0xff0b111a.toInt())
+        plot.style = Paint.Style.STROKE
+        plot.strokeWidth = 1f * density
+        plot.color = 0xff293647.toInt()
+        for (i in 0..5) {
+            val x = left + (right - left) * i / 5f
+            canvas.drawLine(x, top, x, bottom, plot)
+        }
+        for (i in 0..4) {
+            val y = top + (bottom - top) * i / 4f
+            canvas.drawLine(left, y, right, y, plot)
+        }
+        plot.style = Paint.Style.FILL
+        plot.textSize = 10f * density
+        plot.color = 0xff8795a8.toInt()
+        canvas.drawText("0", left - 12f * density, bottom + 17f * density, plot)
+        canvas.drawText("%.1f s".format(clip.duration), right - 34f * density, bottom + 17f * density, plot)
+
+        val keys = track.keys.sortedBy { it.time }
+        if (keys.isEmpty()) {
+            plot.color = 0xff9aa8bb.toInt()
+            canvas.drawText("Añade keyframes para crear una curva", left, (top + bottom) * 0.5f, plot)
+            return
+        }
+        val (low, high) = range()
+        if (keys.size > 1) {
+            val curve = Path()
+            val first = point(keys.first(), low, high)
+            curve.moveTo(first.first, first.second)
+            for (i in 0 until keys.lastIndex) {
+                val current = point(keys[i], low, high)
+                val next = point(keys[i + 1], low, high)
+                val dx = next.first - current.first
+                when (keys[i].interpolation) {
+                    "CONSTANT" -> {
+                        curve.lineTo(next.first, current.second)
+                        curve.lineTo(next.first, next.second)
+                    }
+                    "BEZIER" -> curve.cubicTo(
+                        current.first + dx / 3f, current.second,
+                        next.first - dx / 3f, next.second,
+                        next.first, next.second
+                    )
+                    else -> curve.lineTo(next.first, next.second)
+                }
+            }
+            plot.color = 0xffa45bff.toInt()
+            plot.strokeWidth = 2.4f * density
+            plot.style = Paint.Style.STROKE
+            canvas.drawPath(curve, plot)
+            plot.style = Paint.Style.FILL
+        }
+        keys.forEach { key ->
+            val p = point(key, low, high)
+            val selected = key === activeKey
+            plot.color = if (selected) 0xffffffff.toInt() else 0xffb36cff.toInt()
+            val size = (if (selected) 6f else 4.5f) * density
+            val diamond = Path().apply {
+                moveTo(p.first, p.second - size)
+                lineTo(p.first + size, p.second)
+                lineTo(p.first, p.second + size)
+                lineTo(p.first - size, p.second)
+                close()
+            }
+            canvas.drawPath(diamond, plot)
+        }
+        plot.color = 0xff9aa8bb.toInt()
+        plot.textSize = 10f * density
+        canvas.drawText("POS " + listOf("X", "Y", "Z")[axis.coerceIn(0, 2)], 8f * density, 13f * density, plot)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val (low, high) = range()
+                activeKey = track.keys.minByOrNull { key ->
+                    val p = point(key, low, high)
+                    val dx = p.first - event.x
+                    val dy = p.second - event.y
+                    dx * dx + dy * dy
+                }
+                val key = activeKey ?: return false
+                val p = point(key, low, high)
+                val dx = p.first - event.x
+                val dy = p.second - event.y
+                if (dx * dx + dy * dy > (30f * density) * (30f * density)) {
+                    activeKey = null
+                    return false
+                }
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onEdit("start")
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val key = activeKey ?: return false
+                val (low, high) = range()
+                val duration = clip.duration.coerceAtLeast(0.01f)
+                val fraction = ((event.x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val proposed = fraction * duration
+                val ordered = track.keys.sortedBy { it.time }
+                val index = ordered.indexOfFirst { it === key }
+                val minTime = if (index > 0) ordered[index - 1].time + 0.01f else 0f
+                val maxTime = if (index >= 0 && index < ordered.lastIndex) ordered[index + 1].time - 0.01f else duration
+                key.time = proposed.coerceIn(minTime.coerceAtMost(maxTime), maxTime.coerceAtLeast(minTime))
+                val valueFraction = ((bottom - event.y) / (bottom - top).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                setChannel(key, low + valueFraction * (high - low))
+                track.keys.sortBy { it.time }
+                invalidate()
+                onEdit("change")
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (activeKey != null) {
+                    track.keys.sortBy { it.time }
+                    onEdit("end")
+                    activeKey = null
+                    invalidate()
+                    performClick()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                activeKey = null
+                onEdit("end")
+                invalidate()
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
 private class OrbitGLView(
     activity: Activity,
     private val onOrbit: (Float, Float) -> Unit,
