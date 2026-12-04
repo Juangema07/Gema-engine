@@ -1196,7 +1196,7 @@ class MainActivity : Activity() {
         var filteredCommands: List<Pair<String, () -> Unit>> = commands
         val search = EditText(this).apply {
             hint = "Buscar operación..."
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             setTextColor(TEXT)
             setHintTextColor(MUTED)
