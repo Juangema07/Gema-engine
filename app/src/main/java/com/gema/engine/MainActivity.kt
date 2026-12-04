@@ -368,6 +368,161 @@ private class AnimationCurveEditorView(
     }
 }
 
+/** Basic editable UV0 map: draws triangle UVs and supports direct point dragging. */
+private class UvMapEditorView(
+    context: android.content.Context,
+    private val mesh: MeshData,
+    private val selectedProvider: () -> Int,
+    private val onStartEdit: () -> Unit,
+    private val onSelect: (Int) -> Unit,
+    private val onChange: () -> Unit,
+    private val onFinishEdit: () -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var activeIndex = -1
+    private var left = 0f
+    private var top = 0f
+    private var side = 0f
+
+    private fun updateBounds() {
+        val margin = 16f * density
+        side = (minOf(width.toFloat(), height.toFloat()) - margin * 2f).coerceAtLeast(1f)
+        left = (width - side) * 0.5f
+        top = (height - side) * 0.5f
+    }
+
+    private fun toScreen(uv: Vec2): Pair<Float, Float> =
+        (left + uv.x * side) to (top + (1f - uv.y) * side)
+
+    private fun toUv(x: Float, y: Float): Pair<Float, Float> =
+        ((x - left) / side).coerceIn(0f, 1f) to (1f - (y - top) / side).coerceIn(0f, 1f)
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(0xff0b111a.toInt())
+        updateBounds()
+        if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) {
+            paint.color = 0xff9aa8bb.toInt()
+            paint.textSize = 11f * density
+            canvas.drawText("No hay UV0. Genera una proyección para empezar.", 12f * density, height * 0.5f, paint)
+            return
+        }
+
+        paint.style = Paint.Style.FILL
+        paint.color = 0xff151020.toInt()
+        canvas.drawRect(left, top, left + side, top + side, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f * density
+        for (step in 0..10) {
+            val offset = side * step / 10f
+            paint.color = if (step == 0 || step == 10) 0xff8062a7.toInt() else 0x334e3a70
+            canvas.drawLine(left + offset, top, left + offset, top + side, paint)
+            canvas.drawLine(left, top + offset, left + side, top + offset, paint)
+        }
+        paint.color = 0xffb98aff.toInt()
+        paint.strokeWidth = 1.5f * density
+        canvas.drawRect(left, top, left + side, top + side, paint)
+
+        canvas.save()
+        canvas.clipRect(left, top, left + side, top + side)
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+        val faceLimit = minOf(indices.size / 3, 6000)
+        paint.color = 0xffa77be3.toInt()
+        paint.strokeWidth = 1.2f * density
+        paint.style = Paint.Style.STROKE
+        for (face in 0 until faceLimit) {
+            val offset = face * 3
+            val aIndex = indices[offset]
+            val bIndex = indices[offset + 1]
+            val cIndex = indices[offset + 2]
+            if (aIndex !in mesh.texCoords0.indices || bIndex !in mesh.texCoords0.indices || cIndex !in mesh.texCoords0.indices) continue
+            val a = toScreen(mesh.texCoords0[aIndex])
+            val b = toScreen(mesh.texCoords0[bIndex])
+            val d = toScreen(mesh.texCoords0[cIndex])
+            canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+            canvas.drawLine(b.first, b.second, d.first, d.second, paint)
+            canvas.drawLine(d.first, d.second, a.first, a.second, paint)
+        }
+        paint.style = Paint.Style.FILL
+        val pointLimit = minOf(mesh.texCoords0.size, 9000)
+        for (index in 0 until pointLimit) {
+            val point = toScreen(mesh.texCoords0[index])
+            val selected = index == selectedProvider()
+            paint.color = if (selected) 0xffffffff.toInt() else 0xffb18ae8.toInt()
+            canvas.drawCircle(point.first, point.second, (if (selected) 5f else 2.8f) * density, paint)
+            if (selected) {
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xffa45bff.toInt()
+                paint.strokeWidth = 2f * density
+                canvas.drawCircle(point.first, point.second, 9f * density, paint)
+                paint.style = Paint.Style.FILL
+            }
+        }
+        canvas.restore()
+        paint.color = 0xff9aa8bb.toInt()
+        paint.textSize = 9f * density
+        paint.style = Paint.Style.FILL
+        canvas.drawText("UV0 · " + mesh.texCoords0.size + " puntos · " + faceLimit + " caras", left, top + side + 13f * density, paint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) return false
+        updateBounds()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                var best = -1
+                var bestDistance = Float.POSITIVE_INFINITY
+                mesh.texCoords0.forEachIndexed { index, uv ->
+                    val point = toScreen(uv)
+                    val dx = point.first - event.x
+                    val dy = point.second - event.y
+                    val distance = dx * dx + dy * dy
+                    if (distance < bestDistance) { bestDistance = distance; best = index }
+                }
+                val hitRadius = 22f * density
+                if (best < 0 || bestDistance > hitRadius * hitRadius) return false
+                activeIndex = best
+                onStartEdit()
+                onSelect(best)
+                parent?.requestDisallowInterceptTouchEvent(true)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val uv = mesh.texCoords0.getOrNull(activeIndex) ?: return false
+                val point = toUv(event.x, event.y)
+                uv.x = point.first
+                uv.y = point.second
+                onChange()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (activeIndex >= 0) {
+                    activeIndex = -1
+                    onFinishEdit()
+                    invalidate()
+                    performClick()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (activeIndex >= 0) onFinishEdit()
+                activeIndex = -1
+                invalidate()
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
+
 private class OrbitGLView(
     activity: Activity,
     private val onOrbit: (Float, Float) -> Unit,
