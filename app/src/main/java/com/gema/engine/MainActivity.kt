@@ -1193,7 +1193,7 @@ class MainActivity : Activity() {
         addCommand("Deshacer") { undoProject() }
         addCommand("Rehacer") { redoProject() }
 
-        var filteredCommands = commands
+        var filteredCommands: List<Pair<String, () -> Unit>> = commands
         val search = EditText(this).apply {
             hint = "Buscar operación..."
             singleLine = true
