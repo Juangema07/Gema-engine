@@ -1382,7 +1382,7 @@ class MainActivity : Activity() {
                 tree.addView(row)
                 if (expanded) children.forEach { addNode(it, depth + 1) }
             }
-            nodes.filter { it.parentId == null || it.parentId !in nodesById }.forEach { addNode(it, 0) }
+            nodes.filter { node -> node.parentId?.let { parentId -> parentId !in nodesById } ?: true }.forEach { addNode(it, 0) }
             if (tree.childCount == 0) {
                 nodes.firstOrNull { it.id in visibleIds }?.let { addNode(it, 0) }
             }
@@ -1463,7 +1463,14 @@ class MainActivity : Activity() {
 
     private fun transformPanel() {
         val node = selectedNode() ?: run { section("Transformación", "Selecciona un objeto"); return }
-        section("Transformación", node.name)
+        section("INSPECTOR  ·  TRANSFORMACIÓN", node.name)
+        if (activeTab == "Scene") {
+            val inspectorLinks = LinearLayout(this)
+            inspectorLinks.addView(btn("Materiales", { openEditor("Materials") }), LinearLayout.LayoutParams(0, dp(36), 1f))
+            inspectorLinks.addView(btn("Físicas", { openEditor("Physics") }), LinearLayout.LayoutParams(0, dp(36), 1f))
+            inspectorLinks.addView(btn("Rigging", { openEditor("Rig") }), LinearLayout.LayoutParams(0, dp(36), 1f))
+            panel.addView(inspectorLinks)
+        }
         val p = node.transform.position; val r = node.transform.rotationEuler; val s = node.transform.scale
         panel.addView(text("Posición  X %.2f  Y %.2f  Z %.2f".format(p.x,p.y,p.z), 12f))
         axisButtons("Mover") { axis, value -> when(axis) { 0 -> p.x += value; 1 -> p.y += value; else -> p.z += value } }
