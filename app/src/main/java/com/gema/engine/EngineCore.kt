@@ -184,7 +184,8 @@ object GmeCodec {
                     keys.put(JSONObject().put("time", key.time.toDouble())
                         .put("position", vecToJson(key.position))
                         .put("rotation", vecToJson(key.rotation))
-                        .put("scale", vecToJson(key.scale))\n                        .put("interpolation", key.interpolation))
+                        .put("scale", vecToJson(key.scale))
+                        .put("interpolation", key.interpolation))
                 }
                 tracks.put(JSONObject().put("nodeId", track.nodeId).put("keys", keys))
             }
