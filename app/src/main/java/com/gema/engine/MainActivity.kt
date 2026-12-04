@@ -987,7 +987,7 @@ class MainActivity : Activity() {
         })
         gizmoView = TransformGizmoView(this,
             { transformMode },
-            { selectedNode() != null && (!meshEditMode || (meshSelectionMode == "VERTEX" && transformMode == "MOVE")) },
+            { selectedNode() != null && (!meshEditMode || transformMode == "MOVE") },
             { currentGizmoTransform()?.let { renderer.projectPoint(it, glView.width.toFloat(), glView.height.toFloat()) } },
             { currentGizmoTransform()?.let { renderer.projectAxes(it, glView.width.toFloat(), glView.height.toFloat(), transformSpace == "LOCAL") } },
             { recordUndo() },
@@ -1277,10 +1277,11 @@ class MainActivity : Activity() {
 
     private fun applyGizmoDelta(axis: Int, delta: Float) {
         if (meshEditMode) {
-            if (meshSelectionMode != "VERTEX" || transformMode != "MOVE") return
+            if (transformMode != "MOVE") return
             val node = selectedNode() ?: return
             val mesh = node.mesh ?: return
-            val vertex = mesh.positions.getOrNull(selectedVertexIndex) ?: return
+            val selectedIndices = selectedMeshElementIndices(mesh)
+            if (selectedIndices.isEmpty()) return
             val amount = snapDelta(axis, delta * 1.6f, 0.25f)
             val direction = when (axis) {
                 0 -> Vec3(1f, 0f, 0f)
@@ -1297,9 +1298,12 @@ class MainActivity : Activity() {
                     Vec3(out[0] * amount, out[1] * amount, out[2] * amount)
                 } else direction * amount
             }
-            vertex.x += localDelta.x
-            vertex.y += localDelta.y
-            vertex.z += localDelta.z
+            selectedIndices.forEach { index ->
+                val vertex = mesh.positions.getOrNull(index) ?: return@forEach
+                vertex.x += localDelta.x
+                vertex.y += localDelta.y
+                vertex.z += localDelta.z
+            }
             MeshEditing.recalculateNormals(mesh)
             pushSceneToRenderer()
             gizmoView?.invalidate()
