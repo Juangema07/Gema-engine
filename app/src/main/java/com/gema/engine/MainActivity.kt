@@ -168,6 +168,8 @@ private class AnimationCurveEditorView(
     private val density = resources.displayMetrics.density
     private val plot = Paint(Paint.ANTI_ALIAS_FLAG)
     private var activeKey: TransformKeyframe? = null
+    private var dragLow = -1f
+    private var dragHigh = 1f
     private val left get() = 42f * density
     private val right get() = width - 14f * density
     private val top get() = 16f * density
@@ -288,6 +290,8 @@ private class AnimationCurveEditorView(
                     dx * dx + dy * dy
                 }
                 val key = activeKey ?: return false
+                dragLow = low
+                dragHigh = high
                 val p = point(key, low, high)
                 val dx = p.first - event.x
                 val dy = p.second - event.y
@@ -302,7 +306,8 @@ private class AnimationCurveEditorView(
             }
             MotionEvent.ACTION_MOVE -> {
                 val key = activeKey ?: return false
-                val (low, high) = range()
+                val low = dragLow
+                val high = dragHigh
                 val duration = clip.duration.coerceAtLeast(0.01f)
                 val fraction = ((event.x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val proposed = fraction * duration
@@ -1033,7 +1038,6 @@ class MainActivity : Activity() {
             modeButtons[mode] = modeButton
             tools.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        root.addView(tools)
         val precisionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         precisionRowView = precisionRow
         precisionRow.addView(btn("Espacio: " + transformSpace, {
@@ -1046,8 +1050,6 @@ class MainActivity : Activity() {
             snapRemainders.fill(0f)
             updatePrecisionButtons()
         }))
-        root.addView(precisionRow)
-
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
@@ -1057,7 +1059,6 @@ class MainActivity : Activity() {
             tabStrip.addView(tabButton)
         }
         tabsScroll.addView(tabStrip)
-        root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
 
         val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(SURFACE) }
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(12)) }
