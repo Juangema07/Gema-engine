@@ -1075,6 +1075,415 @@ object MeshEditing {
     }
 }
 
+data class UvIsland(
+    val faceIndices: Set<Int>,
+    val vertexIndices: Set<Int>,
+    val sharedVertexIndices: Set<Int> = emptySet()
+)
+
+/** UV0 island analysis and lightweight layout operations for triangle meshes. */
+object UvEditing {
+    private data class PositionKey(val x: Long, val y: Long, val z: Long)
+    private data class UvKey(val u: Long, val v: Long)
+    private data class GeometricEdgeKey(val first: PositionKey, val second: PositionKey)
+    private data class EdgeUse(
+        val face: Int,
+        val firstVertex: Int,
+        val secondVertex: Int,
+        val firstUv: UvKey,
+        val secondUv: UvKey
+    )
+
+    private fun positionKey(point: Vec3, tolerance: Float) = PositionKey(
+        kotlin.math.round(point.x / tolerance).toLong(),
+        kotlin.math.round(point.y / tolerance).toLong(),
+        kotlin.math.round(point.z / tolerance).toLong()
+    )
+
+    private fun uvKey(point: Vec2) = UvKey(
+        kotlin.math.round(point.x * 100_000f).toLong(),
+        kotlin.math.round(point.y * 100_000f).toLong()
+    )
+
+    fun islands(mesh: MeshData): List<UvIsland> {
+        if (mesh.positions.isEmpty() || mesh.texCoords0.size != mesh.positions.size) return emptyList()
+        val indices = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices
+        val faceCount = indices.size / 3
+        if (faceCount == 0) return emptyList()
+
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        mesh.positions.forEach { p ->
+            minX = minOf(minX, p.x); minY = minOf(minY, p.y); minZ = minOf(minZ, p.z)
+            maxX = maxOf(maxX, p.x); maxY = maxOf(maxY, p.y); maxZ = maxOf(maxZ, p.z)
+        }
+        val dx = maxX - minX
+        val dy = maxY - minY
+        val dz = maxZ - minZ
+        val tolerance = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00001f)
+            .coerceAtLeast(0.000001f)
+
+        val parent = IntArray(faceCount) { it }
+        val rank = IntArray(faceCount)
+        fun find(value: Int): Int {
+            var root = value
+            while (parent[root] != root) root = parent[root]
+            var current = value
+            while (parent[current] != current) {
+                val next = parent[current]
+                parent[current] = root
+                current = next
+            }
+            return root
+        }
+        fun union(first: Int, second: Int) {
+            var a = find(first)
+            var b = find(second)
+            if (a == b) return
+            if (rank[a] < rank[b]) {
+                val swap = a
+                a = b
+                b = swap
+            }
+            parent[b] = a
+            if (rank[a] == rank[b]) rank[a]++
+        }
+
+        val edgeUses = linkedMapOf<GeometricEdgeKey, MutableList<EdgeUse>>()
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val triangle = intArrayOf(indices[offset], indices[offset + 1], indices[offset + 2])
+            if (triangle.any { it !in mesh.positions.indices }) continue
+            for (corner in 0..2) {
+                val first = triangle[corner]
+                val second = triangle[(corner + 1) % 3]
+                val firstPosition = positionKey(mesh.positions[first], tolerance)
+                val secondPosition = positionKey(mesh.positions[second], tolerance)
+                if (firstPosition == secondPosition) continue
+                val ordered = if (compareValuesBy(
+                        firstPosition, secondPosition,
+                        { it.x }, { it.y }, { it.z }
+                    ) <= 0) firstPosition to secondPosition else secondPosition to firstPosition
+                val use = if (firstPosition == ordered.first) {
+                    EdgeUse(face, first, second, uvKey(mesh.texCoords0[first]), uvKey(mesh.texCoords0[second]))
+                } else {
+                    EdgeUse(face, second, first, uvKey(mesh.texCoords0[second]), uvKey(mesh.texCoords0[first]))
+                }
+                edgeUses.getOrPut(GeometricEdgeKey(ordered.first, ordered.second)) { mutableListOf() }
+                    .add(use)
+            }
+        }
+
+        edgeUses.values.forEach { uses ->
+            if (uses.size < 2) return@forEach
+            for (a in uses.indices) {
+                for (b in a + 1 until uses.size) {
+                    val first = uses[a]
+                    val second = uses[b]
+                    if (first.face != second.face &&
+                        first.firstUv == second.firstUv &&
+                        first.secondUv == second.secondUv) {
+                        union(first.face, second.face)
+                    }
+                }
+            }
+        }
+
+        val groups = linkedMapOf<Int, MutableSet<Int>>()
+        for (face in 0 until faceCount) {
+            if ((face * 3 + 2) >= indices.size) continue
+            val root = find(face)
+            val vertices = groups.getOrPut(root) { linkedSetOf() }
+            for (corner in 0..2) {
+                val index = indices[face * 3 + corner]
+                if (index in mesh.positions.indices) vertices.add(index)
+            }
+        }
+        val rawIslands = groups.map { (root, vertices) ->
+            UvIsland(
+                faceIndices = (0 until faceCount).filter { find(it) == root }.toSet(),
+                vertexIndices = vertices
+            )
+        }.sortedBy { island -> island.vertexIndices.minOrNull() ?: Int.MAX_VALUE }
+        val vertexOwners = linkedMapOf<Int, Int>()
+        rawIslands.forEach { island ->
+            island.vertexIndices.forEach { vertex ->
+                vertexOwners[vertex] = (vertexOwners[vertex] ?: 0) + 1
+            }
+        }
+        return rawIslands.map { island ->
+            island.copy(
+                sharedVertexIndices = island.vertexIndices.filterTo(linkedSetOf()) {
+                    (vertexOwners[it] ?: 0) > 1
+                }
+            )
+        }
+    }
+
+    fun translate(mesh: MeshData, island: UvIsland, deltaU: Float, deltaV: Float): Boolean {
+        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty() ||
+            island.sharedVertexIndices.isNotEmpty()) return false
+        island.vertexIndices.forEach { index ->
+            val uv = mesh.texCoords0.getOrNull(index) ?: return@forEach
+            uv.x += deltaU
+            uv.y += deltaV
+        }
+        return true
+    }
+
+    fun scale(mesh: MeshData, island: UvIsland, factor: Float): Boolean {
+        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty() ||
+            island.sharedVertexIndices.isNotEmpty()) return false
+        val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
+        if (points.isEmpty()) return false
+        val centerU = (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f
+        val centerV = (points.minOf { it.y } + points.maxOf { it.y }) * 0.5f
+        val safeFactor = factor.coerceIn(0.1f, 4f)
+        island.vertexIndices.forEach { index ->
+            val uv = mesh.texCoords0.getOrNull(index) ?: return@forEach
+            uv.x = centerU + (uv.x - centerU) * safeFactor
+            uv.y = centerV + (uv.y - centerV) * safeFactor
+        }
+        return true
+    }
+
+    fun rotate(mesh: MeshData, island: UvIsland, degrees: Float): Boolean {
+        if (mesh.texCoords0.size != mesh.positions.size || island.vertexIndices.isEmpty() ||
+            island.sharedVertexIndices.isNotEmpty()) return false
+        val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
+        if (points.isEmpty()) return false
+        val centerU = (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f
+        val centerV = (points.minOf { it.y } + points.maxOf { it.y }) * 0.5f
+        val radians = Math.toRadians(degrees.toDouble())
+        val cosine = kotlin.math.cos(radians).toFloat()
+        val sine = kotlin.math.sin(radians).toFloat()
+        island.vertexIndices.forEach { index ->
+            val uv = mesh.texCoords0.getOrNull(index) ?: return@forEach
+            val x = uv.x - centerU
+            val y = uv.y - centerV
+            uv.x = centerU + x * cosine - y * sine
+            uv.y = centerV + x * sine + y * cosine
+        }
+        return true
+    }
+
+    /**
+     * Creates a box-projected UV0 layout. Vertices are split by projection axis,
+     * so adjacent faces with different orientations become separate UV islands.
+     */
+    fun generateBoxProjection(mesh: MeshData): Boolean {
+        if (mesh.positions.size < 3 || mesh.positions.size > 120_000) return false
+        val source = if (mesh.triangleIndices.isEmpty())
+            mesh.positions.indices.toList() else mesh.triangleIndices.toList()
+        if (source.isEmpty() || source.size % 3 != 0 ||
+            source.any { it !in mesh.positions.indices }) return false
+
+        val oldPositions = mesh.positions.map { it.copy() }
+        val oldNormals = if (mesh.normals.size == oldPositions.size) mesh.normals.map { it.copy() } else emptyList()
+        val oldTangents = if (mesh.tangents0.size == oldPositions.size) mesh.tangents0.map { it.copy() } else emptyList()
+        val oldJoints = if (mesh.joints0.size == oldPositions.size) mesh.joints0.map { it.copyOf() } else emptyList()
+        val oldWeights = if (mesh.weights0.size == oldPositions.size) mesh.weights0.map { it.copy() } else emptyList()
+
+        val minX = oldPositions.minOf { it.x }
+        val minY = oldPositions.minOf { it.y }
+        val minZ = oldPositions.minOf { it.z }
+        val rangeX = (oldPositions.maxOf { it.x } - minX).coerceAtLeast(0.0001f)
+        val rangeY = (oldPositions.maxOf { it.y } - minY).coerceAtLeast(0.0001f)
+        val rangeZ = (oldPositions.maxOf { it.z } - minZ).coerceAtLeast(0.0001f)
+        val tolerance = (kotlin.math.sqrt(
+            rangeX * rangeX + rangeY * rangeY + rangeZ * rangeZ
+        ) * 0.00001f).coerceAtLeast(0.000001f)
+
+        fun dominantAxis(triangle: IntArray): Int {
+            val a = oldPositions[triangle[0]]
+            val b = oldPositions[triangle[1]]
+            val c = oldPositions[triangle[2]]
+            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
+            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
+            val nx = ab.y * ac.z - ab.z * ac.y
+            val ny = ab.z * ac.x - ab.x * ac.z
+            val nz = ab.x * ac.y - ab.y * ac.x
+            return when {
+                kotlin.math.abs(nx) >= kotlin.math.abs(ny) &&
+                    kotlin.math.abs(nx) >= kotlin.math.abs(nz) -> 0
+                kotlin.math.abs(ny) >= kotlin.math.abs(nz) -> 1
+                else -> 2
+            }
+        }
+
+        val faceCount = source.size / 3
+        val faceAxes = IntArray(faceCount)
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
+            faceAxes[face] = dominantAxis(triangle)
+        }
+
+        val parent = IntArray(faceCount) { it }
+        val rank = IntArray(faceCount)
+        fun find(value: Int): Int {
+            var root = value
+            while (parent[root] != root) root = parent[root]
+            var current = value
+            while (parent[current] != current) {
+                val next = parent[current]
+                parent[current] = root
+                current = next
+            }
+            return root
+        }
+        fun union(first: Int, second: Int) {
+            var a = find(first)
+            var b = find(second)
+            if (a == b) return
+            if (rank[a] < rank[b]) {
+                val swap = a
+                a = b
+                b = swap
+            }
+            parent[b] = a
+            if (rank[a] == rank[b]) rank[a]++
+        }
+
+        val edgeFaces = linkedMapOf<GeometricEdgeKey, MutableList<Int>>()
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val triangle = intArrayOf(source[offset], source[offset + 1], source[offset + 2])
+            for (corner in 0..2) {
+                val first = positionKey(oldPositions[triangle[corner]], tolerance)
+                val second = positionKey(oldPositions[triangle[(corner + 1) % 3]], tolerance)
+                if (first == second) continue
+                val ordered = if (compareValuesBy(first, second, { it.x }, { it.y }, { it.z }) <= 0)
+                    first to second else second to first
+                edgeFaces.getOrPut(GeometricEdgeKey(ordered.first, ordered.second)) { mutableListOf() }
+                    .add(face)
+            }
+        }
+        edgeFaces.values.forEach { uses ->
+            if (uses.size < 2) return@forEach
+            for (a in uses.indices) {
+                for (b in a + 1 until uses.size) {
+                    val firstFace = uses[a]
+                    val secondFace = uses[b]
+                    if (faceAxes[firstFace] == faceAxes[secondFace]) union(firstFace, secondFace)
+                }
+            }
+        }
+
+        val vertexMap = linkedMapOf<Triple<Int, Int, Int>, Int>()
+        val newPositions = mutableListOf<Vec3>()
+        val newUvs = mutableListOf<Vec2>()
+        val newNormals = mutableListOf<Vec3>()
+        val newTangents = mutableListOf<Vec4>()
+        val newJoints = mutableListOf<IntArray>()
+        val newWeights = mutableListOf<Vec4>()
+        val newIndices = mutableListOf<Int>()
+
+        fun projected(point: Vec3, axis: Int): Vec2 = when (axis) {
+            0 -> Vec2((point.z - minZ) / rangeZ, (point.y - minY) / rangeY)
+            1 -> Vec2((point.x - minX) / rangeX, (point.z - minZ) / rangeZ)
+            else -> Vec2((point.x - minX) / rangeX, (point.y - minY) / rangeY)
+        }
+
+        for (face in 0 until faceCount) {
+            val offset = face * 3
+            val axis = faceAxes[face]
+            val component = find(face)
+            for (corner in 0..2) {
+                val originalIndex = source[offset + corner]
+                val key = Triple(originalIndex, axis, component)
+                val mapped = vertexMap[key] ?: run {
+                    val index = newPositions.size
+                    vertexMap[key] = index
+                    val point = oldPositions[originalIndex]
+                    newPositions.add(point.copy())
+                    newUvs.add(projected(point, axis))
+                    if (oldNormals.isNotEmpty()) newNormals.add(oldNormals[originalIndex].copy())
+                    if (oldTangents.isNotEmpty()) newTangents.add(oldTangents[originalIndex].copy())
+                    if (oldJoints.isNotEmpty()) newJoints.add(oldJoints[originalIndex].copyOf())
+                    if (oldWeights.isNotEmpty()) newWeights.add(oldWeights[originalIndex].copy())
+                    index
+                }
+                newIndices.add(mapped)
+            }
+        }
+
+        if (newIndices.isEmpty() || newIndices.size % 3 != 0) return false
+        mesh.positions.clear()
+        mesh.positions.addAll(newPositions)
+        mesh.texCoords0.clear()
+        mesh.texCoords0.addAll(newUvs)
+        mesh.triangleIndices.clear()
+        mesh.triangleIndices.addAll(newIndices)
+        mesh.normals.clear()
+        mesh.normals.addAll(newNormals)
+        mesh.tangents0.clear()
+        mesh.tangents0.addAll(newTangents)
+        mesh.joints0.clear()
+        mesh.joints0.addAll(newJoints)
+        mesh.weights0.clear()
+        mesh.weights0.addAll(newWeights)
+        return true
+    }
+
+    /**
+     * Basic grid packing: each island is scaled uniformly into its own cell.
+     * This is predictable and overlap-free, but does not optimize texel density.
+     */
+    fun packGrid(mesh: MeshData, padding: Float = 0.025f): Boolean {
+        if (mesh.texCoords0.size != mesh.positions.size) return false
+        val islands = islands(mesh)
+        if (islands.isEmpty()) return false
+        if (islands.any { it.sharedVertexIndices.isNotEmpty() }) return false
+        val assignedVertices = linkedSetOf<Int>()
+        islands.forEach { island ->
+            if (island.vertexIndices.any { !assignedVertices.add(it) }) return false
+        }
+        val columns = kotlin.math.ceil(kotlin.math.sqrt(islands.size.toDouble())).toInt().coerceAtLeast(1)
+        val rows = kotlin.math.ceil(islands.size.toDouble() / columns).toInt().coerceAtLeast(1)
+        val cellWidth = 1f / columns
+        val cellHeight = 1f / rows
+        val padU = (padding.coerceIn(0.005f, 0.08f) * cellWidth).coerceAtMost(cellWidth * 0.2f)
+        val padV = (padding.coerceIn(0.005f, 0.08f) * cellHeight).coerceAtMost(cellHeight * 0.2f)
+
+        islands.forEachIndexed { islandIndex, island ->
+            val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
+            if (points.isEmpty()) return@forEachIndexed
+            val minU = points.minOf { it.x }
+            val maxU = points.maxOf { it.x }
+            val minV = points.minOf { it.y }
+            val maxV = points.maxOf { it.y }
+            val width = (maxU - minU).coerceAtLeast(0.0001f)
+            val height = (maxV - minV).coerceAtLeast(0.0001f)
+            val cellUsable = (cellWidth - 2f * padU).coerceAtLeast(0.0001f)
+            val cellUsableV = (cellHeight - 2f * padV).coerceAtLeast(0.0001f)
+            val factor = minOf(cellUsable / width, cellUsableV / height)
+            val column = islandIndex % columns
+            val row = islandIndex / columns
+            val centerU = column * cellWidth + cellWidth * 0.5f
+            val centerV = 1f - (row * cellHeight + cellHeight * 0.5f)
+            val sourceCenterU = (minU + maxU) * 0.5f
+            val sourceCenterV = (minV + maxV) * 0.5f
+            island.vertexIndices.forEach { index ->
+                val uv = mesh.texCoords0.getOrNull(index) ?: return@forEach
+                uv.x = centerU + (uv.x - sourceCenterU) * factor
+                uv.y = centerV + (uv.y - sourceCenterV) * factor
+            }
+        }
+        return true
+    }
+}
+
+/**
+ * Evaluates a non-destructive modifier stack against a copy of the source mesh.
+ * The source mesh remains untouched; callers decide whether to preview or apply.
+ */
+
 object MeshFactory {
     fun create(kind: String): MeshData {
         return when (kind.uppercase()) {
