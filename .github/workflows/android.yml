@@ -48,15 +48,15 @@ jobs:
         if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/studio-3d-foundation' && contains(github.event.head_commit.message, '[release]'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.5.1-dev-blender-${{ github.run_id }}
-          name: Gema Engine · v0.5.1-dev Collections & Outliner build ${{ github.run_number }}
+          tag_name: v0.5.2-dev-blender-${{ github.run_id }}
+          name: Gema Engine · v0.5.2-dev Operator Search build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           generate_release_notes: true
           body: |
-            Gema Engine 0.5.1-dev Blender-inspired mobile 3D workflow with scene collections.
+            Gema Engine 0.5.2-dev Blender-inspired mobile 3D workflow with scene collections and searchable operator palette.
             Source commit: ${{ github.sha }}
-            Includes persistent Outliner visibility/transform locks, independent scene collections with per-collection visibility/collapse/reassignment, workspace-specific tool profiles, object/edit keyboard shortcuts, mesh selection operations and active animation clip management.
+            Includes persistent Outliner visibility/transform locks, independent scene collections with per-collection visibility/collapse/reassignment, workspace-specific tool profiles, F3/touch operator search, object/edit keyboard shortcuts, mesh selection operations and active animation clip management.
             Workspaces marked planned remain incomplete. Debug APK for testing; not a signed production release.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true

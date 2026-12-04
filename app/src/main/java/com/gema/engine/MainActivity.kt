@@ -907,6 +907,13 @@ class MainActivity : Activity() {
                     KeyEvent.KEYCODE_G -> { setTransformTool("MOVE"); return true }
                     KeyEvent.KEYCODE_R -> { setTransformTool("ROTATE"); return true }
                     KeyEvent.KEYCODE_S -> { setTransformTool("SCALE"); return true }
+                    KeyEvent.KEYCODE_F3 -> { showOperatorSearch(); return true }
+                    KeyEvent.KEYCODE_D -> {
+                        if (event.isShiftPressed) {
+                            selectedNode()?.let { duplicateNode(it); openEditor("Transform") }
+                            return true
+                        }
+                    }
                     KeyEvent.KEYCODE_SPACE -> { togglePlayback(); return true }
                     KeyEvent.KEYCODE_TAB -> {
                         val node = selectedNode()
@@ -931,6 +938,10 @@ class MainActivity : Activity() {
                         return true
                     }
                     KeyEvent.KEYCODE_A -> {
+                        if (event.isShiftPressed && !meshEditMode) {
+                            openEditor("Add")
+                            return true
+                        }
                         val mesh = selectedNode()?.mesh
                         if (meshEditMode && mesh != null) {
                             selectAllMeshComponents(mesh)
@@ -1064,6 +1075,172 @@ class MainActivity : Activity() {
         transformMode = mode
         updateModeButtons()
         gizmoView?.invalidate()
+    }
+
+    private fun showOperatorSearch() {
+        val commands = mutableListOf<Pair<String, () -> Unit>>()
+        fun addCommand(label: String, action: () -> Unit) {
+            commands.add(label to action)
+        }
+        addCommand("Añadir cubo") {
+            addObject("Cubo", "CUBE", Vec3(0f, 1f, 0f), true)
+            openEditor("Transform")
+        }
+        addCommand("Añadir esfera") {
+            addObject("Esfera", "SPHERE", Vec3(0f, 1f, 0f), true)
+            openEditor("Transform")
+        }
+        addCommand("Añadir plano") {
+            addObject("Plano", "PLANE", Vec3(0f, 0f, 0f), true)
+            openEditor("Transform")
+        }
+        addCommand("Añadir cilindro") {
+            addObject("Cilindro", "CYLINDER", Vec3(0f, 1f, 0f), true)
+            openEditor("Transform")
+        }
+        addCommand("Añadir cono") {
+            addObject("Cono", "CONE", Vec3(0f, 1f, 0f), true)
+            openEditor("Transform")
+        }
+        addCommand("Modo objeto") {
+            meshEditMode = false
+            weightPaintMode = false
+            clearMeshComponentSelection()
+            openEditor("Transform")
+        }
+        addCommand("Modo edición") { setMeshSelectionMode("VERTEX") }
+        addCommand("Selección de vértices") { setMeshSelectionMode("VERTEX") }
+        addCommand("Selección de aristas") { setMeshSelectionMode("EDGE") }
+        addCommand("Selección de caras") { setMeshSelectionMode("FACE") }
+        addCommand("Seleccionar todos los componentes") {
+            val mesh = selectedNode()?.mesh
+            if (meshEditMode && mesh != null) selectAllMeshComponents(mesh)
+            else toast("Esta operación requiere Edit Mode.")
+        }
+        addCommand("Invertir selección") {
+            val mesh = selectedNode()?.mesh
+            if (meshEditMode && mesh != null) invertMeshComponentSelection(mesh)
+            else toast("Esta operación requiere Edit Mode.")
+        }
+        addCommand("Mover") { setTransformTool("MOVE") }
+        addCommand("Rotar") { setTransformTool("ROTATE") }
+        addCommand("Escalar") { setTransformTool("SCALE") }
+        addCommand("Duplicar objeto") {
+            selectedNode()?.let { duplicateNode(it); openEditor("Transform") }
+                ?: toast("Selecciona un objeto primero.")
+        }
+        addCommand("Ocultar objeto seleccionado") {
+            selectedNode()?.let { setNodeVisibility(it, false) }
+                ?: toast("Selecciona un objeto primero.")
+        }
+        addCommand("Mostrar objeto seleccionado") {
+            selectedNode()?.let { setNodeVisibility(it, true) }
+                ?: toast("Selecciona un objeto primero.")
+        }
+        addCommand("Revelar todos los objetos") { revealAllSceneNodes() }
+        addCommand("Bloquear transformaciones") {
+            selectedNode()?.let { setNodeLocked(it, true) }
+                ?: toast("Selecciona un objeto primero.")
+        }
+        addCommand("Desbloquear transformaciones") {
+            selectedNode()?.let { setNodeLocked(it, false) }
+                ?: toast("Selecciona un objeto primero.")
+        }
+        addCommand("Crear colección") { createSceneCollection() }
+        addCommand("Crear clip de animación") {
+            recordUndo()
+            project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
+            activeAnimationIndex = project.scene.animations.lastIndex
+            currentTime = 0f
+            saveAutosave()
+            switchEditorWorkspace("animation")
+        }
+        addCommand("Insertar keyframe") { addKeyframe() }
+        addCommand("Reproducir / pausar") { togglePlayback() }
+        addCommand("Espacio Layout") { switchEditorWorkspace("layout") }
+        addCommand("Espacio Modeling") { switchEditorWorkspace("modeling") }
+        addCommand("Espacio UV Editing") { switchEditorWorkspace("uv-editing") }
+        addCommand("Espacio Shading") { switchEditorWorkspace("shading") }
+        addCommand("Espacio Animation") { switchEditorWorkspace("animation") }
+        addCommand("Espacio Rigging") { switchEditorWorkspace("rigging") }
+        addCommand("Espacio 2D Animation") { switchEditorWorkspace("2d-animation") }
+        addCommand("Mostrar / ocultar Outliner") {
+            wideHierarchyVisible = !wideHierarchyVisible
+            refreshWideDockVisibility()
+        }
+        addCommand("Mostrar / ocultar Inspector") {
+            wideInspectorVisible = !wideInspectorVisible
+            refreshWideDockVisibility()
+        }
+        addCommand("Mostrar / ocultar Timeline") {
+            wideTimelineVisible = !wideTimelineVisible
+            refreshWideDockVisibility()
+        }
+        addCommand("Mostrar / ocultar Consola") {
+            wideConsoleVisible = !wideConsoleVisible
+            refreshWideDockVisibility()
+        }
+        addCommand("Maximizar / restaurar Viewport") {
+            wideViewportMaximized = !wideViewportMaximized
+            refreshWideDockVisibility()
+        }
+        addCommand("Abrir materiales") { openEditor("Materials") }
+        addCommand("Abrir modificadores") { openEditor("Modifiers") }
+        addCommand("Abrir propiedades UV") { openEditor("UV") }
+        addCommand("Abrir shaders") { openEditor("Shaders") }
+        addCommand("Abrir exportación") { openEditor("Export") }
+        addCommand("Guardar proyecto GME") { saveGme() }
+        addCommand("Deshacer") { undoProject() }
+        addCommand("Rehacer") { redoProject() }
+
+        var filteredCommands = commands
+        val search = EditText(this).apply {
+            hint = "Buscar operación..."
+            singleLine = true
+            textSize = 14f
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = panelBackground(true)
+        }
+        val adapter = android.widget.ArrayAdapter(
+            this,
+            android.R.layout.simple_list_item_1,
+            filteredCommands.map { it.first }.toMutableList()
+        )
+        val results = android.widget.ListView(this).apply {
+            this.adapter = adapter
+            dividerHeight = dp(1)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(6))
+        }
+        content.addView(search, LinearLayout.LayoutParams(-1, dp(44)))
+        content.addView(results, LinearLayout.LayoutParams(-1, dp(330)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Buscar operación · F3")
+            .setView(content)
+            .setNegativeButton("Cerrar", null)
+            .create()
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim().orEmpty()
+                filteredCommands = if (query.isBlank()) commands
+                    else commands.filter { it.first.contains(query, ignoreCase = true) }
+                adapter.clear()
+                adapter.addAll(filteredCommands.map { it.first })
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        results.setOnItemClickListener { _, _, position, _ ->
+            val selected = filteredCommands.getOrNull(position) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            selected.second.invoke()
+        }
+        dialog.show()
+        search.requestFocus()
     }
 
     private fun btn(value: String, action: () -> Unit, primary: Boolean = false) =
@@ -1799,6 +1976,9 @@ class MainActivity : Activity() {
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        actions.addView(compactBtn("⌕", { showOperatorSearch() }, false, 32).apply {
+            contentDescription = "Buscar operación · F3"
+        }, LinearLayout.LayoutParams(dp(34), dp(34)))
         actions.addView(compactBtn("↶", { undoProject() }, false, 32),
             LinearLayout.LayoutParams(dp(34), dp(34)))
         actions.addView(compactBtn("↷", { redoProject() }, false, 32),

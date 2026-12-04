@@ -1,4 +1,4 @@
-# Building Gema Engine 0.5.1-dev for Android
+# Building Gema Engine 0.5.2-dev for Android
 
 This guide builds the **debug APK** from the checked-out source. It does not publish a GitHub release.
 

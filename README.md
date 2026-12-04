@@ -1,4 +1,4 @@
-# Gema Engine · 0.5.1-dev Blender Workflow
+# Gema Engine · 0.5.2-dev Blender Workflow
 
 Gema Engine is an Android-first 3D editor prototype and the first stage of a broader multimedia engine. The current development target is a comfortable mobile modeling and animation workflow, with glTF/GLB as the primary interchange format.
 
@@ -124,7 +124,7 @@ V4 remains an early development build. The game runtime, debugger, build pipelin
 - Landscape-first immersive workspace with independently hideable tool rail, Outliner, inspector, timeline and console, plus viewport maximize mode.
 - Workspace profiles for Layout, Modeling, UV Editing, Shading, Animation, Rigging and 2D Animation. Each changes the selected editor area, dock visibility and contextual left-hand tool rail.
 - Outliner eye and lock controls plus Blender-style scene collections. Objects can be grouped, moved between collections, hidden individually or by collection, and collections can be renamed or collapsed. Collection membership and visibility are serialized in GME. Locked nodes cannot be transformed through the gizmo.
-- Object/Edit mode keyboard toggle with Tab; G, R and S transform tools; A select all in Edit Mode; H hide selected and Alt+H reveal all; 1, 2 and 3 choose vertex, edge and face selection; Ctrl+S, Ctrl+Z, Ctrl+Y and Space.
+- Searchable operator palette from F3 or the top-bar search button, with quick commands for mesh creation, workspace changes, selection, visibility, locking, collections, timeline and file operations. Shift+A opens Add and Shift+D duplicates the selected object. Object/Edit mode keyboard toggle with Tab; G, R and S transform tools; A select all in Edit Mode; H hide selected and Alt+H reveal all; 1, 2 and 3 choose vertex, edge and face selection; Ctrl+S, Ctrl+Z, Ctrl+Y and Space.
 - Edit Mode commands: vertex/edge/face component selection, multi-selection, select all/invert/clear, extrusion and inset for triangular faces, interior manifold-edge bevel, edge split, edge merge, subdivision, normal recalculation and normal flipping.
 - Animation clip selection, create/rename/delete clip, set clip duration, select active keyframe time, create/delete keyframes and tracks, playback and a basic bottom timeline.
 - UV0 tools, PBR material properties, texture slots, shader editor, armature/weight tools, camera/light settings and model/scene interchange formats described below.
