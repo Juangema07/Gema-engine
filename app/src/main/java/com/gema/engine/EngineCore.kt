@@ -77,7 +77,7 @@ data class SceneNode(
     var parentId: String? = null
 )
 
-data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3)
+data class TransformKeyframe(val time: Float, val position: Vec3, val rotation: Vec3, val scale: Vec3, var interpolation: String = "LINEAR")
 
 data class AnimationTrack(
     val nodeId: String,
@@ -184,7 +184,7 @@ object GmeCodec {
                     keys.put(JSONObject().put("time", key.time.toDouble())
                         .put("position", vecToJson(key.position))
                         .put("rotation", vecToJson(key.rotation))
-                        .put("scale", vecToJson(key.scale)))
+                        .put("scale", vecToJson(key.scale))\n                        .put("interpolation", key.interpolation))
                 }
                 tracks.put(JSONObject().put("nodeId", track.nodeId).put("keys", keys))
             }
