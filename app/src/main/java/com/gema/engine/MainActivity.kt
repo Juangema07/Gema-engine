@@ -44,12 +44,12 @@ import android.opengl.Matrix
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private const val BG = 0xff101720.toInt()
-private const val SURFACE = 0xff192431.toInt()
-private const val SURFACE_2 = 0xff223244.toInt()
-private const val ACCENT = 0xff55c7ed.toInt()
+private const val BG = 0xff0d0d14.toInt()
+private const val SURFACE = 0xff191923.toInt()
+private const val SURFACE_2 = 0xff252536.toInt()
+private const val ACCENT = 0xff873cff.toInt()
 private const val TEXT = 0xfff1f5fa.toInt()
-private const val MUTED = 0xffa6b4c5.toInt()
+private const val MUTED = 0xffa6a4b8.toInt()
 
 private var sketchCanvas: SketchCanvasView? = null
 private var active2DLayerIndex = 0
@@ -448,6 +448,7 @@ class MainActivity : Activity() {
     private lateinit var tabStrip: LinearLayout
     private val tabButtons = linkedMapOf<String,Button>()
     private val modeButtons = linkedMapOf<String,Button>()
+    private val precisionButtons = linkedMapOf<String,Button>()
     private var assetsTreeUri: Uri? = null
     private var pendingImportUri: Uri? = null
     private var exportFolderUri: Uri? = null
@@ -704,80 +705,153 @@ class MainActivity : Activity() {
             return
         }
         editorOpen = true
-        root = newRoot()
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(btn("‹", { showHome() }), LinearLayout.LayoutParams(dp(46), dp(44)))
-        val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        editorTitle = text(project.name + "  ✎", 15f, TEXT, true).apply {
-            setOnClickListener { renameProject() }
+        root = newRoot().apply {
+            setPadding(0, 0, 0, 0)
+            setBackgroundColor(BG)
         }
-        titleBox.addView(editorTitle)
-        titleBox.addView(text("ESCENA 3D  •  " + project.scene.nodes.size + " objetos", 9f, MUTED))
-        top.addView(titleBox, LinearLayout.LayoutParams(0, dp(48), 1f))
-        top.addView(btn("Guardar", { saveGme() }, true))
-        root.addView(top)
 
-        val canvas = FrameLayout(this)
-        glView = OrbitGLView(this, { dx, dy -> renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate() },
-            { factor -> renderer.zoom(factor); requestViewportRender(); gizmoView?.invalidate() },
-            { dx, dy -> renderer.pan(dx, dy); requestViewportRender(); gizmoView?.invalidate() },
-            { x, y, w, h ->
-                if(weightPaintMode) {
-                    val vertex=renderer.pickVertex(x,y,w,h)
-                    if(vertex!=null) runOnUiThread {
-                        selectedVertexIndex=vertex
-                        activeTab="Rig"
-                        openEditor("Rig")
-                    }
-                } else if(meshEditMode) {
-                    if(meshSelectionMode=="VERTEX") {
-                        val vertex=renderer.pickVertex(x,y,w,h)
-                        if(vertex!=null) runOnUiThread {
-                            selectedVertexIndex=vertex
-                            activeTab="Transform"
-                            openEditor("Transform")
-                        }
-                    } else if(meshSelectionMode=="EDGE") {
-                        val edge=pickMeshEdgeAt(x,y,w,h)
-                        if(edge!=null) runOnUiThread {
-                            selectedEdgeIndex=edge
-                            activeTab="Transform"
-                            openEditor("Transform")
-                        }
-                    } else {
-                        val face=renderer.pickFace(x,y,w,h)
-                        if(face!=null) runOnUiThread {
-                            selectedFaceIndex=face
-                            activeTab="Transform"
-                            openEditor("Transform")
-                        }
-                    }
-                } else {
-                    renderer.pick(x,y,w,h)?.let { picked ->
-                        selectedId=picked
-                        pushSceneToRenderer()
-                        runOnUiThread { refreshViewportSelection() }
+        // Professional top workspace bar.
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setBackgroundColor(0xff101018.toInt())
+        }
+        top.addView(text("◈", 23f, ACCENT, true), LinearLayout.LayoutParams(dp(38), dp(48)))
+        val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        editorTitle = text(project.name, 14f, TEXT, true).apply { setOnClickListener { renameProject() } }
+        titleBox.addView(editorTitle)
+        titleBox.addView(text("GEMA ENGINE  •  STUDIO 3D", 9f, MUTED, true))
+        top.addView(titleBox, LinearLayout.LayoutParams(0, dp(48), 1f))
+        listOf("Editor", "Escena", "Juego", "Compilar").forEachIndexed { index, label ->
+            top.addView(btn(label, {
+                when (label) {
+                    "Editor" -> openEditor("Scene")
+                    "Escena" -> openEditor("Scene")
+                    "Juego" -> openEditor("Physics")
+                    "Compilar" -> {
+                        saveAutosave()
+                        toast("Proyecto preparado. La compilación de juego se habilitará en el módulo de build.")
                     }
                 }
+            }, index == 0), LinearLayout.LayoutParams(-2, dp(42)).apply {
+                leftMargin = dp(3); rightMargin = dp(3)
+            })
+        }
+        top.addView(btn("↶", { undoProject() }))
+        top.addView(btn("↷", { redoProject() }))
+        top.addView(btn("⚙", { openEditor("Export") }))
+        top.addView(btn("Guardar", { saveGme() }, true))
+        root.addView(top, LinearLayout.LayoutParams(-1, dp(58)))
+
+        val workspace = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(BG)
+        }
+
+        // Left tool rail: every item has an active state and opens its real editor mode.
+        val railScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(dp(5), dp(8), dp(5), dp(8))
+            setBackgroundColor(0xff15151f.toInt())
+        }
+        val toolItems = listOf(
+            Triple("↖", "Seleccionar", "Scene"),
+            Triple("✥", "Mover", "MOVE"),
+            Triple("⟳", "Rotar", "ROTATE"),
+            Triple("⤢", "Escalar", "SCALE"),
+            Triple("⬡", "Modelado", "Transform"),
+            Triple("✎", "Escultura", "Transform"),
+            Triple("♧", "Rigging", "Rig"),
+            Triple("▶", "Animación", "Animation"),
+            Triple("◐", "Materiales", "Materials"),
+            Triple("☼", "Efectos", "Effects"),
+            Triple("▦", "Assets", "Assets")
+        )
+        toolItems.forEach { item ->
+            val active = when (item.third) {
+                "MOVE" -> transformMode == "MOVE"
+                "ROTATE" -> transformMode == "ROTATE"
+                "SCALE" -> transformMode == "SCALE"
+                else -> activeTab == item.third
             }
-        ).apply {
+            rail.addView(btn(item.first + "\n" + item.second, {
+                when (item.third) {
+                    "MOVE", "ROTATE", "SCALE" -> {
+                        transformMode = item.third
+                        updateModeButtons()
+                        gizmoView?.invalidate()
+                        if (activeTab != "Transform") openEditor("Transform")
+                    }
+                    else -> openEditor(item.third)
+                }
+            }, active), LinearLayout.LayoutParams(-1, dp(54)).apply {
+                bottomMargin = dp(5)
+            })
+        }
+        rail.addView(btn("+", { openEditor("Add") }, true), LinearLayout.LayoutParams(-1, dp(48)))
+        railScroll.addView(rail)
+        workspace.addView(railScroll, LinearLayout.LayoutParams(dp(78), -1))
+
+        // Main 3D viewport, preserving the existing OpenGL renderer and touch controls.
+        val canvas = FrameLayout(this)
+        glView = OrbitGLView(this, { dx, dy ->
+            renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate()
+        }, { factor ->
+            renderer.zoom(factor); requestViewportRender(); gizmoView?.invalidate()
+        }, { dx, dy ->
+            renderer.pan(dx, dy); requestViewportRender(); gizmoView?.invalidate()
+        }, { x, y, w, h ->
+            if (weightPaintMode) {
+                val vertex = renderer.pickVertex(x, y, w, h)
+                if (vertex != null) runOnUiThread {
+                    selectedVertexIndex = vertex; activeTab = "Rig"; openEditor("Rig")
+                }
+            } else if (meshEditMode) {
+                if (meshSelectionMode == "VERTEX") {
+                    val vertex = renderer.pickVertex(x, y, w, h)
+                    if (vertex != null) runOnUiThread {
+                        selectedVertexIndex = vertex; activeTab = "Transform"; openEditor("Transform")
+                    }
+                } else if (meshSelectionMode == "EDGE") {
+                    val edge = pickMeshEdgeAt(x, y, w, h)
+                    if (edge != null) runOnUiThread {
+                        selectedEdgeIndex = edge; activeTab = "Transform"; openEditor("Transform")
+                    }
+                } else {
+                    val face = renderer.pickFace(x, y, w, h)
+                    if (face != null) runOnUiThread {
+                        selectedFaceIndex = face; activeTab = "Transform"; openEditor("Transform")
+                    }
+                }
+            } else {
+                renderer.pick(x, y, w, h)?.let { picked ->
+                    selectedId = picked
+                    pushSceneToRenderer()
+                    runOnUiThread { refreshViewportSelection(); if (activeTab == "Scene") openEditor("Scene") }
+                }
+            }
+        }).apply {
             setEGLContextClientVersion(2)
             renderer = GemaRenderer()
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         }
         canvas.addView(glView, FrameLayout.LayoutParams(-1, -1))
-        val badge = text("PERSPECTIVA  •  SOLID", 10f, ACCENT, true).apply {
-            setPadding(dp(9), dp(5), dp(9), dp(5)); setBackgroundColor(0xcc14212d.toInt())
+        val badge = text("PERSPECTIVA  •  SÓLIDO", 10f, ACCENT, true).apply {
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setBackgroundColor(0xdd171722.toInt())
         }
-        canvas.addView(badge, FrameLayout.LayoutParams(-2, dp(28), Gravity.TOP or Gravity.START).apply {
-            setMargins(dp(8), dp(8), 0, 0)
+        canvas.addView(badge, FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(10), dp(10), 0, 0)
         })
         viewportInfo = text("1 dedo: orbitar  ·  Pellizcar: zoom  ·  2 dedos: desplazar", 10f).apply {
-            setPadding(dp(9), dp(5), dp(9), dp(5)); setBackgroundColor(0xcc14212d.toInt())
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setBackgroundColor(0xdd171722.toInt())
         }
-        canvas.addView(viewportInfo, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.START).apply {
-            setMargins(dp(8), 0, 0, dp(8))
+        canvas.addView(viewportInfo, FrameLayout.LayoutParams(-2, dp(30), Gravity.BOTTOM or Gravity.START).apply {
+            setMargins(dp(10), 0, 0, dp(10))
         })
         gizmoView = TransformGizmoView(this,
             { transformMode },
@@ -790,79 +864,145 @@ class MainActivity : Activity() {
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
         val cameraBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xcc14212d.toInt())
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            setBackgroundColor(0xdd171722.toInt())
         }
-        listOf("Front","Side","Top","Persp","Focus").forEach { preset ->
+        listOf("Front", "Side", "Top", "Persp", "Focus").forEach { preset ->
             cameraBar.addView(btn(preset, {
                 when (preset) {
                     "Focus" -> selectedNode()?.let { node ->
-                        val mesh=node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
-                        val localRadius=mesh.positions.maxOfOrNull { point ->
-                            kotlin.math.sqrt(point.x*point.x+point.y*point.y+point.z*point.z)
+                        val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+                        val localRadius = mesh.positions.maxOfOrNull { point ->
+                            kotlin.math.sqrt(point.x * point.x + point.y * point.y + point.z * point.z)
                         } ?: 1f
-                        val world=worldTransform(node)
-                        val scale=max(world.scale.x,max(world.scale.y,world.scale.z))
-                        renderer.focusOn(world.position,localRadius*scale)
+                        val world = worldTransform(node)
+                        renderer.focusOn(world.position, localRadius * max(world.scale.x, max(world.scale.y, world.scale.z)))
                     }
                     else -> renderer.setViewPreset(preset)
                 }
-                requestViewportRender()
-                gizmoView.invalidate()
-            }), LinearLayout.LayoutParams(0, dp(48), 1f))
+                requestViewportRender(); gizmoView.invalidate()
+            }), LinearLayout.LayoutParams(0, dp(40), 1f))
         }
-        canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(50), Gravity.TOP or Gravity.END).apply {
-            setMargins(dp(120), dp(4), dp(4), 0)
+        canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP or Gravity.END).apply {
+            setMargins(dp(120), dp(6), dp(6), 0)
         })
-        root.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
+        val center = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        center.addView(canvas, LinearLayout.LayoutParams(-1, 0, 1f))
+        val transformBar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setBackgroundColor(0xff171722.toInt())
+        }
         modeButtons.clear()
         listOf("MOVE", "ROTATE", "SCALE").forEach { mode ->
-            val modeButton = btn(if (transformMode == mode) "● " + mode else mode, {
+            val label = when (mode) { "MOVE" -> "Mover"; "ROTATE" -> "Rotar"; else -> "Escalar" }
+            val modeButton = btn(label, {
                 transformMode = mode
                 updateModeButtons()
                 gizmoView?.invalidate()
             }, transformMode == mode)
             modeButtons[mode] = modeButton
-            tools.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+            transformBar.addView(modeButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                leftMargin = dp(3); rightMargin = dp(3)
+            })
         }
-        root.addView(tools)
-        val precisionRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        precisionRow.addView(btn("Espacio: " + transformSpace, {
+        precisionButtons.clear()
+        val spaceButton = btn("LOCAL", {
             transformSpace = if (transformSpace == "LOCAL") "WORLD" else "LOCAL"
-            gizmoView?.invalidate()
-            updatePrecisionButtons()
-        }))
-        precisionRow.addView(btn(if (snapEnabled) "Imán: ON" else "Imán: OFF", {
-            snapEnabled = !snapEnabled
-            snapRemainders.fill(0f)
-            updatePrecisionButtons()
-        }))
-        root.addView(precisionRow)
+            gizmoView?.invalidate(); updatePrecisionButtons()
+        })
+        val snapButton = btn(if (snapEnabled) "Imán ON" else "Imán OFF", {
+            snapEnabled = !snapEnabled; snapRemainders.fill(0f); updatePrecisionButtons()
+        })
+        precisionButtons["space"] = spaceButton
+        precisionButtons["snap"] = snapButton
+        transformBar.addView(spaceButton)
+        transformBar.addView(snapButton)
+        center.addView(transformBar, LinearLayout.LayoutParams(-1, dp(48)))
+        workspace.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
 
+        // Right dock combines the scene hierarchy, inspector and specialist panels.
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff171722.toInt())
+        }
+        val dockTitle = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(6), dp(5))
+        }
+        dockTitle.addView(text("JERARQUÍA", 12f, TEXT, true), LinearLayout.LayoutParams(0, dp(34), 1f))
+        dockTitle.addView(btn("+", { openEditor("Add") }, true))
+        dock.addView(dockTitle)
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
-            val tabButton = btn(if (activeTab == name) "● " + name else name, { openEditor(name) }, activeTab == name)
+        listOf("Scene", "Transform", "Materials", "Physics", "Rig", "Camera", "Effects", "Animation", "Assets", "Shaders", "Export", "2D", "Add").forEach { name ->
+            val tabButton = btn(name, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
             tabStrip.addView(tabButton)
         }
         tabsScroll.addView(tabStrip)
-        root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(52)))
+        dock.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(48)))
+        val panelScroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(0xff171722.toInt())
+        }
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(12))
+        }
+        panelScroll.addView(panel)
+        dock.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        workspace.addView(dock, LinearLayout.LayoutParams(dp(268), -1))
+        root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(SURFACE) }
-        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(12)) }
-        scroll.addView(panel)
-        val panelHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.28f).toInt().coerceIn(176, 280)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(panelHeightDp)))
-        buildPanel()
-        val footer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        footer.addView(text("GME 0.3 DEV", 9f, MUTED), LinearLayout.LayoutParams(0, dp(24), 1f))
+        // Persistent animation timeline at the bottom of the workspace.
+        val timeline = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setBackgroundColor(0xff14141e.toInt())
+        }
+        val timelineHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        timelineHead.addView(text("ANIMACIÓN  /  TIMELINE", 11f, TEXT, true), LinearLayout.LayoutParams(0, dp(28), 1f))
+        timelineLabel = text("0.00 s / %.1f s".format(activeClip().duration), 10f, ACCENT, true)
+        timelineHead.addView(timelineLabel)
+        timelineHead.addView(btn("◀", { currentTime = (currentTime - 1f / 24f).coerceAtLeast(0f); TimelineEvaluator.apply(activeClip(), currentTime, project.scene); updateTimelineUi(); pushSceneToRenderer() }))
+        timelineHead.addView(btn(if (playing) "Ⅱ" else "▶", { togglePlayback(); timelineHead.getChildAt(2)?.let { (it as? Button)?.text = if (playing) "Ⅱ" else "▶" } }, true))
+        timelineHead.addView(btn("▶|", { currentTime = (currentTime + 1f / 24f).coerceAtMost(activeClip().duration); TimelineEvaluator.apply(activeClip(), currentTime, project.scene); updateTimelineUi(); pushSceneToRenderer() }))
+        timelineHead.addView(btn("+ KEY", { addKeyframe() }))
+        timeline.addView(timelineHead)
+        timelineSeek = SeekBar(this).apply {
+            max = 1000
+            progress = ((currentTime / activeClip().duration.coerceAtLeast(0.01f)) * 1000).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, value: Int, user: Boolean) {
+                    if (user) {
+                        currentTime = activeClip().duration * value / 1000f
+                        TimelineEvaluator.apply(activeClip(), currentTime, project.scene)
+                        updateTimelineUi(); pushSceneToRenderer()
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        timeline.addView(timelineSeek)
+        timeline.addView(text("OBJETO  •  CÁMARA  •  LUZ PRINCIPAL                         0        50       100       150       200", 9f, MUTED))
+        root.addView(timeline, LinearLayout.LayoutParams(-1, dp(112)))
+
+        val footer = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            setBackgroundColor(0xff101018.toInt())
+        }
+        footer.addView(text("GEMA ENGINE  ·  STUDIO 3D", 9f, MUTED, true), LinearLayout.LayoutParams(0, dp(25), 1f))
         footerInfo = text(project.scene.nodes.size.toString() + " OBJ  ·  " +
             project.rigs.sumOf { it.bones.size } + " HUESOS  ·  " + project.scene.cameras.size + " CAM", 9f, MUTED)
         footer.addView(footerInfo)
-        root.addView(footer)
+        root.addView(footer, LinearLayout.LayoutParams(-1, dp(26)))
+
+        buildPanel()
         pushSceneToRenderer()
         setContentView(root)
         glView.onResume()
@@ -878,12 +1018,8 @@ class MainActivity : Activity() {
     }
 
     private fun updatePrecisionButtons() {
-        if (!editorOpen) return
-        val row = root.getChildAt(3) as? LinearLayout ?: return
-        if (row.childCount >= 2) {
-            (row.getChildAt(0) as? Button)?.text = "Espacio: " + transformSpace
-            (row.getChildAt(1) as? Button)?.text = if (snapEnabled) "Imán: ON" else "Imán: OFF"
-        }
+        precisionButtons["space"]?.text = transformSpace
+        precisionButtons["snap"]?.text = if (snapEnabled) "Imán ON" else "Imán OFF"
     }
 
     private fun updateModeButtons() {
@@ -960,7 +1096,7 @@ class MainActivity : Activity() {
     private fun buildPanel() {
         panel.removeAllViews()
         when (activeTab) {
-            "Scene" -> scenePanel()
+            "Scene" -> { scenePanel(); transformPanel() }
             "Add" -> addPanel()
             "Transform" -> transformPanel()
             "Materials" -> materialsPanel()
