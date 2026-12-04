@@ -376,11 +376,16 @@ private class UvMapEditorView(
     private val onStartEdit: () -> Unit,
     private val onSelect: (Int) -> Unit,
     private val onChange: () -> Unit,
-    private val onFinishEdit: () -> Unit
+    private val onFinishEdit: () -> Unit,
+    private val selectionModeProvider: () -> String = { "POINT" },
+    private val selectedIslandProvider: () -> UvIsland? = { null },
+    private val onMoveIsland: (Float, Float) -> Unit = { _, _ -> }
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var activeIndex = -1
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
     private var left = 0f
     private var top = 0f
     private var side = 0f
@@ -428,6 +433,33 @@ private class UvMapEditorView(
         canvas.clipRect(left, top, left + side, top + side)
         val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
         val faceLimit = minOf(indices.size / 3, 6000)
+        val selectedIslandFaces = if (selectionModeProvider() == "ISLAND")
+            selectedIslandProvider()?.faceIndices.orEmpty() else emptySet()
+        selectedIslandFaces.filter { it in 0 until faceLimit }.forEach { face ->
+            val offset = face * 3
+            val aIndex = indices[offset]
+            val bIndex = indices[offset + 1]
+            val cIndex = indices[offset + 2]
+            if (aIndex !in mesh.texCoords0.indices || bIndex !in mesh.texCoords0.indices || cIndex !in mesh.texCoords0.indices) return@forEach
+            val a = toScreen(mesh.texCoords0[aIndex])
+            val b = toScreen(mesh.texCoords0[bIndex])
+            val d = toScreen(mesh.texCoords0[cIndex])
+            val path = Path().apply {
+                moveTo(a.first, a.second)
+                lineTo(b.first, b.second)
+                lineTo(d.first, d.second)
+                close()
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = 0x557c3bce
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xffe6d3ff.toInt()
+            paint.strokeWidth = 2f * density
+            canvas.drawPath(path, paint)
+        }
+        val selectedIslandVertices = if (selectionModeProvider() == "ISLAND")
+            selectedIslandProvider()?.vertexIndices.orEmpty() else emptySet()
         paint.color = 0xffa77be3.toInt()
         paint.strokeWidth = 1.2f * density
         paint.style = Paint.Style.STROKE
@@ -449,8 +481,13 @@ private class UvMapEditorView(
         for (index in 0 until pointLimit) {
             val point = toScreen(mesh.texCoords0[index])
             val selected = index == selectedProvider()
-            paint.color = if (selected) 0xffffffff.toInt() else 0xffb18ae8.toInt()
-            canvas.drawCircle(point.first, point.second, (if (selected) 5f else 2.8f) * density, paint)
+            val islandMember = index in selectedIslandVertices
+            paint.color = when {
+                selected -> 0xffffffff.toInt()
+                islandMember -> 0xffe6c6ff.toInt()
+                else -> 0xffb18ae8.toInt()
+            }
+            canvas.drawCircle(point.first, point.second, (if (selected) 5f else if (islandMember) 4f else 2.8f) * density, paint)
             if (selected) {
                 paint.style = Paint.Style.STROKE
                 paint.color = 0xffa45bff.toInt()
@@ -471,6 +508,16 @@ private class UvMapEditorView(
         updateBounds()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (selectionModeProvider() == "ISLAND") {
+                    if (selectedIslandProvider() == null) return false
+                    activeIndex = -2
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    onStartEdit()
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                    return true
+                }
                 var best = -1
                 var bestDistance = Float.POSITIVE_INFINITY
                 mesh.texCoords0.forEachIndexed { index, uv ->
@@ -490,6 +537,15 @@ private class UvMapEditorView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (activeIndex == -2) {
+                    val deltaU = (event.x - lastTouchX) / side.coerceAtLeast(1f)
+                    val deltaV = -(event.y - lastTouchY) / side.coerceAtLeast(1f)
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    onMoveIsland(deltaU, deltaV)
+                    invalidate()
+                    return true
+                }
                 val uv = mesh.texCoords0.getOrNull(activeIndex) ?: return false
                 val point = toUv(event.x, event.y)
                 uv.x = point.first
@@ -499,7 +555,7 @@ private class UvMapEditorView(
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (activeIndex >= 0) {
+                if (activeIndex != -1) {
                     activeIndex = -1
                     onFinishEdit()
                     invalidate()
@@ -508,7 +564,7 @@ private class UvMapEditorView(
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (activeIndex >= 0) onFinishEdit()
+                if (activeIndex != -1) onFinishEdit()
                 activeIndex = -1
                 invalidate()
                 return true
