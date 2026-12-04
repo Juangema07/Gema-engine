@@ -405,6 +405,71 @@ private class TransformGizmoView(
     }
 }
 
+private class MeshSelectionOverlayView(
+    context: android.content.Context,
+    private val pointsProvider: () -> List<Pair<Float, Float>>,
+    private val modeProvider: () -> String,
+    private val enabledProvider: () -> Boolean
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!enabledProvider()) return
+        val points = pointsProvider()
+        if (points.isEmpty()) return
+        when (modeProvider()) {
+            "VERTEX" -> {
+                val point = points.first()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f * density
+                paint.color = 0xffb88cff.toInt()
+                canvas.drawCircle(point.first, point.second, 11f * density, paint)
+                paint.color = Color.WHITE
+                canvas.drawCircle(point.first, point.second, 5f * density, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(point.first, point.second, 2.5f * density, paint)
+            }
+            "EDGE" -> {
+                if (points.size < 2) return
+                val a = points[0]
+                val b = points[1]
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 5f * density
+                paint.color = 0xffb88cff.toInt()
+                canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                canvas.drawCircle(a.first, a.second, 4f * density, paint)
+                canvas.drawCircle(b.first, b.second, 4f * density, paint)
+            }
+            "FACE" -> {
+                if (points.size < 3) return
+                val path = Path().apply {
+                    moveTo(points[0].first, points[0].second)
+                    lineTo(points[1].first, points[1].second)
+                    lineTo(points[2].first, points[2].second)
+                    close()
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = 0x508d4cff
+                canvas.drawPath(path, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f * density
+                paint.color = 0xffb88cff.toInt()
+                canvas.drawPath(path, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                points.take(3).forEach { canvas.drawCircle(it.first, it.second, 3.5f * density, paint) }
+            }
+        }
+    }
+}
+
 class MainActivity : Activity() {
     private var project = EditorProject()
     private val autosaveFileName = "gema_autosave.gme"
@@ -461,6 +526,7 @@ class MainActivity : Activity() {
     private val externalAssets = linkedMapOf<String, ByteArray>()
     private val importedNodeIds = linkedMapOf<Int, String>()
     private var gizmoView: TransformGizmoView? = null
+    private var meshSelectionOverlay: MeshSelectionOverlayView? = null
 
     private val frameLoop = object : Runnable {
         override fun run() {
@@ -742,6 +808,7 @@ class MainActivity : Activity() {
             buildPanel()
             pushSceneToRenderer()
             gizmoView?.invalidate()
+            meshSelectionOverlay?.invalidate()
             footerInfo.text = project.scene.nodes.size.toString() + " OBJ  ·  " +
                 project.rigs.sumOf { it.bones.size } + " HUESOS  ·  " + project.scene.cameras.size + " CAM"
             return
@@ -927,6 +994,13 @@ class MainActivity : Activity() {
             { axis, delta -> applyGizmoDelta(axis, delta) }
         )
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
+        meshSelectionOverlay = MeshSelectionOverlayView(
+            this,
+            { meshSelectionScreenPoints() },
+            { meshSelectionMode },
+            { meshEditMode && selectedNode()?.mesh != null }
+        )
+        canvas.addView(meshSelectionOverlay, FrameLayout.LayoutParams(-1, -1))
         val cameraBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(3), dp(4), dp(3))
@@ -1249,9 +1323,43 @@ class MainActivity : Activity() {
         gizmoView?.invalidate()
     }
 
+    private fun meshSelectionScreenPoints(): List<Pair<Float, Float>> {
+        if (!meshEditMode) return emptyList()
+        val node = selectedNode() ?: return emptyList()
+        val mesh = node.mesh ?: return emptyList()
+        val indices = when (meshSelectionMode) {
+            "VERTEX" -> listOf(selectedVertexIndex)
+            "EDGE" -> {
+                val edge = MeshEditing.uniqueEdges(mesh).getOrNull(selectedEdgeIndex) ?: return emptyList()
+                listOf(edge.first, edge.second)
+            }
+            else -> {
+                val faces = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+                val start = selectedFaceIndex * 3
+                if (start < 0 || start + 2 >= faces.size) return emptyList()
+                listOf(faces[start], faces[start + 1], faces[start + 2])
+            }
+        }
+        val matrix = transformMatrix(worldTransform(node))
+        val width = glView.width.toFloat()
+        val height = glView.height.toFloat()
+        if (width <= 0f || height <= 0f) return emptyList()
+        return indices.mapNotNull { index ->
+            val vertex = mesh.positions.getOrNull(index) ?: return@mapNotNull null
+            val clip = FloatArray(4)
+            Matrix.multiplyMV(clip, 0, matrix, 0, floatArrayOf(vertex.x, vertex.y, vertex.z, 1f), 0)
+            val w = clip[3]
+            if (!w.isFinite() || w <= 0.00001f) return@mapNotNull null
+            renderer.projectPoint(
+                Transform(position = Vec3(clip[0] / w, clip[1] / w, clip[2] / w)),
+                width, height
+            )
+        }
+    }
     private fun refreshViewportSelection() {
         viewportInfo.text = selectedNode()?.name ?: "Sin selección"
         gizmoView?.invalidate()
+        meshSelectionOverlay?.invalidate()
     }
 
     private fun buildPanel() {
