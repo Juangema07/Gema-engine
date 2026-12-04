@@ -929,11 +929,11 @@ class MainActivity : Activity() {
         // Main 3D viewport, preserving the existing OpenGL renderer and touch controls.
         val canvas = FrameLayout(this)
         glView = OrbitGLView(this, { dx, dy ->
-            renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate()
+            renderer.orbit(dx, dy); requestViewportRender(); gizmoView?.invalidate(); meshSelectionOverlay?.invalidate()
         }, { factor ->
-            renderer.zoom(factor); requestViewportRender(); gizmoView?.invalidate()
+            renderer.zoom(factor); requestViewportRender(); gizmoView?.invalidate(); meshSelectionOverlay?.invalidate()
         }, { dx, dy ->
-            renderer.pan(dx, dy); requestViewportRender(); gizmoView?.invalidate()
+            renderer.pan(dx, dy); requestViewportRender(); gizmoView?.invalidate(); meshSelectionOverlay?.invalidate()
         }, { x, y, w, h ->
             if (weightPaintMode) {
                 val vertex = renderer.pickVertex(x, y, w, h)
@@ -1019,7 +1019,7 @@ class MainActivity : Activity() {
                     }
                     else -> renderer.setViewPreset(preset)
                 }
-                requestViewportRender(); gizmoView?.invalidate()
+                requestViewportRender(); gizmoView?.invalidate(); meshSelectionOverlay?.invalidate()
             }), LinearLayout.LayoutParams(0, dp(40), 1f))
         }
         canvas.addView(cameraBar, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP or Gravity.END).apply {
