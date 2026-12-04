@@ -1402,7 +1402,7 @@ class MainActivity : Activity() {
                 selectedEdgeIndex = selectedMeshEdges.lastOrNull() ?: 0
             }
             else -> {
-                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices else mesh.triangleIndices
+                val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
                 val faceCount = indices.size / 3
                 selectedMeshFaces.clear()
                 selectedMeshFaces.addAll(0 until faceCount)
