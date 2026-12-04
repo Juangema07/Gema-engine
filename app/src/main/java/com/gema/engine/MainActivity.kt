@@ -792,7 +792,8 @@ class MainActivity : Activity() {
         }
         rail.addView(btn("+", { openEditor("Add") }, true), LinearLayout.LayoutParams(-1, dp(48)))
         railScroll.addView(rail)
-        workspace.addView(railScroll, LinearLayout.LayoutParams(dp(78), -1))
+        val compactUi = resources.configuration.screenWidthDp < 900
+        workspace.addView(railScroll, LinearLayout.LayoutParams(dp(if (compactUi) 64 else 78), -1))
 
         // Main 3D viewport, preserving the existing OpenGL renderer and touch controls.
         val canvas = FrameLayout(this)
@@ -954,7 +955,7 @@ class MainActivity : Activity() {
         }
         panelScroll.addView(panel)
         dock.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        workspace.addView(dock, LinearLayout.LayoutParams(dp(268), -1))
+        workspace.addView(dock, LinearLayout.LayoutParams(dp(if (resources.configuration.screenWidthDp < 700) 184 else if (compactUi) 224 else 268), -1))
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // Persistent animation timeline at the bottom of the workspace.
@@ -988,8 +989,47 @@ class MainActivity : Activity() {
             })
         }
         timeline.addView(timelineSeek)
-        timeline.addView(text("OBJETO  •  CÁMARA  •  LUZ PRINCIPAL                         0        50       100       150       200", 9f, MUTED))
-        root.addView(timeline, LinearLayout.LayoutParams(-1, dp(112)))
+        val trackScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val trackRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(1), 0, 0)
+        }
+        val clipForRows = activeClip()
+        if (clipForRows.tracks.isEmpty()) {
+            trackRows.addView(text("Sin pistas · selecciona un objeto y pulsa + KEY para insertar un keyframe", 9f, MUTED),
+                LinearLayout.LayoutParams(-1, dp(22)))
+        } else {
+            clipForRows.tracks.forEach { track ->
+                val nodeName = project.scene.nodes.firstOrNull { it.id == track.nodeId }?.name ?: "Objeto"
+                val trackRow = FrameLayout(this).apply { setBackgroundColor(0xff191923.toInt()) }
+                trackRow.addView(text(nodeName, 9f, TEXT, true).apply {
+                    setPadding(dp(4), 0, dp(4), 0)
+                }, FrameLayout.LayoutParams(dp(112), dp(22), Gravity.START or Gravity.CENTER_VERTICAL))
+                track.keys.forEach { key ->
+                    val x = 116 + ((key.time / clipForRows.duration.coerceAtLeast(0.01f)).coerceIn(0f, 1f) * 680f).toInt()
+                    val marker = btn("◆", {
+                        currentTime = key.time
+                        TimelineEvaluator.apply(clipForRows, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                    }, true).apply {
+                        textSize = 10f
+                        minHeight = dp(22)
+                        minimumHeight = dp(22)
+                        setPadding(0, 0, 0, 0)
+                    }
+                    trackRow.addView(marker, FrameLayout.LayoutParams(dp(24), dp(22), Gravity.TOP or Gravity.START).apply {
+                        leftMargin = dp(x)
+                    })
+                }
+                trackRows.addView(trackRow, LinearLayout.LayoutParams(dp(820), dp(23)).apply {
+                    bottomMargin = dp(1)
+                })
+            }
+        }
+        trackScroll.addView(trackRows)
+        timeline.addView(trackScroll, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(timeline, LinearLayout.LayoutParams(-1, dp(152)))
 
         val footer = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
