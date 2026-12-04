@@ -2002,8 +2002,17 @@ class MainActivity : Activity() {
                 { islands.getOrNull(selectedUvIslandIndex) },
                 { deltaU, deltaV ->
                     islands.getOrNull(selectedUvIslandIndex)?.let { island ->
-                        if (island.sharedVertexIndices.isEmpty() && UvEditing.translate(mesh, island, deltaU, deltaV)) {
-                            pushSceneToRenderer()
+                        if (island.sharedVertexIndices.isEmpty()) {
+                            val points = island.vertexIndices.mapNotNull { mesh.texCoords0.getOrNull(it) }
+                            if (points.isNotEmpty()) {
+                                val minU = points.minOf { it.x }
+                                val maxU = points.maxOf { it.x }
+                                val minV = points.minOf { it.y }
+                                val maxV = points.maxOf { it.y }
+                                val safeU = deltaU.coerceIn(-minU, 1f - maxU)
+                                val safeV = deltaV.coerceIn(-minV, 1f - maxV)
+                                if (UvEditing.translate(mesh, island, safeU, safeV)) pushSceneToRenderer()
+                            }
                         }
                     }
                 }
