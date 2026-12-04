@@ -1357,28 +1357,7 @@ class MainActivity : Activity() {
         gizmoView?.invalidate()
     }
 
-    private fun currentGizmoTransform(): Transform? {
-        val node = selectedNode() ?: return null
-        val world = worldTransform(node)
-        if (!meshEditMode) return world
-        if (meshSelectionMode != "VERTEX") return null
-        val vertex = node.mesh?.positions?.getOrNull(selectedVertexIndex) ?: return null
-        val matrix = transformMatrix(world)
-        val position = FloatArray(4)
-        Matrix.multiplyMV(position, 0, matrix, 0, floatArrayOf(vertex.x, vertex.y, vertex.z, 1f), 0)
-        val w = position[3]
-        if (!w.isFinite() || kotlin.math.abs(w) < 0.00001f) return null
-        return Transform(
-            position = Vec3(position[0] / w, position[1] / w, position[2] / w),
-            rotationEuler = world.rotationEuler.copy(),
-            scale = world.scale.copy()
-        )
-    }
-
-    private fun meshSelectionScreenPoints(): List<Pair<Float, Float>> {
-        if (!meshEditMode) return emptyList()
-        val node = selectedNode() ?: return emptyList()
-        val mesh = node.mesh ?: return emptyList()
+    private fun selectedMeshElementIndices(mesh: MeshData): List<Int> {
         val indices = when (meshSelectionMode) {
             "VERTEX" -> listOf(selectedVertexIndex)
             "EDGE" -> {
@@ -1392,6 +1371,45 @@ class MainActivity : Activity() {
                 listOf(faces[start], faces[start + 1], faces[start + 2])
             }
         }
+        return indices.distinct().filter { it in mesh.positions.indices }
+    }
+
+    private fun currentGizmoTransform(): Transform? {
+        val node = selectedNode() ?: return null
+        val world = worldTransform(node)
+        if (!meshEditMode) return world
+        val mesh = node.mesh ?: return null
+        val selectedPoints = selectedMeshElementIndices(mesh).mapNotNull { mesh.positions.getOrNull(it) }
+        if (selectedPoints.isEmpty()) return null
+        val matrix = transformMatrix(world)
+        var centerX = 0f
+        var centerY = 0f
+        var centerZ = 0f
+        var count = 0
+        selectedPoints.forEach { vertex ->
+            val position = FloatArray(4)
+            Matrix.multiplyMV(position, 0, matrix, 0, floatArrayOf(vertex.x, vertex.y, vertex.z, 1f), 0)
+            val w = position[3]
+            if (!w.isFinite() || kotlin.math.abs(w) < 0.00001f) return@forEach
+            centerX += position[0] / w
+            centerY += position[1] / w
+            centerZ += position[2] / w
+            count++
+        }
+        if (count == 0) return null
+        return Transform(
+            position = Vec3(centerX / count, centerY / count, centerZ / count),
+            rotationEuler = world.rotationEuler.copy(),
+            scale = world.scale.copy()
+        )
+    }
+
+    private fun meshSelectionScreenPoints(): List<Pair<Float, Float>> {
+        if (!meshEditMode) return emptyList()
+        val node = selectedNode() ?: return emptyList()
+        val mesh = node.mesh ?: return emptyList()
+        val indices = selectedMeshElementIndices(mesh)
+        if (indices.isEmpty()) return emptyList()
         val matrix = transformMatrix(worldTransform(node))
         val width = glView.width.toFloat()
         val height = glView.height.toFloat()
@@ -1408,7 +1426,8 @@ class MainActivity : Activity() {
             )
         }
     }
-    private fun refreshViewportSelection() {
+
+        private fun refreshViewportSelection() {
         viewportInfo.text = selectedNode()?.name ?: "Sin selección"
         gizmoView?.invalidate()
         meshSelectionOverlay?.invalidate()
