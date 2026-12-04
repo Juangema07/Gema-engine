@@ -615,6 +615,7 @@ class MainActivity : Activity() {
     private var playing = false
     private var simulating = false
     private var currentTime = 0f
+    private var graphAxis = 1
     private lateinit var root: LinearLayout
     private lateinit var renderer: GemaRenderer
     private lateinit var glView: OrbitGLView
@@ -1711,6 +1712,33 @@ class MainActivity : Activity() {
         panel.addView(text("Clip: " + clip.name + "  ·  " + clip.tracks.size + " pistas  ·  " +
             clip.tracks.sumOf { it.keys.size } + " keyframes",10f,MUTED))
         if (node != null) panel.addView(text("Objeto activo: " + node.name,10f,MUTED))
+        val graphTrack = node?.let { activeNode -> clip.tracks.firstOrNull { it.nodeId == activeNode.id } }
+            ?: clip.tracks.firstOrNull()
+        section("Graph Editor", "Curva de posición · arrastra los puntos para cambiar tiempo y valor")
+        if (graphTrack != null && graphTrack.keys.isNotEmpty()) {
+            val axisControls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            listOf("X", "Y", "Z").forEachIndexed { index, label ->
+                axisControls.addView(btn("Pos $label", {
+                    graphAxis = index
+                    openEditor("Animation")
+                }, graphAxis == index), LinearLayout.LayoutParams(0, dp(38), 1f))
+            }
+            panel.addView(axisControls)
+            val curveEditor = AnimationCurveEditorView(this, clip, graphTrack, graphAxis) { event ->
+                when (event) {
+                    "start" -> recordUndo()
+                    "end" -> {
+                        TimelineEvaluator.apply(clip, currentTime, project.scene)
+                        updateTimelineUi()
+                        pushSceneToRenderer()
+                        saveAutosave()
+                    }
+                }
+            }
+            panel.addView(curveEditor, LinearLayout.LayoutParams(-1, dp(214)))
+        } else {
+            panel.addView(text("Crea un keyframe en el objeto seleccionado para empezar a editar su curva.", 10f, MUTED))
+        }
         clip.tracks.forEach { track ->
             val target = project.scene.nodes.firstOrNull { it.id == track.nodeId } ?: return@forEach
             section(target.name, "Transformación · " + track.keys.size + " claves")
@@ -1738,7 +1766,7 @@ class MainActivity : Activity() {
                 panel.addView(row)
             }
         }
-        panel.addView(text("Los fotogramas se pueden seleccionar, desplazar y eliminar. La edición de curvas Bézier y canales separados se incorporará en la siguiente fase.",10f,MUTED))
+        panel.addView(text("Arrastra los puntos del gráfico para cambiar el tiempo y el valor de Posición X/Y/Z. Los tiradores Bézier independientes y los canales de rotación/escala aún están pendientes.",10f,MUTED))
     }
 
     private fun extendClipDuration(clip: AnimationClip, seconds: Float) {
