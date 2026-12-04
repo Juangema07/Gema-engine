@@ -21,7 +21,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
 
 ### Workspace and viewport improvements (feature/pro-workspace-foundation)
-- UV0 workspace: planar XY/XZ/YZ projection, draggable per-vertex UV coordinates and fit-to-0–1 tile controls. Automatic seam/UV-island unwrap and packing, multiple UV channels and texture painting remain future work.
+- UV0 workspace: planar XY/XZ/YZ and box projection, per-vertex UV dragging, UV-island detection/selection, island move/scale/rotate, fit-to-tile without changing aspect ratio, and simple grid packing. This is not a texel-density optimizer; multiple UV channels, seam authoring and texture painting remain future work.
 - The animation editor includes a draggable position-channel curve view for X/Y/Z; it is a first version and does not yet expose independent tangent handles or all transform channels.
 - Wide-window workspace switches to a side-by-side layout: viewport and transform controls remain in the main column while the scene/inspector tabs occupy a compact right column. Narrow screens retain a stacked touch-first layout.
 - Viewport display modes: Wireframe hides filled triangles and draws mesh edges only; Solid suppresses texture maps; Material displays assigned material maps; Rendered adds the currently supported fog/vignette preview effects.
@@ -56,6 +56,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 
 ## Known gaps before Prisma3D-level parity
 - The initial Graph Editor draws and allows dragging position, rotation and scale keyframes on the X/Y/Z channels in time and value, and visualizes Constant, Linear and eased Bezier-style segments. Independent Bézier tangent handles, range selection, keyframe scaling and full Blender-style Dope Sheet interaction are still outstanding.
+- UV island editor supports selection, move/scale/rotate and basic grid packing; automatic seam authoring, multiple UV sets and texel-density-aware packing remain outstanding.
 - Camera and light data are still stored in separate scene collections rather than unified transformable scene nodes.
 - Vertex/edge/face selection still focuses on one element at a time; multi-selection, bevel, loop cuts and a non-destructive modifier stack are outstanding.
 
