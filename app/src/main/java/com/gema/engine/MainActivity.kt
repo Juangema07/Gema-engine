@@ -1284,6 +1284,20 @@ class MainActivity : Activity() {
         actions.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
         actions.addView(btn("Eliminar", { deleteSelected() }))
         panel.addView(actions)
+        val hierarchyActions = LinearLayout(this)
+        hierarchyActions.addView(btn("Expandir todo", {
+            collapsedHierarchyNodes.clear()
+            openEditor("Scene")
+        }), LinearLayout.LayoutParams(0, dp(38), 1f))
+        hierarchyActions.addView(btn("Contraer todo", {
+            val nodeIds = project.scene.nodes.map { it.id }.toSet()
+            collapsedHierarchyNodes.clear()
+            project.scene.nodes.filter { node ->
+                project.scene.nodes.any { child -> child.parentId == node.id }
+            }.forEach { collapsedHierarchyNodes.add(it.id) }
+            openEditor("Scene")
+        }), LinearLayout.LayoutParams(0, dp(38), 1f))
+        panel.addView(hierarchyActions)
 
         val search = EditText(this).apply {
             hint = "Buscar objetos en la escena"
@@ -1308,6 +1322,14 @@ class MainActivity : Activity() {
             val nodesById = nodes.associateBy { it.id }
             val childrenByParent = nodes.groupBy { it.parentId }
             val query = rawQuery.trim()
+            selectedId?.let { selected ->
+                var cursor = nodesById[selected]
+                val chain = mutableSetOf<String>()
+                while (cursor != null && chain.add(cursor.id)) {
+                    cursor.parentId?.let { collapsedHierarchyNodes.remove(it) }
+                    cursor = cursor.parentId?.let { nodesById[it] }
+                }
+            }
             val visibleIds = linkedSetOf<String>()
             if (query.isEmpty()) {
                 visibleIds.addAll(nodes.map { it.id })
