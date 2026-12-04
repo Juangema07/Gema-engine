@@ -963,6 +963,9 @@ class MainActivity : Activity() {
     private var selectedEdgeIndex = 0
     private var selectedFaceIndex = 0
     private var meshBevelWidth = 0.15f
+    private var proportionalEditingEnabled = false
+    private var proportionalRadius = 1.0f
+    private var proportionalFalloff = "SMOOTH"
     private var meshMultiSelectEnabled = false
     private val selectedVertexIndices = linkedSetOf<Int>()
     private val selectedEdgeIndices = linkedSetOf<Int>()
@@ -1842,13 +1845,43 @@ class MainActivity : Activity() {
                     val row = LinearLayout(this)
                     row.addView(btn("◀", { selectedVertexIndex = (selectedVertexIndex - 1).coerceAtLeast(0); openEditor("Transform") }))
                     row.addView(btn("▶", { selectedVertexIndex = (selectedVertexIndex + 1).coerceAtMost(mesh.positions.lastIndex); openEditor("Transform") }))
-                    row.addView(btn("X−", { recordUndo(); vertex.x -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("X+", { recordUndo(); vertex.x += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Y−", { recordUndo(); vertex.y -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Y+", { recordUndo(); vertex.y += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Z−", { recordUndo(); vertex.z -= 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
-                    row.addView(btn("Z+", { recordUndo(); vertex.z += 0.1f; pushSceneToRenderer(); openEditor("Transform") }))
+                    row.addView(btn("X−", { applyVertexSelectionDelta(mesh, 0, -0.1f) }))
+                    row.addView(btn("X+", { applyVertexSelectionDelta(mesh, 0, 0.1f) }))
+                    row.addView(btn("Y−", { applyVertexSelectionDelta(mesh, 1, -0.1f) }))
+                    row.addView(btn("Y+", { applyVertexSelectionDelta(mesh, 1, 0.1f) }))
+                    row.addView(btn("Z−", { applyVertexSelectionDelta(mesh, 2, -0.1f) }))
+                    row.addView(btn("Z+", { applyVertexSelectionDelta(mesh, 2, 0.1f) }))
                     panel.addView(row)
+                    panel.addView(btn(
+                        if (proportionalEditingEnabled) "● Edición proporcional" else "Edición proporcional: OFF",
+                        {
+                            proportionalEditingEnabled = !proportionalEditingEnabled
+                            openEditor("Transform")
+                        },
+                        proportionalEditingEnabled
+                    ))
+                    if (proportionalEditingEnabled) {
+                        panel.addView(text("Radio de influencia · %.2f".format(proportionalRadius), 10f, MUTED))
+                        panel.addView(SeekBar(this).apply {
+                            max = 100
+                            progress = (proportionalRadius * 10f).toInt().coerceIn(1, 100)
+                            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                                override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                                    if (fromUser) proportionalRadius = (value / 10f).coerceAtLeast(0.1f)
+                                }
+                                override fun onStartTrackingTouch(seek: SeekBar?) {}
+                                override fun onStopTrackingTouch(seek: SeekBar?) { openEditor("Transform") }
+                            })
+                        })
+                        panel.addView(btn("Caída: " + proportionalFalloff, {
+                            proportionalFalloff = when (proportionalFalloff) {
+                                "SMOOTH" -> "LINEAR"
+                                "LINEAR" -> "SHARP"
+                                else -> "SMOOTH"
+                            }
+                            openEditor("Transform")
+                        }))
+                    }
                     panel.addView(btn("Eliminar vértice seleccionado", {
                         recordUndo()
                         if(MeshEditing.deleteVertex(mesh,selectedVertexIndex)) {
@@ -2260,6 +2293,40 @@ class MainActivity : Activity() {
             row.addView(btn(name + "+", { update(axis, 1f); pushSceneToRenderer(); openEditor("Transform") }))
         }
         panel.addView(row)
+    }
+
+    private fun applyVertexSelectionDelta(mesh: MeshData, axis: Int, amount: Float) {
+        val indices = if (meshMultiSelectEnabled) selectedVertexIndices.toSet() else setOf(selectedVertexIndex)
+        if (indices.isEmpty()) {
+            toast("Selecciona al menos un vértice.")
+            return
+        }
+        recordUndo()
+        val delta = when (axis) {
+            0 -> Vec3(amount, 0f, 0f)
+            1 -> Vec3(0f, amount, 0f)
+            else -> Vec3(0f, 0f, amount)
+        }
+        val changed = if (proportionalEditingEnabled) {
+            MeshEditing.proportionalTranslate(mesh, indices, delta, proportionalRadius, proportionalFalloff)
+        } else {
+            var any = false
+            indices.forEach { index ->
+                val point = mesh.positions.getOrNull(index) ?: return@forEach
+                point.x += delta.x
+                point.y += delta.y
+                point.z += delta.z
+                any = true
+            }
+            if (any) MeshEditing.recalculateNormals(mesh)
+            any
+        }
+        if (changed) {
+            pushSceneToRenderer()
+            saveAutosave()
+            meshSelectionOverlayView?.invalidate()
+            openEditor("Transform")
+        } else toast("No se pudo mover la selección.")
     }
 
     private fun transformDialog(node: SceneNode) {
