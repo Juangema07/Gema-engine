@@ -908,10 +908,14 @@ class MainActivity : Activity() {
                 {
                     when (item.third) {
                         "MOVE", "ROTATE", "SCALE" -> {
-                            transformMode = item.third
-                            updateModeButtons()
-                            gizmoView?.invalidate()
-                            if (activeTab != "Transform") openEditor("Transform") else updateToolButtons()
+                            if (meshEditMode && item.third != "MOVE") {
+                                toast("En modo edición de malla, el gizmo mueve los componentes seleccionados.")
+                            } else {
+                                transformMode = item.third
+                                updateModeButtons()
+                                gizmoView?.invalidate()
+                                if (activeTab != "Transform") openEditor("Transform") else updateToolButtons()
+                            }
                         }
                         else -> openEditor(item.third)
                     }
@@ -1263,6 +1267,7 @@ class MainActivity : Activity() {
             button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                 if (transformMode == name) ACCENT else SURFACE_2))
             button.setTextColor(if (transformMode == name) 0xff07131b.toInt() else TEXT)
+            button.isEnabled = !meshEditMode || name == "MOVE"
         }
     }
 
