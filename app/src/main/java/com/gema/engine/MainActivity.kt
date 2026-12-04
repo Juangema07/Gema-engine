@@ -977,27 +977,52 @@ class MainActivity : Activity() {
     }
 
     private fun scenePanel() {
-        section("Jerarquía de escena", "Selecciona, renombra, duplica o elimina objetos")
+        section("Jerarquía", "Escena · objetos y componentes")
         val history = LinearLayout(this)
-        history.addView(btn("↶ Deshacer", { undoProject() }))
-        history.addView(btn("↷ Rehacer", { redoProject() }))
+        history.addView(btn("↶", { undoProject() }))
+        history.addView(btn("↷", { redoProject() }))
+        history.addView(btn("+ Añadir", { openEditor("Add") }, true))
+        history.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
+        history.addView(btn("Eliminar", { deleteSelected() }))
         panel.addView(history)
-        val actions = LinearLayout(this)
-        actions.addView(btn("+ Añadir", { openEditor("Add") }, true))
-        actions.addView(btn("Duplicar", { duplicateSelected(); openEditor("Scene") }))
-        actions.addView(btn("Eliminar", { deleteSelected() }))
-        panel.addView(actions)
+        section("Mallas y objetos", "Selecciona un elemento para editarlo")
         project.scene.nodes.forEach { node ->
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(2), dp(6), dp(2)) }
-            row.addView(text((if (node.id == selectedId) "◆  " else "◇  ") + node.name, 13f,
-                if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId), LinearLayout.LayoutParams(0, dp(38), 1f))
+            val kind = if (node.mesh != null || project.primitiveKinds.containsKey(node.id)) "⬡" else "◇"
+            row.addView(text(kind, 18f, if (node.id == selectedId) ACCENT else MUTED),
+                LinearLayout.LayoutParams(dp(30), dp(38)))
+            row.addView(text(node.name, 13f, if (node.id == selectedId) ACCENT else TEXT, node.id == selectedId),
+                LinearLayout.LayoutParams(0, dp(38), 1f))
             row.addView(btn("⋯", { objectActions(node) }))
-            row.setOnClickListener { selectedId = node.id; openEditor("Scene") }
+            row.setOnClickListener { selectedId = node.id; meshEditMode = false; openEditor("Scene") }
             row.setBackgroundColor(if (node.id == selectedId) 0xff263a4e.toInt() else Color.TRANSPARENT)
             panel.addView(row)
         }
-        panel.addView(text("Cámaras: " + project.scene.cameras.size + "  ·  Luces: " + project.lights.size +
-            "  ·  Armatures: " + project.rigs.size, 10f, MUTED))
+        section("Cámaras", "Componentes de cámara de la escena")
+        project.scene.cameras.forEachIndexed { index, camera ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+            row.addView(text("▣", 17f, 0xffffc56e.toInt()), LinearLayout.LayoutParams(dp(30), dp(36)))
+            row.addView(text(camera.name, 12f, TEXT), LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(btn("Editar", { openEditor("Camera") }))
+            panel.addView(row)
+        }
+        section("Luces", "Fuentes de iluminación")
+        project.lights.forEachIndexed { index, light ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+            row.addView(text("☼", 19f, 0xffffd36b.toInt()), LinearLayout.LayoutParams(dp(30), dp(36)))
+            row.addView(text(light.name + " · " + light.kind, 12f, TEXT), LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(btn("Editar", { openEditor("Camera") }))
+            panel.addView(row)
+        }
+        section("Armatures", project.rigs.size.toString() + " sistemas")
+        project.rigs.forEach { rig ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(text("♧", 18f, ACCENT, true), LinearLayout.LayoutParams(dp(30), dp(36)))
+            row.addView(text(rig.name + " · " + rig.bones.size + " huesos", 12f, TEXT),
+                LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(btn("Abrir", { openEditor("Rig") }))
+            panel.addView(row)
+        }
     }
 
     private fun objectActions(node: SceneNode) {
@@ -1400,13 +1425,15 @@ class MainActivity : Activity() {
     private fun animationPanel() {
         val node = selectedNode()
         val clip = activeClip()
-        section("Timeline de animación", "Clips, reproducción y keyframes de transformación")
+        section("Animación", "Dope Sheet · pistas y fotogramas clave")
         val controls = LinearLayout(this)
-        controls.addView(btn(if (playing) "Ⅱ Pausa" else "▶ Play", { togglePlayback() }, true))
-        controls.addView(btn("+ Keyframe", { addKeyframe() }))
-        controls.addView(btn("Nuevo clip", {
+        controls.addView(btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }, true))
+        controls.addView(btn("◆ Key", { addKeyframe() }))
+        controls.addView(btn("Duración", { editClipDuration(clip) }))
+        controls.addView(btn("+ Clip", {
             recordUndo()
             project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
+            currentTime = 0f
             openEditor("Animation")
         }))
         panel.addView(controls)
@@ -1427,10 +1454,69 @@ class MainActivity : Activity() {
             })
         }
         panel.addView(timelineSeek)
-        panel.addView(text("Clip: " + clip.name + "  ·  Pistas: " + clip.tracks.size +
-            "  ·  Keyframes: " + clip.tracks.sumOf { it.keys.size },10f,MUTED))
-        if (node != null) panel.addView(text("Seleccionado: " + node.name,10f,MUTED))
-        panel.addView(text("Interpolación lineal activa. Curvas Bézier y edición por canales quedan para la próxima etapa.",10f,MUTED))
+        panel.addView(text("Clip: " + clip.name + "  ·  " + clip.tracks.size + " pistas  ·  " +
+            clip.tracks.sumOf { it.keys.size } + " keyframes",10f,MUTED))
+        if (node != null) panel.addView(text("Objeto activo: " + node.name,10f,MUTED))
+        clip.tracks.forEach { track ->
+            val target = project.scene.nodes.firstOrNull { it.id == track.nodeId } ?: return@forEach
+            section(target.name, "Transformación · " + track.keys.size + " claves")
+            track.keys.sortedBy { it.time }.forEach { key ->
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(text("◆  %.2f s".format(key.time),11f,ACCENT,true),
+                    LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(btn("Ir", {
+                    currentTime=key.time
+                    TimelineEvaluator.apply(clip,currentTime,project.scene)
+                    updateTimelineUi(); pushSceneToRenderer()
+                }))
+                row.addView(btn("−", { moveKeyframe(track,key,-0.1f,clip) }))
+                row.addView(btn("+", { moveKeyframe(track,key,0.1f,clip) }))
+                row.addView(btn("×", { deleteKeyframe(track,key) }))
+                panel.addView(row)
+            }
+        }
+        panel.addView(text("Los fotogramas se pueden seleccionar, desplazar y eliminar. La edición de curvas Bézier y canales separados se incorporará en la siguiente fase.",10f,MUTED))
+    }
+
+    private fun editClipDuration(clip: AnimationClip) {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(clip.duration.toString())
+            hint = "Duración en segundos"
+        }
+        AlertDialog.Builder(this).setTitle("Duración del clip").setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar") { _, _ ->
+                val duration = input.text.toString().toFloatOrNull()
+                if (duration == null || duration <= 0f) toast("Introduce una duración mayor que cero")
+                else {
+                    recordUndo()
+                    clip.duration = duration.coerceAtMost(86400f)
+                    currentTime = currentTime.coerceAtMost(clip.duration)
+                    updateTimelineUi()
+                    openEditor("Animation")
+                }
+            }.show()
+    }
+
+    private fun moveKeyframe(track: AnimationTrack, key: TransformKeyframe, delta: Float, clip: AnimationClip) {
+        val nextTime = (key.time + delta).coerceIn(0f, clip.duration)
+        if (track.keys.any { it !== key && kotlin.math.abs(it.time - nextTime) < 0.001f }) {
+            toast("Ya existe un keyframe en ese tiempo")
+            return
+        }
+        recordUndo()
+        val index = track.keys.indexOf(key)
+        if (index >= 0) track.keys[index] = key.copy(time = nextTime)
+        track.keys.sortBy { it.time }
+        openEditor("Animation")
+    }
+
+    private fun deleteKeyframe(track: AnimationTrack, key: TransformKeyframe) {
+        recordUndo()
+        track.keys.remove(key)
+        if (track.keys.isEmpty()) activeClip().tracks.remove(track)
+        openEditor("Animation")
     }
 
     private fun physicsPanel() {
