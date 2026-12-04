@@ -503,13 +503,48 @@ private class UvMapEditorView(
         canvas.drawText("UV0 · " + mesh.texCoords0.size + " puntos · " + faceLimit + " caras", left, top + side + 13f * density, paint)
     }
 
+    private fun containsPoint(
+        x: Float, y: Float,
+        a: Pair<Float, Float>, b: Pair<Float, Float>, c: Pair<Float, Float>
+    ): Boolean {
+        fun sign(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float =
+            (px - bx) * (ay - by) - (ax - bx) * (py - by)
+        val d1 = sign(x, y, a.first, a.second, b.first, b.second)
+        val d2 = sign(x, y, b.first, b.second, c.first, c.second)
+        val d3 = sign(x, y, c.first, c.second, a.first, a.second)
+        val hasNegative = d1 < 0f || d2 < 0f || d3 < 0f
+        val hasPositive = d1 > 0f || d2 > 0f || d3 > 0f
+        return !(hasNegative && hasPositive)
+    }
+
+    private fun hitSelectedIsland(screenX: Float, screenY: Float): Boolean {
+        val island = selectedIslandProvider() ?: return false
+        val indices = if (mesh.triangleIndices.isEmpty()) mesh.positions.indices.toList() else mesh.triangleIndices
+        return island.faceIndices.any { face ->
+            val offset = face * 3
+            if (offset < 0 || offset + 2 >= indices.size) return@any false
+            val aIndex = indices[offset]
+            val bIndex = indices[offset + 1]
+            val cIndex = indices[offset + 2]
+            if (aIndex !in mesh.texCoords0.indices || bIndex !in mesh.texCoords0.indices || cIndex !in mesh.texCoords0.indices) {
+                return@any false
+            }
+            containsPoint(
+                screenX, screenY,
+                toScreen(mesh.texCoords0[aIndex]),
+                toScreen(mesh.texCoords0[bIndex]),
+                toScreen(mesh.texCoords0[cIndex])
+            )
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) return false
         updateBounds()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (selectionModeProvider() == "ISLAND") {
-                    if (selectedIslandProvider() == null) return false
+                    if (!hitSelectedIsland(event.x, event.y)) return false
                     activeIndex = -2
                     lastTouchX = event.x
                     lastTouchY = event.y
