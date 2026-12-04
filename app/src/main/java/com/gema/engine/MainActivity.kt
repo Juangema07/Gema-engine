@@ -136,6 +136,11 @@ private class SketchCanvasView(
 
 private data class GizmoAxis(val startX: Float, val startY: Float, val endX: Float, val endY: Float)
 
+private data class ModifierPreviewCacheEntry(
+    val signature: Long,
+    val evaluatedMesh: MeshData?
+)
+
 private data class RenderItem(
     val id: String, val name: String, val vertices: FloatArray,
     val sourceVertexIndices: IntArray,
@@ -869,6 +874,7 @@ class MainActivity : Activity() {
     private var selectedId: String? = null
     private var activeTab = "Scene"
     private var viewportDisplayMode = "SOLID"
+    private val modifierPreviewCache = mutableMapOf<String, ModifierPreviewCacheEntry>()
     private var transformMode = "MOVE"
     private var transformSpace = "LOCAL"
     private var snapEnabled = false
@@ -1326,7 +1332,7 @@ class MainActivity : Activity() {
         val tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tabButtons.clear()
-        listOf("Scene", "Add", "Transform", "UV", "Materials", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
+        listOf("Scene", "Add", "Transform", "UV", "Materials", "Modifiers", "Animation", "Physics", "Rig", "Camera", "Effects", "2D", "Assets", "Shaders", "Export").forEach { name ->
             val tabButton = btn(if (activeTab == name) "● " + name else name, { openEditor(name) }, activeTab == name)
             tabButtons[name] = tabButton
             tabStrip.addView(tabButton)
@@ -1481,6 +1487,7 @@ class MainActivity : Activity() {
             "Transform" -> transformPanel()
             "UV" -> uvPanel()
             "Materials" -> materialsPanel()
+            "Modifiers" -> modifiersPanel()
             "Animation" -> animationPanel()
             "Physics" -> physicsPanel()
             "Rig" -> rigPanel()
@@ -2183,6 +2190,198 @@ class MainActivity : Activity() {
             if(node.material.emissiveTextureUri!=null) add("Emisión")
         }.joinToString(" · ")
         panel.addView(text(if(status.isBlank()) "Sin mapas de textura asignados." else "Mapas: " + status,10f,MUTED))
+    }
+
+    private fun modifierLabel(type: String): String = when (type) {
+        "SUBDIVISION" -> "Subdivisión uniforme"
+        "LOOP_SUBDIVISION" -> "Subdivisión Loop"
+        "SMOOTH" -> "Suavizado Laplaciano"
+        "MIRROR" -> "Espejo"
+        else -> type
+    }
+
+    private fun modifiersPanel() {
+        val node = selectedNode() ?: run { section("Modificadores", "Selecciona un objeto"); return }
+        val baseMesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+        section("Pila de modificadores", node.name)
+        panel.addView(text("La pila se evalúa sobre una copia. La malla original se conserva hasta que pulses Aplicar pila.", 10f, MUTED))
+
+        fun addModifier(type: String, name: String, strength: Float = 0.35f) {
+            if (node.modifiers.size >= 12) { toast("La pila admite hasta 12 modificadores."); return }
+            recordUndo()
+            val count = node.modifiers.count { it.type == type } + 1
+            node.modifiers.add(MeshModifier(type, name + " " + count, true, 1, strength))
+            modifierPreviewCache.remove(node.id)
+            pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+        }
+
+        val row1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row1.addView(btn("+ Subdivisión", { addModifier("SUBDIVISION", "Subdivisión") }, true),
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        row1.addView(btn("+ Loop", { addModifier("LOOP_SUBDIVISION", "Loop") }),
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+        panel.addView(row1)
+        val row2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row2.addView(btn("+ Suavizado", { addModifier("SMOOTH", "Suavizado", 0.25f) }),
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        row2.addView(btn("+ Espejo", { addModifier("MIRROR", "Espejo") }),
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+        panel.addView(row2)
+
+        val preview = meshWithModifierPreview(node, baseMesh)
+        panel.addView(text(
+            when {
+                node.modifiers.none { it.enabled } -> "Vista previa desactivada · malla base"
+                preview.second -> "Vista previa activa · " + preview.first.positions.size + " vértices"
+                else -> "No se pudo evaluar la pila · revisa la topología o el límite de geometría"
+            },
+            10f,
+            if (node.modifiers.none { it.enabled } || preview.second) ACCENT else 0xffffbb78.toInt(),
+            true
+        ))
+        if (node.modifiers.isEmpty()) {
+            panel.addView(text("Añade subdivisión, suavizado o espejo. Puedes cambiar el orden y los parámetros sin alterar la geometría fuente.", 10f, MUTED))
+            return
+        }
+
+        node.modifiers.toList().forEachIndexed { index, modifier ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                background = panelBackground(modifier.enabled)
+            }
+            val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            heading.addView(text((index + 1).toString() + ". " + modifier.name, 11f, if (modifier.enabled) TEXT else MUTED, true),
+                LinearLayout.LayoutParams(0, dp(34), 1f))
+            heading.addView(btn(if (modifier.enabled) "ON" else "OFF", {
+                recordUndo(); modifier.enabled = !modifier.enabled
+                modifierPreviewCache.remove(node.id)
+                pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+            }, modifier.enabled))
+            heading.addView(btn("↑", {
+                if (index > 0) {
+                    recordUndo()
+                    val item = node.modifiers.removeAt(index)
+                    node.modifiers.add(index - 1, item)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }
+            }, index > 0))
+            heading.addView(btn("↓", {
+                if (index < node.modifiers.lastIndex) {
+                    recordUndo()
+                    val item = node.modifiers.removeAt(index)
+                    node.modifiers.add(index + 1, item)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }
+            }, index < node.modifiers.lastIndex))
+            heading.addView(btn("×", {
+                recordUndo(); node.modifiers.removeAt(index)
+                modifierPreviewCache.remove(node.id)
+                pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+            }))
+            card.addView(heading)
+            card.addView(text(modifierLabel(modifier.type), 9f, ACCENT, true))
+
+            if (modifier.type == "MIRROR") {
+                val mirrorRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                mirrorRow.addView(btn("Eje " + modifier.axis, {
+                    recordUndo()
+                    modifier.axis = when (modifier.axis) { "X" -> "Y"; "Y" -> "Z"; else -> "X" }
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }), LinearLayout.LayoutParams(0, dp(38), 1f))
+                mirrorRow.addView(btn(if (modifier.mergeCenter) "Soldar centro: ON" else "Soldar centro: OFF", {
+                    recordUndo(); modifier.mergeCenter = !modifier.mergeCenter
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }, modifier.mergeCenter), LinearLayout.LayoutParams(0, dp(38), 1f))
+                card.addView(mirrorRow)
+            } else {
+                val iterations = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                iterations.addView(btn("− Nivel", {
+                    recordUndo(); modifier.iterations = (modifier.iterations - 1).coerceAtLeast(1)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }))
+                iterations.addView(text("Nivel " + modifier.iterations, 10f, TEXT).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(0, dp(38), 1f))
+                iterations.addView(btn("+ Nivel", {
+                    recordUndo(); modifier.iterations = (modifier.iterations + 1).coerceAtMost(2)
+                    modifierPreviewCache.remove(node.id)
+                    pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                }))
+                card.addView(iterations)
+            }
+            if (modifier.type == "SMOOTH") {
+                card.addView(text("Fuerza %.2f".format(modifier.strength), 9f, MUTED))
+                card.addView(SeekBar(this).apply {
+                    max = 100
+                    progress = (modifier.strength * 100f).toInt().coerceIn(1, 100)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) {
+                                modifier.strength = (value / 100f).coerceIn(0.01f, 1f)
+                                modifierPreviewCache.remove(node.id)
+                                pushSceneToRenderer()
+                            }
+                        }
+                        override fun onStartTrackingTouch(seek: SeekBar?) { recordUndo() }
+                        override fun onStopTrackingTouch(seek: SeekBar?) { saveAutosave(); openEditor("Modifiers") }
+                    })
+                })
+            }
+            panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        }
+
+        panel.addView(btn("Aplicar pila a la malla", {
+            val evaluated = MeshModifierStack.evaluate(baseMesh, node.modifiers)
+            if (evaluated == null) toast("No se pudo aplicar la pila. Revisa los límites de geometría y la topología.")
+            else {
+                recordUndo()
+                node.mesh = evaluated
+                node.modifiers.clear()
+                modifierPreviewCache.remove(node.id)
+                pushSceneToRenderer(); saveAutosave(); openEditor("Modifiers")
+                toast("Modificadores aplicados a la geometría")
+            }
+        }, true))
+    }
+
+    private fun modifierInputSignature(node: SceneNode, mesh: MeshData): Long {
+        var hash = 1469598103934665603L
+        fun add(value: Long) { hash = (hash xor value) * 1099511628211L }
+        add(mesh.positions.hashCode().toLong())
+        add(mesh.triangleIndices.hashCode().toLong())
+        add(mesh.texCoords0.hashCode().toLong())
+        add(mesh.normals.hashCode().toLong())
+        add(mesh.tangents0.hashCode().toLong())
+        add(mesh.joints0.hashCode().toLong())
+        add(mesh.weights0.hashCode().toLong())
+        node.modifiers.forEach { modifier ->
+            add(modifier.type.hashCode().toLong())
+            add(if (modifier.enabled) 1L else 0L)
+            add(modifier.iterations.toLong())
+            add(modifier.strength.toBits().toLong())
+            add(modifier.axis.hashCode().toLong())
+            add(if (modifier.mergeCenter) 1L else 0L)
+        }
+        return hash
+    }
+
+    private fun meshWithModifierPreview(node: SceneNode, baseMesh: MeshData): Pair<MeshData, Boolean> {
+        if (node.modifiers.none { it.enabled }) {
+            modifierPreviewCache.remove(node.id)
+            return baseMesh to true
+        }
+        val signature = modifierInputSignature(node, baseMesh)
+        val cached = modifierPreviewCache[node.id]
+        val result = if (cached != null && cached.signature == signature) cached.evaluatedMesh
+        else MeshModifierStack.evaluate(baseMesh, node.modifiers).also { evaluated ->
+            modifierPreviewCache[node.id] = ModifierPreviewCacheEntry(signature, evaluated)
+        }
+        return (result ?: baseMesh) to (result != null)
     }
 
     private fun animationPanel() {
@@ -3157,9 +3356,12 @@ class MainActivity : Activity() {
         if (!::renderer.isInitialized) return
         renderer.lights=project.lights.map { it.copy(position=it.position.copy(),color=it.color.copy()) }
         renderer.effects=project.effects.copy()
+        val activeNodeIds = project.scene.nodes.map { it.id }.toSet()
+        modifierPreviewCache.keys.retainAll(activeNodeIds)
         renderer.items=project.scene.nodes.map { node ->
-            val sourceMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
+            val baseMesh=node.mesh ?: if (project.primitiveKinds[node.id] == "EMPTY") MeshData()
                 else MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
+            val sourceMesh = meshWithModifierPreview(node, baseMesh).first
             val transform = worldTransform(node)
             val rig = project.rigs.firstOrNull { it.boundMeshId == node.id || node.id in it.boundMeshIds }
             val mesh = if (rig != null) deformMeshForRig(sourceMesh, rig, transform) else sourceMesh
