@@ -21,6 +21,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
 
 ### Workspace and viewport improvements (feature/pro-workspace-foundation)
+- The animation editor includes a draggable position-channel curve view for X/Y/Z; it is a first version and does not yet expose independent tangent handles or all transform channels.
 - Wide-window workspace switches to a side-by-side layout: viewport and transform controls remain in the main column while the scene/inspector tabs occupy a compact right column. Narrow screens retain a stacked touch-first layout.
 - Viewport display modes: Wireframe hides filled triangles and draws mesh edges only; Solid suppresses texture maps; Material displays assigned material maps; Rendered adds the currently supported fog/vignette preview effects.
 - The Rendered view is still a viewport preview, not a separate offline/final render pipeline. Bloom, physically accurate shadows, and complete post-processing remain incomplete.
@@ -53,7 +54,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - PNG viewport capture and 2D sketch export.
 
 ## Known gaps before Prisma3D-level parity
-- A full Graph Editor with editable Bézier handles, independent transform-property channels, range selection, drag-on-timeline gestures and keyframe scaling is still outstanding. The current keyframe list provides discrete controls, not Blender's full Dope Sheet/Graph Editor interaction.
+- The initial Graph Editor currently draws and allows dragging position X/Y/Z keyframes in time and value, and visualizes Constant, Linear and eased Bezier-style segments. Independent Bézier tangent handles, rotation/scale channels, range selection, keyframe scaling and full Blender-style Dope Sheet interaction are still outstanding.
 - Camera and light data are still stored in separate scene collections rather than unified transformable scene nodes.
 - Vertex/edge/face selection still focuses on one element at a time; multi-selection, bevel, loop cuts and a non-destructive modifier stack are outstanding.
 
