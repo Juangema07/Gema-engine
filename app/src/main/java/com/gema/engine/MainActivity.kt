@@ -1968,9 +1968,10 @@ class MainActivity : Activity() {
                 }
             }
             if (meshSelectionMode == "FACE") {
+                val totalFaceCount = (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3
                 val selectedFaceIndices = {
                     val activeFaces = selectedMeshFaces.ifEmpty { setOf(selectedFaceIndex) }
-                    activeFaces.filter { it in 0 until faceCount }.distinct().sortedDescending()
+                    activeFaces.filter { it in 0 until totalFaceCount }.distinct().sortedDescending()
                 }
                 val faceOperations = LinearLayout(this)
                 faceOperations.addView(btn("Extruir selección", {
