@@ -21,8 +21,9 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Idle viewport rendering on demand in this branch, with explicit redraw requests for camera, shader, lighting, gesture and scene changes.
 
 ### Workspace and viewport improvements (feature/pro-workspace-foundation)
+- Non-destructive per-object modifier stack: Uniform Subdivision, Loop Subdivision, Laplacian Smooth and Mirror. Modifier order, enable/disable, iterations and type-specific parameters are persisted in `.gme`; viewport preview is evaluated on a cached copy, with an explicit Apply Stack action for destructive bake. Preview complexity is bounded.
 - UV0 workspace: planar XY/XZ/YZ and box projection, per-vertex UV dragging, UV-island detection/selection, island move/scale/rotate, fit-to-tile without changing aspect ratio, and simple grid packing. Island drags are hit-tested and clamped to the 0–1 tile; UV topology analysis is bounded for mobile memory. This is not a texel-density optimizer; multiple UV channels, seam authoring and texture painting remain future work.
-- The animation editor includes a draggable position-channel curve view for X/Y/Z; it is a first version and does not yet expose independent tangent handles or all transform channels.
+- The animation editor includes draggable position, rotation and scale channels on X/Y/Z; independent tangent handles, range selection and keyframe scaling remain future work.
 - Wide-window workspace switches to a side-by-side layout: viewport and transform controls remain in the main column while the scene/inspector tabs occupy a compact right column. Narrow screens retain a stacked touch-first layout.
 - Viewport display modes: Wireframe hides filled triangles and draws mesh edges only; Solid suppresses texture maps; Material displays assigned material maps; Rendered adds the currently supported fog/vignette preview effects.
 - The Rendered view is still a viewport preview, not a separate offline/final render pipeline. Bloom, physically accurate shadows, and complete post-processing remain incomplete.
