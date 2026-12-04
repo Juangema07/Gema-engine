@@ -1106,11 +1106,13 @@ object UvEditing {
     )
 
     fun islands(mesh: MeshData): List<UvIsland> {
-        if (mesh.positions.isEmpty() || mesh.texCoords0.size != mesh.positions.size) return emptyList()
+        // Bound topology analysis on mobile to avoid large edge maps on heavy imported assets.
+        if (mesh.positions.isEmpty() || mesh.positions.size > 120_000 ||
+            mesh.texCoords0.size != mesh.positions.size) return emptyList()
         val indices = if (mesh.triangleIndices.isEmpty())
             mesh.positions.indices.toList() else mesh.triangleIndices
         val faceCount = indices.size / 3
-        if (faceCount == 0) return emptyList()
+        if (faceCount == 0 || faceCount > 120_000) return emptyList()
 
         var minX = Float.POSITIVE_INFINITY
         var minY = Float.POSITIVE_INFINITY
