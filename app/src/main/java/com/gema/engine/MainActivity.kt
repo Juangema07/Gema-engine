@@ -407,7 +407,7 @@ private class TransformGizmoView(
 
 private class MeshSelectionOverlayView(
     context: android.content.Context,
-    private val pointsProvider: () -> List<Pair<Float, Float>>,
+    private val groupsProvider: () -> List<List<Pair<Float, Float>>>,
     private val modeProvider: () -> String,
     private val enabledProvider: () -> Boolean
 ) : View(context) {
@@ -420,11 +420,11 @@ private class MeshSelectionOverlayView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!enabledProvider()) return
-        val points = pointsProvider()
-        if (points.isEmpty()) return
+        val groups = groupsProvider()
+        if (groups.isEmpty()) return
         when (modeProvider()) {
-            "VERTEX" -> {
-                val point = points.first()
+            "VERTEX" -> groups.forEach { points ->
+                val point = points.firstOrNull() ?: return@forEach
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 2.5f * density
                 paint.color = 0xffb88cff.toInt()
@@ -434,8 +434,8 @@ private class MeshSelectionOverlayView(
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(point.first, point.second, 2.5f * density, paint)
             }
-            "EDGE" -> {
-                if (points.size < 2) return
+            "EDGE" -> groups.forEach { points ->
+                if (points.size < 2) return@forEach
                 val a = points[0]
                 val b = points[1]
                 paint.style = Paint.Style.STROKE
@@ -447,8 +447,8 @@ private class MeshSelectionOverlayView(
                 canvas.drawCircle(a.first, a.second, 4f * density, paint)
                 canvas.drawCircle(b.first, b.second, 4f * density, paint)
             }
-            "FACE" -> {
-                if (points.size < 3) return
+            "FACE" -> groups.forEach { points ->
+                if (points.size < 3) return@forEach
                 val path = Path().apply {
                     moveTo(points[0].first, points[0].second)
                     lineTo(points[1].first, points[1].second)
@@ -485,6 +485,10 @@ class MainActivity : Activity() {
     private var restoringHistory = false
     private var meshEditMode = false
     private var meshSelectionMode = "VERTEX"
+    private var multiSelectMesh = false
+    private val selectedMeshVertices = linkedSetOf<Int>()
+    private val selectedMeshEdges = linkedSetOf<Int>()
+    private val selectedMeshFaces = linkedSetOf<Int>()
     private var selectedBoneIndex = 0
     private var weightPaintMode = false
     private var selectedVertexIndex = 0
@@ -1000,7 +1004,7 @@ class MainActivity : Activity() {
         canvas.addView(gizmoView, FrameLayout.LayoutParams(-1, -1))
         meshSelectionOverlay = MeshSelectionOverlayView(
             this,
-            { meshSelectionScreenPoints() },
+            { meshSelectionScreenGroups() },
             { meshSelectionMode },
             { meshEditMode && selectedNode()?.mesh != null }
         )
