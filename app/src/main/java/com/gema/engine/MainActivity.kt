@@ -154,7 +154,8 @@ private data class RenderItem(
     val alphaMode: String,
     val alphaCutoff: Float,
     val selected: Boolean,
-    val wireframe: Boolean, val outlines: Boolean
+    val wireframe: Boolean, val outlines: Boolean,
+    val displayMode: String
 )
 
 /** Touch-editable single-channel animation curve editor. */
@@ -603,6 +604,7 @@ class MainActivity : Activity() {
     private var hasAutosave = false
     private var selectedId: String? = null
     private var activeTab = "Scene"
+    private var viewportDisplayMode = "SOLID"
     private var transformMode = "MOVE"
     private var transformSpace = "LOCAL"
     private var snapEnabled = false
@@ -626,6 +628,9 @@ class MainActivity : Activity() {
     private lateinit var glView: OrbitGLView
     private lateinit var viewportInfo: TextView
     private lateinit var panel: LinearLayout
+    private var precisionRowView: LinearLayout? = null
+    private var viewportBadge: TextView? = null
+    private val displayModeButtons = linkedMapOf<String, Button>()
     private lateinit var panelWeightPreview: TextView
     private lateinit var timelineSeek: SeekBar
     private lateinit var timelineLabel: TextView
@@ -2724,7 +2729,7 @@ class MainActivity : Activity() {
                 transform.scale.copy(),node.material.baseColor.copy(),node.material.emissiveColor.copy(),
                 node.material.roughness,node.material.metallic,node.material.baseColorAlpha,
                 node.material.alphaMode,node.material.alphaCutoff,node.id==selectedId,
-                project.effects.wireframe,project.effects.outlines)
+                project.effects.wireframe,project.effects.outlines,viewportDisplayMode)
         }
         if (::viewportInfo.isInitialized) viewportInfo.text = (selectedNode()?.name ?: "Sin selección") + "  ·  " + project.scene.nodes.size + " objetos"
         requestViewportRender()
@@ -3663,16 +3668,19 @@ private class GemaRenderer : GLSurfaceView.Renderer {
         uniform3("uFogColor",Vec3(0.10f,0.12f,0.15f))
         uniform1("uVignetteEnabled",if(finalPreview && effects.vignette) 1f else 0f)
         uniform1("uVignetteStrength",0.55f)
-        bindMap(program,"uTexture","uUseTexture",item.textureUri,0)
-        bindMap(program,"uNormalTexture","uUseNormalTexture",item.normalTextureUri,1)
-        bindMap(program,"uMetallicRoughnessTexture","uUseMetallicRoughnessTexture",item.metallicRoughnessTextureUri,2)
-        bindMap(program,"uOcclusionTexture","uUseOcclusionTexture",item.occlusionTextureUri,3)
-        bindMap(program,"uEmissiveTexture","uUseEmissiveTexture",item.emissiveTextureUri,4)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,item.vertices.size/3)
+        val useMaterialMaps = item.displayMode == "MATERIAL" || item.displayMode == "RENDERED"
+        bindMap(program,"uTexture","uUseTexture",if(useMaterialMaps) item.textureUri else null,0)
+        bindMap(program,"uNormalTexture","uUseNormalTexture",if(useMaterialMaps) item.normalTextureUri else null,1)
+        bindMap(program,"uMetallicRoughnessTexture","uUseMetallicRoughnessTexture",if(useMaterialMaps) item.metallicRoughnessTextureUri else null,2)
+        bindMap(program,"uOcclusionTexture","uUseOcclusionTexture",if(useMaterialMaps) item.occlusionTextureUri else null,3)
+        bindMap(program,"uEmissiveTexture","uUseEmissiveTexture",if(useMaterialMaps) item.emissiveTextureUri else null,4)
+        if(item.displayMode != "WIREFRAME") {
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,item.vertices.size/3)
+        }
         for(location in intArrayOf(aPosition,aNormal,aTangent,aUv)) if(location>=0) GLES20.glDisableVertexAttribArray(location)
         for(unit in 0..4) { GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0) }
-        if(item.wireframe || (item.selected && item.outlines)) {
-            val colorLine=if(item.selected) floatArrayOf(1f,0.58f,0.16f,1f) else floatArrayOf(0.05f,0.06f,0.08f,0.8f)
+        if(item.wireframe || item.displayMode == "WIREFRAME" || (item.selected && item.outlines)) {
+            val colorLine=if(item.selected) floatArrayOf(1f,0.58f,0.16f,1f) else floatArrayOf(0.55f,0.62f,0.72f,0.95f)
             drawLines(item.id,item.wireVertices,model,colorLine)
         }
     }
