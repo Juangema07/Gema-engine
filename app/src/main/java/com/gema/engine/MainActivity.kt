@@ -713,6 +713,7 @@ class MainActivity : Activity() {
             restoringHistory = false
             selectedId = selectedId?.takeIf { id -> project.scene.nodes.any { it.id == id } }
                 ?: project.scene.nodes.firstOrNull()?.id
+            resetMeshComponentSelection()
             pushSceneToRenderer()
             openEditor(activeTab)
             toast("Acción deshecha")
@@ -1759,7 +1760,7 @@ class MainActivity : Activity() {
                 multiSelectMesh = !multiSelectMesh
                 openEditor("Transform")
             }, multiSelectMesh), LinearLayout.LayoutParams(0, dp(38), 1f))
-            multiRow.addView(btn("Limpiar selección", {
+            multiRow.addView(btn("Solo elemento activo", {
                 selectedMeshVertices.clear()
                 selectedMeshEdges.clear()
                 selectedMeshFaces.clear()
