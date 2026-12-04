@@ -854,6 +854,8 @@ class MainActivity : Activity() {
     private var graphAxis = 1
     private var graphProperty = 0
     private var selectedUvIndex = 0
+    private var uvSelectionMode = "POINT"
+    private var selectedUvIslandIndex = 0
     private lateinit var root: LinearLayout
     private lateinit var renderer: GemaRenderer
     private lateinit var glView: OrbitGLView
@@ -1857,17 +1859,99 @@ class MainActivity : Activity() {
         val mesh = node.mesh ?: MeshFactory.create(project.primitiveKinds[node.id] ?: "CUBE")
             .also { node.mesh = it }
         section("Editor UV · Canal UV0", node.name)
-        panel.addView(text("Proyección planar y edición directa de coordenadas UV. Las costuras se conservan cuando el modelo tiene vértices separados.", 10f, MUTED))
+        panel.addView(text(
+            "Edita las coordenadas UV o trabaja con islas completas. Las costuras se reconocen donde cambia la continuidad UV.",
+            10f, MUTED
+        ))
         val hasCompleteUv = mesh.texCoords0.size == mesh.positions.size && mesh.positions.isNotEmpty()
         if (!hasCompleteUv) {
             panel.addView(text("Este objeto aún no tiene un canal UV0 completo. Genera una proyección para comenzar.", 11f, ACCENT, true))
         } else {
+            val faceCount = (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3
+            val islands = UvEditing.islands(mesh)
+            selectedUvIslandIndex = selectedUvIslandIndex.coerceIn(0, (islands.size - 1).coerceAtLeast(0))
+            val selectedIsland = islands.getOrNull(selectedUvIslandIndex)
+            selectedUvIndex = selectedUvIndex.coerceIn(0, mesh.texCoords0.lastIndex)
             panel.addView(text(
-                "Vértices UV: " + mesh.texCoords0.size + "  ·  Caras: " +
-                    (if (mesh.triangleIndices.isEmpty()) mesh.positions.size else mesh.triangleIndices.size) / 3,
+                "UV0 · " + mesh.texCoords0.size + " puntos · " + faceCount + " caras · " + islands.size + " islas",
                 10f, MUTED
             ))
-            panel.addView(UvMapEditorView(
+
+            val modeRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            modeRow.addView(btn("Puntos", {
+                uvSelectionMode = "POINT"
+                openEditor("UV")
+            }, uvSelectionMode == "POINT"), LinearLayout.LayoutParams(0, dp(40), 1f))
+            modeRow.addView(btn("Islas", {
+                uvSelectionMode = "ISLAND"
+                openEditor("UV")
+            }, uvSelectionMode == "ISLAND"), LinearLayout.LayoutParams(0, dp(40), 1f))
+            panel.addView(modeRow)
+
+            if (uvSelectionMode == "ISLAND") {
+                section("Islas UV", "Selecciona una isla para transformarla")
+                islands.take(32).forEachIndexed { index, island ->
+                    panel.addView(btn(
+                        (if (index == selectedUvIslandIndex) "● " else "") +
+                            "Isla " + (index + 1) + " · " + island.faceIndices.size + " caras",
+                        {
+                            selectedUvIslandIndex = index
+                            selectedUvIndex = island.vertexIndices.minOrNull() ?: selectedUvIndex
+                            openEditor("UV")
+                        },
+                        index == selectedUvIslandIndex
+                    ))
+                }
+                if (islands.size > 32) {
+                    panel.addView(text("Se muestran las primeras 32 islas. El análisis incluye las " + islands.size + ".", 9f, MUTED))
+                }
+                selectedIsland?.let { island ->
+                    panel.addView(text(
+                        "Isla " + (selectedUvIslandIndex + 1) + " · " + island.vertexIndices.size +
+                            " vértices · " + island.faceIndices.size + " caras",
+                        10f, ACCENT, true
+                    ))
+                    if (island.sharedVertexIndices.isNotEmpty()) {
+                        panel.addView(text(
+                            "Esta isla comparte " + island.sharedVertexIndices.size +
+                                " índices con otras islas. Sus transformaciones individuales están bloqueadas para evitar alterar ambas.",
+                            9f, 0xffffc477.toInt()
+                        ))
+                    } else {
+                        panel.addView(text("Arrastra dentro del mapa UV para mover la isla seleccionada.", 9f, MUTED))
+                        val transformRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                        transformRow.addView(btn("− Escala", {
+                            recordUndo()
+                            if (UvEditing.scale(mesh, island, 0.9f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        transformRow.addView(btn("+ Escala", {
+                            recordUndo()
+                            if (UvEditing.scale(mesh, island, 1.1f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        panel.addView(transformRow)
+                        val rotateRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                        rotateRow.addView(btn("−15°", {
+                            recordUndo()
+                            if (UvEditing.rotate(mesh, island, -15f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        rotateRow.addView(btn("+15°", {
+                            recordUndo()
+                            if (UvEditing.rotate(mesh, island, 15f)) {
+                                pushSceneToRenderer(); saveAutosave(); openEditor("UV")
+                            }
+                        }), LinearLayout.LayoutParams(0, dp(40), 1f))
+                        panel.addView(rotateRow)
+                    }
+                }
+            }
+
+            val map = UvMapEditorView(
                 this,
                 mesh,
                 { selectedUvIndex },
@@ -1877,11 +1961,37 @@ class MainActivity : Activity() {
                 {
                     pushSceneToRenderer()
                     saveAutosave()
+                    openEditor("UV")
+                },
+                { uvSelectionMode },
+                { islands.getOrNull(selectedUvIslandIndex) },
+                { deltaU, deltaV ->
+                    islands.getOrNull(selectedUvIslandIndex)?.let { island ->
+                        if (island.sharedVertexIndices.isEmpty() && UvEditing.translate(mesh, island, deltaU, deltaV)) {
+                            pushSceneToRenderer()
+                        }
+                    }
                 }
-            ), LinearLayout.LayoutParams(-1, dp(260)))
+            )
+            panel.addView(map, LinearLayout.LayoutParams(-1, dp(260)))
+            if (uvSelectionMode == "ISLAND") {
+                panel.addView(btn("Empaquetar islas en cuadrícula", {
+                    recordUndo()
+                    if (UvEditing.packGrid(mesh, 0.025f)) {
+                        selectedUvIslandIndex = 0
+                        pushSceneToRenderer()
+                        saveAutosave()
+                        openEditor("UV")
+                        toast("Islas empaquetadas en celdas UV")
+                    } else {
+                        toast("No se pudieron empaquetar las islas. Comprueba que no compartan índices de vértices.")
+                    }
+                }, true))
+                panel.addView(text("El empaquetado actual usa una cuadrícula uniforme; no optimiza rotación ni densidad de texeles como Blender.", 9f, MUTED))
+            }
         }
 
-        section("Proyección", "Genera o reemplaza las coordenadas del canal UV0")
+        section("Proyección", "Genera UV0 desde los ejes del modelo")
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         listOf("XY", "XZ", "YZ").forEachIndexed { index, label ->
             row.addView(btn(label, {
@@ -1893,13 +2003,27 @@ class MainActivity : Activity() {
                 recordUndo()
                 generatePlanarUv(mesh, axes.first, axes.second)
                 selectedUvIndex = 0
+                uvSelectionMode = "POINT"
                 pushSceneToRenderer()
                 saveAutosave()
                 openEditor("UV")
                 toast("Proyección UV " + label + " generada")
-            }, false), LinearLayout.LayoutParams(0, dp(42), 1f))
+            }), LinearLayout.LayoutParams(0, dp(42), 1f))
         }
         panel.addView(row)
+        panel.addView(btn("Proyección cúbica", {
+            recordUndo()
+            if (UvEditing.generateBoxProjection(mesh) && UvEditing.packGrid(mesh, 0.025f)) {
+                selectedUvIndex = 0
+                selectedUvIslandIndex = 0
+                uvSelectionMode = "ISLAND"
+                pushSceneToRenderer()
+                saveAutosave()
+                openEditor("UV")
+            } else {
+                toast("No se pudo generar la proyección cúbica para esta malla.")
+            }
+        }))
         panel.addView(btn("Ajustar UV al espacio 0–1", {
             if (mesh.texCoords0.size != mesh.positions.size || mesh.texCoords0.isEmpty()) {
                 toast("Genera primero una proyección UV.")
