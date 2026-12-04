@@ -436,6 +436,7 @@ class MainActivity : Activity() {
     private lateinit var panelWeightPreview: TextView
     private lateinit var timelineSeek: SeekBar
     private lateinit var timelineLabel: TextView
+    private lateinit var timelineTrackContainer: LinearLayout
     private val handler = Handler(Looper.getMainLooper())
     private val physicsWorld = PhysicsWorld()
     private var lastFrame = 0L
@@ -990,13 +991,13 @@ class MainActivity : Activity() {
         }
         timeline.addView(timelineSeek)
         val trackScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val trackRows = LinearLayout(this).apply {
+        timelineTrackContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(1), 0, 0)
         }
         val clipForRows = activeClip()
         if (clipForRows.tracks.isEmpty()) {
-            trackRows.addView(text("Sin pistas · selecciona un objeto y pulsa + KEY para insertar un keyframe", 9f, MUTED),
+            timelineTrackContainer.addView(text("Sin pistas · selecciona un objeto y pulsa + KEY para insertar un keyframe", 9f, MUTED),
                 LinearLayout.LayoutParams(-1, dp(22)))
         } else {
             clipForRows.tracks.forEach { track ->
@@ -1022,12 +1023,12 @@ class MainActivity : Activity() {
                         leftMargin = dp(x)
                     })
                 }
-                trackRows.addView(trackRow, LinearLayout.LayoutParams(dp(820), dp(23)).apply {
+                timelineTrackContainer.addView(trackRow, LinearLayout.LayoutParams(dp(820), dp(23)).apply {
                     bottomMargin = dp(1)
                 })
             }
         }
-        trackScroll.addView(trackRows)
+        trackScroll.addView(timelineTrackContainer)
         timeline.addView(trackScroll, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(timeline, LinearLayout.LayoutParams(-1, dp(152)))
 
@@ -2303,6 +2304,44 @@ class MainActivity : Activity() {
     private fun updateTimelineUi() {
         if (::timelineLabel.isInitialized) timelineLabel.text="Tiempo %.2f s / %.1f s".format(currentTime,activeClip().duration)
         if (::timelineSeek.isInitialized) timelineSeek.progress=((currentTime/activeClip().duration.coerceAtLeast(0.01f))*1000).toInt().coerceIn(0,1000)
+        if (::timelineTrackContainer.isInitialized) rebuildTimelineTracks()
+    }
+    private fun rebuildTimelineTracks() {
+        if (!::timelineTrackContainer.isInitialized) return
+        timelineTrackContainer.removeAllViews()
+        val clip = activeClip()
+        if (clip.tracks.isEmpty()) {
+            timelineTrackContainer.addView(text("Sin pistas · selecciona un objeto y pulsa + KEY para insertar un keyframe", 9f, MUTED),
+                LinearLayout.LayoutParams(-1, dp(22)))
+            return
+        }
+        clip.tracks.forEach { track ->
+            val nodeName = project.scene.nodes.firstOrNull { it.id == track.nodeId }?.name ?: "Objeto"
+            val trackRow = FrameLayout(this).apply { setBackgroundColor(0xff191923.toInt()) }
+            trackRow.addView(text(nodeName, 9f, TEXT, true).apply {
+                setPadding(dp(4), 0, dp(4), 0)
+            }, FrameLayout.LayoutParams(dp(112), dp(22), Gravity.START or Gravity.CENTER_VERTICAL))
+            track.keys.forEach { key ->
+                val x = 116 + ((key.time / clip.duration.coerceAtLeast(0.01f)).coerceIn(0f, 1f) * 680f).toInt()
+                val marker = btn("◆", {
+                    currentTime = key.time
+                    TimelineEvaluator.apply(clip, currentTime, project.scene)
+                    updateTimelineUi()
+                    pushSceneToRenderer()
+                }, true).apply {
+                    textSize = 10f
+                    minHeight = dp(22)
+                    minimumHeight = dp(22)
+                    setPadding(0, 0, 0, 0)
+                }
+                trackRow.addView(marker, FrameLayout.LayoutParams(dp(24), dp(22), Gravity.TOP or Gravity.START).apply {
+                    leftMargin = dp(x)
+                })
+            }
+            timelineTrackContainer.addView(trackRow, LinearLayout.LayoutParams(dp(820), dp(23)).apply {
+                bottomMargin = dp(1)
+            })
+        }
     }
     private fun togglePlayback() { playing=!playing; updateLoop(); if(activeTab=="Animation") openEditor("Animation") }
     private fun togglePhysics() { simulating=!simulating; updateLoop(); if(activeTab=="Physics") openEditor("Physics") }
