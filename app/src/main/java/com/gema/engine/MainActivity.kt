@@ -1213,6 +1213,18 @@ class MainActivity : Activity() {
                             openEditor("Transform")
                         }
                     },true))
+                    navigation.addView(btn("Dividir", {
+                        recordUndo()
+                        if (MeshEditing.splitEdge(mesh, selectedEdgeIndex)) {
+                            selectedEdgeIndex = 0
+                            selectedFaceIndex = 0
+                            pushSceneToRenderer()
+                            toast("Arista dividida en todas sus caras conectadas")
+                            openEditor("Transform")
+                        } else {
+                            toast("No se pudo dividir la arista seleccionada")
+                        }
+                    }))
                     panel.addView(navigation)
                     panel.addView(text("Mover ambos extremos de la arista",10f,MUTED))
                     val moveEdge=LinearLayout(this)
