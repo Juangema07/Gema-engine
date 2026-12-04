@@ -54,7 +54,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - PNG viewport capture and 2D sketch export.
 
 ## Known gaps before Prisma3D-level parity
-- The initial Graph Editor currently draws and allows dragging position X/Y/Z keyframes in time and value, and visualizes Constant, Linear and eased Bezier-style segments. Independent Bézier tangent handles, rotation/scale channels, range selection, keyframe scaling and full Blender-style Dope Sheet interaction are still outstanding.
+- The initial Graph Editor draws and allows dragging position, rotation and scale keyframes on the X/Y/Z channels in time and value, and visualizes Constant, Linear and eased Bezier-style segments. Independent Bézier tangent handles, range selection, keyframe scaling and full Blender-style Dope Sheet interaction are still outstanding.
 - Camera and light data are still stored in separate scene collections rather than unified transformable scene nodes.
 - Vertex/edge/face selection still focuses on one element at a time; multi-selection, bevel, loop cuts and a non-destructive modifier stack are outstanding.
 
