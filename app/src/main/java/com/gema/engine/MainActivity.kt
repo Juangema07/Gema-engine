@@ -2067,9 +2067,12 @@ class MainActivity : Activity() {
         val maxV = mesh.texCoords0.maxOf { it.y }
         val rangeU = (maxU - minU).coerceAtLeast(0.00001f)
         val rangeV = (maxV - minV).coerceAtLeast(0.00001f)
+        val factor = minOf(0.96f / rangeU, 0.96f / rangeV)
+        val centerU = (minU + maxU) * 0.5f
+        val centerV = (minV + maxV) * 0.5f
         mesh.texCoords0.forEach { uv ->
-            uv.x = 0.02f + ((uv.x - minU) / rangeU) * 0.96f
-            uv.y = 0.02f + ((uv.y - minV) / rangeV) * 0.96f
+            uv.x = 0.5f + (uv.x - centerU) * factor
+            uv.y = 0.5f + (uv.y - centerV) * factor
         }
     }
 
