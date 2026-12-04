@@ -13,6 +13,7 @@ Gema Engine is an Android-first 3D editor prototype and the first stage of a bro
 - Local/world transform-space control, snapping, numeric transform editing and undo/redo.
 - Touch targets and viewport panel sizing adjusted for smaller screens.
 - Primitive creation and mesh editing for vertices, visible edges and triangular faces.
+- Selected-edge split inserts midpoint geometry across every incident triangle while retaining UV and per-vertex attribute seams.
 - Vertex and face deletion, edge welding/movement, face extrusion and inset, normal recalculation and normal flipping.
 - Uniform UV-aware triangle subdivision and guarded Loop subdivision, with geometry-size limits to reduce accidental memory spikes.
 - Sketch canvas with multiple editable layers, per-layer visibility and opacity, rename/delete actions and undoable strokes.
