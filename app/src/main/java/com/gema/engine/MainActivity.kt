@@ -1469,6 +1469,15 @@ class MainActivity : Activity() {
                     TimelineEvaluator.apply(clip,currentTime,project.scene)
                     updateTimelineUi(); pushSceneToRenderer()
                 }))
+                row.addView(btn(key.interpolation.take(1), {
+                    recordUndo()
+                    key.interpolation = when (key.interpolation) {
+                        "LINEAR" -> "BEZIER"
+                        "BEZIER" -> "CONSTANT"
+                        else -> "LINEAR"
+                    }
+                    openEditor("Animation")
+                }))
                 row.addView(btn("−", { moveKeyframe(track,key,-0.1f,clip) }))
                 row.addView(btn("+", { moveKeyframe(track,key,0.1f,clip) }))
                 row.addView(btn("×", { deleteKeyframe(track,key) }))
