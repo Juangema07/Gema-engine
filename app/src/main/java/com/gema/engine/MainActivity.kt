@@ -1484,6 +1484,7 @@ class MainActivity : Activity() {
         controls.addView(btn(if (playing) "Ⅱ" else "▶", { togglePlayback() }, true))
         controls.addView(btn("◆ Key", { addKeyframe() }))
         controls.addView(btn("Duración", { editClipDuration(clip) }))
+        controls.addView(btn("+5 s", { extendClipDuration(clip, 5f) }))
         controls.addView(btn("+ Clip", {
             recordUndo()
             project.scene.animations.add(AnimationClip("Animation " + (project.scene.animations.size + 1)))
@@ -1523,7 +1524,7 @@ class MainActivity : Activity() {
                     TimelineEvaluator.apply(clip,currentTime,project.scene)
                     updateTimelineUi(); pushSceneToRenderer()
                 }))
-                row.addView(btn(key.interpolation.take(1), {
+                row.addView(btn(when(key.interpolation) { "LINEAR" -> "Lin"; "BEZIER" -> "Béz"; else -> "Const" }, {
                     recordUndo()
                     key.interpolation = when (key.interpolation) {
                         "LINEAR" -> "BEZIER"
@@ -1539,6 +1540,14 @@ class MainActivity : Activity() {
             }
         }
         panel.addView(text("Los fotogramas se pueden seleccionar, desplazar y eliminar. La edición de curvas Bézier y canales separados se incorporará en la siguiente fase.",10f,MUTED))
+    }
+
+    private fun extendClipDuration(clip: AnimationClip, seconds: Float) {
+        recordUndo()
+        clip.duration = (clip.duration + seconds).coerceAtMost(86400f)
+        updateTimelineUi()
+        openEditor("Animation")
+        toast("Duración ampliada a %.1f s".format(clip.duration))
     }
 
     private fun editClipDuration(clip: AnimationClip) {
@@ -3420,10 +3429,11 @@ private class GemaRenderer : GLSurfaceView.Renderer {
             if(intensity>=0) GLES20.glUniform1fv(intensity,lightCount,intensities,0)
             if(type>=0) GLES20.glUniform1fv(type,lightCount,types,0)
         }
-        uniform1("uFogEnabled",if(effects.fog) 1f else 0f)
+        val finalPreview = item.displayMode == "RENDERED"
+        uniform1("uFogEnabled",if(finalPreview && effects.fog) 1f else 0f)
         uniform1("uFogDensity",0.035f)
         uniform3("uFogColor",Vec3(0.10f,0.12f,0.15f))
-        uniform1("uVignetteEnabled",if(effects.vignette) 1f else 0f)
+        uniform1("uVignetteEnabled",if(finalPreview && effects.vignette) 1f else 0f)
         uniform1("uVignetteStrength",0.55f)
         bindMap(program,"uTexture","uUseTexture",item.textureUri,0)
         bindMap(program,"uNormalTexture","uUseNormalTexture",item.normalTextureUri,1)
