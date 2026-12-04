@@ -449,6 +449,8 @@ class MainActivity : Activity() {
     private lateinit var tabStrip: LinearLayout
     private val tabButtons = linkedMapOf<String,Button>()
     private val modeButtons = linkedMapOf<String,Button>()
+    private val workspaceButtons = linkedMapOf<String,Button>()
+    private var activeWorkspace = "Editor"
     private val precisionButtons = linkedMapOf<String,Button>()
     private var assetsTreeUri: Uri? = null
     private var pendingImportUri: Uri? = null
@@ -698,6 +700,7 @@ class MainActivity : Activity() {
             editorTitle.text = project.name
             updateTabButtons()
             updateModeButtons()
+            updateWorkspaceButtons()
             buildPanel()
             pushSceneToRenderer()
             gizmoView?.invalidate()
@@ -710,6 +713,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 0)
             setBackgroundColor(BG)
         }
+        val compactUi = resources.configuration.screenWidthDp < 900
 
         // Professional top workspace bar.
         val top = LinearLayout(this).apply {
@@ -721,27 +725,37 @@ class MainActivity : Activity() {
         val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         editorTitle = text(project.name, 14f, TEXT, true).apply { setOnClickListener { renameProject() } }
         titleBox.addView(editorTitle)
-        titleBox.addView(text("GEMA ENGINE  •  STUDIO 3D", 9f, MUTED, true))
+        if (!compactUi) titleBox.addView(text("GEMA ENGINE  •  STUDIO 3D", 9f, MUTED, true))
         top.addView(titleBox, LinearLayout.LayoutParams(0, dp(48), 1f))
-        listOf("Editor", "Escena", "Juego", "Compilar").forEachIndexed { index, label ->
-            top.addView(btn(label, {
-                when (label) {
-                    "Editor" -> openEditor("Scene")
-                    "Escena" -> openEditor("Scene")
-                    "Juego" -> openEditor("Physics")
-                    "Compilar" -> {
-                        saveAutosave()
-                        toast("Proyecto preparado. La compilación de juego se habilitará en el módulo de build.")
-                    }
-                }
-            }, index == 0), LinearLayout.LayoutParams(-2, dp(42)).apply {
-                leftMargin = dp(3); rightMargin = dp(3)
-            })
+        workspaceButtons.clear()
+        if (!compactUi) {
+            listOf("Editor", "Escena", "Juego", "Compilar").forEach { label ->
+                val workspaceButton = btn(label, { selectWorkspace(label) }, activeWorkspace == label)
+                workspaceButtons[label] = workspaceButton
+                top.addView(workspaceButton, LinearLayout.LayoutParams(-2, dp(42)).apply {
+                    leftMargin = dp(3); rightMargin = dp(3)
+                })
+            }
+            top.addView(btn("↶", { undoProject() }))
+            top.addView(btn("↷", { redoProject() }))
+            top.addView(btn("⚙", { openEditor("Export") }))
+            top.addView(btn("Guardar", { saveGme() }, true))
+        } else {
+            top.addView(btn("⋯", {
+                val choices = arrayOf("Editor", "Escena", "Juego", "Compilar", "Exportar", "Guardar")
+                AlertDialog.Builder(this).setTitle("Espacios de trabajo")
+                    .setItems(choices) { _, which ->
+                        when (choices[which]) {
+                            "Exportar" -> openEditor("Export")
+                            "Guardar" -> saveGme()
+                            else -> selectWorkspace(choices[which])
+                        }
+                    }.show()
+            }))
+            top.addView(btn("↶", { undoProject() }))
+            top.addView(btn("↷", { redoProject() }))
+            top.addView(btn("Guardar", { saveGme() }, true))
         }
-        top.addView(btn("↶", { undoProject() }))
-        top.addView(btn("↷", { redoProject() }))
-        top.addView(btn("⚙", { openEditor("Export") }))
-        top.addView(btn("Guardar", { saveGme() }, true))
         root.addView(top, LinearLayout.LayoutParams(-1, dp(58)))
 
         val workspace = LinearLayout(this).apply {
@@ -793,8 +807,7 @@ class MainActivity : Activity() {
         }
         rail.addView(btn("+", { openEditor("Add") }, true), LinearLayout.LayoutParams(-1, dp(48)))
         railScroll.addView(rail)
-        val compactUi = resources.configuration.screenWidthDp < 900
-        workspace.addView(railScroll, LinearLayout.LayoutParams(dp(if (compactUi) 64 else 78), -1))
+        workspace.addView(railScroll, LinearLayout.LayoutParams(dp(if (compactUi) 58 else 78), -1))
 
         // Main 3D viewport, preserving the existing OpenGL renderer and touch controls.
         val canvas = FrameLayout(this)
@@ -956,7 +969,19 @@ class MainActivity : Activity() {
         }
         panelScroll.addView(panel)
         dock.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        workspace.addView(dock, LinearLayout.LayoutParams(dp(if (resources.configuration.screenWidthDp < 700) 184 else if (compactUi) 224 else 268), -1))
+        if (compactUi) {
+            center.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(44)))
+            center.addView(panelScroll, LinearLayout.LayoutParams(-1, dp(
+                if (resources.configuration.screenWidthDp < 500) 112 else 138
+            )))
+            workspace.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
+        } else {
+            workspace.addView(dock, LinearLayout.LayoutParams(dp(268), -1))
+            workspace.addView(center, LinearLayout.LayoutParams(0, -1, 1f).apply { width = 0 })
+            // Place the viewport column before the inspector dock.
+            workspace.removeView(center)
+            workspace.addView(center, 1, LinearLayout.LayoutParams(0, -1, 1f))
+        }
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // Persistent animation timeline at the bottom of the workspace.
@@ -1047,6 +1072,28 @@ class MainActivity : Activity() {
         pushSceneToRenderer()
         setContentView(root)
         glView.onResume()
+    }
+
+    private fun selectWorkspace(label: String) {
+        activeWorkspace = label
+        when (label) {
+            "Editor" -> openEditor("Scene")
+            "Escena" -> openEditor("Scene")
+            "Juego" -> openEditor("Physics")
+            "Compilar" -> {
+                saveAutosave()
+                toast("Cambios guardados. La compilación del proyecto de juego aún no está implementada.")
+            }
+        }
+        updateWorkspaceButtons()
+    }
+
+    private fun updateWorkspaceButtons() {
+        workspaceButtons.forEach { (name, button) ->
+            val active = activeWorkspace == name
+            button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (active) ACCENT else SURFACE_2))
+            button.setTextColor(if (active) Color.WHITE else TEXT)
+        }
     }
 
     private fun updateTabButtons() {
