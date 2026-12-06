@@ -26,7 +26,7 @@ gradle --no-daemon :desktop:packageDeb
 gradle --no-daemon :desktop:packageDmg
 ```
 
-A manual GitHub Actions workflow is available at **Actions → Gema Engine Desktop → Run workflow**. It builds Windows, Linux and macOS packages on their matching runners and uploads each installer as a separate artifact.
+A manual GitHub Actions workflow is available at **Actions → Gema Engine Desktop → Run workflow**. It builds Windows, Linux and macOS packages on their matching runners and uploads each installer as a separate artifact. The first PC preview is published as the GitHub release **Gema Engine PC v0.1.0 Preview**.
 
 ## Current desktop features
 
