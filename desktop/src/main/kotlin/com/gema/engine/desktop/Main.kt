@@ -420,20 +420,25 @@ private fun Inspector(
                     modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 14.dp)
                 )
                 Text("TRANSFORMACIÓN", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                TransformGroup("Posición", transform.position) { axis, value ->
+                TransformGroup(
+                    if (light?.kind == "DIRECTIONAL") "Dirección de los rayos" else "Posición",
+                    transform.position
+                ) { axis, value ->
                     setAxis(transform.position, axis, value)
                     if (light != null) light.position = transform.position.copy()
                     onRefresh()
                 }
-                Spacer(Modifier.height(9.dp))
-                TransformGroup("Rotación", transform.rotationEuler) { axis, value ->
-                    setAxis(transform.rotationEuler, axis, value)
-                    onRefresh()
-                }
-                Spacer(Modifier.height(9.dp))
-                TransformGroup("Escala", transform.scale) { axis, value ->
-                    setAxis(transform.scale, axis, value)
-                    onRefresh()
+                if (light == null) {
+                    Spacer(Modifier.height(9.dp))
+                    TransformGroup("Rotación", transform.rotationEuler) { axis, value ->
+                        setAxis(transform.rotationEuler, axis, value)
+                        onRefresh()
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    TransformGroup("Escala", transform.scale) { axis, value ->
+                        setAxis(transform.scale, axis, value)
+                        onRefresh()
+                    }
                 }
                 if (node != null) {
                     Spacer(Modifier.height(16.dp))
@@ -447,6 +452,13 @@ private fun Inspector(
                     Spacer(Modifier.height(14.dp))
                     Text("LUZ", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     Text("Tipo: ${light.kind}", color = TextMain, fontSize = 10.sp)
+                    TextButton(onClick = {
+                        light.kind = if (light.kind == "POINT") "DIRECTIONAL" else "POINT"
+                        if (light.kind == "DIRECTIONAL" && kotlin.math.sqrt(light.position.x * light.position.x + light.position.y * light.position.y + light.position.z * light.position.z) < 0.0001f) light.position = Vec3(0f, -1f, 0f)
+                        onRefresh()
+                    }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text(if (light.kind == "POINT") "Convertir a direccional" else "Convertir a puntual", fontSize = 10.sp)
+                    }
                     Text("Intensidad  ${"%.1f".format(light.intensity)}", color = TextMain, fontSize = 10.sp)
                     Slider(light.intensity, { light.intensity = it; onRefresh() }, valueRange = 0f..10f)
                 }
