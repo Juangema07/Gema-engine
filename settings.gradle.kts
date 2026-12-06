@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "GemaEngine"
-include(":app")
+include(":app", ":desktop")
