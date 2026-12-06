@@ -1,9 +1,6 @@
 name: Gema Engine Desktop
 
 on:
-  push:
-    branches:
-      - desktop-workspace
   workflow_dispatch:
 
 permissions:
