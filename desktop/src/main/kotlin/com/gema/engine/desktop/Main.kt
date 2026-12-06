@@ -58,40 +58,42 @@ data class DesktopProject(
 )
 
 object DesktopProjectCodec {
+    // Desktop projects deliberately keep the same GEMA_SCENE root and extension as Android.
+    // This lets the mobile ProjectCodec read the scene and the light records without conversion.
     fun encode(project: DesktopProject): String {
+        val root = JSONObject(GmeCodec.encode(project.scene))
+        root.put("projectVersion", 4)
+        root.put("projectName", project.scene.name)
         val lights = JSONArray()
         project.lights.forEach { light ->
             lights.put(JSONObject()
-                .put("id", light.id)
                 .put("name", light.name)
                 .put("kind", light.kind)
                 .put("position", vector(light.position))
                 .put("color", vector(light.color))
                 .put("intensity", light.intensity.toDouble()))
         }
-        return JSONObject()
-            .put("format", "GEMA_DESKTOP_PROJECT")
-            .put("version", 1)
-            .put("scene", JSONObject(GmeCodec.encode(project.scene)))
-            .put("lights", lights)
-            .toString(2)
+        root.put("lights", lights)
+        return root.toString(2)
     }
 
     fun decode(source: String): DesktopProject {
         val root = JSONObject(source)
-        if (root.optString("format") != "GEMA_DESKTOP_PROJECT") {
-            return DesktopProject(scene = GmeCodec.decode(source))
-        }
-        val scene = GmeCodec.decode(root.getJSONObject("scene").toString())
+        val scene = GmeCodec.decode(source)
+        val savedVersion = root.optInt("projectVersion", 1)
         val lights = mutableListOf<DesktopLight>()
         val array = root.optJSONArray("lights") ?: JSONArray()
         for (i in 0 until array.length()) {
             val item = array.getJSONObject(i)
+            val kind = item.optString("kind", "POINT")
+            val stored = readVector(item.optJSONObject("position"))
+            val direction = if (kind == "DIRECTIONAL" && savedVersion < 4) {
+                Vec3(-stored.x, -stored.y, -stored.z)
+            } else stored
             lights += DesktopLight(
-                id = item.optString("id", UUID.randomUUID().toString()),
                 name = item.optString("name", "Point Light"),
-                kind = item.optString("kind", "POINT"),
-                position = readVector(item.optJSONObject("position")),
+                kind = kind,
+                position = direction,
                 color = readVector(item.optJSONObject("color"), Vec3(1f, 1f, 1f)),
                 intensity = item.optDouble("intensity", 1.0).toFloat()
             )
@@ -146,12 +148,12 @@ private fun DesktopEditor() {
     fun saveAs() {
         val chooser = JFileChooser().apply {
             dialogTitle = "Guardar proyecto de Gema Engine"
-            fileFilter = FileNameExtensionFilter("Proyecto Gema PC (*.gmpc)", "gmpc")
-            selectedFile = File(project.scene.name.replace(Regex("[^a-zA-Z0-9_-]"), "_") + ".gmpc")
+            fileFilter = FileNameExtensionFilter("Proyecto Gema (*.gme)", "gme")
+            selectedFile = File(project.scene.name.replace(Regex("[^a-zA-Z0-9_-]"), "_") + ".gme")
         }
         if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
             var file = chooser.selectedFile
-            if (!file.name.endsWith(".gmpc", true)) file = File(file.parentFile, file.name + ".gmpc")
+            if (!file.name.endsWith(".gme", true)) file = File(file.parentFile, file.name + ".gme")
             runCatching { file.writeText(DesktopProjectCodec.encode(project)); currentFile = file; status = "Guardado · ${file.name}" }
                 .onFailure { status = "Error al guardar: ${it.message}" }
         }
@@ -167,7 +169,7 @@ private fun DesktopEditor() {
     fun open() {
         val chooser = JFileChooser().apply {
             dialogTitle = "Abrir proyecto"
-            fileFilter = FileNameExtensionFilter("Proyectos Gema (*.gmpc, *.gme)", "gmpc", "gme")
+            fileFilter = FileNameExtensionFilter("Proyectos Gema (*.gme)", "gme", "gme")
         }
         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
             val file = chooser.selectedFile
