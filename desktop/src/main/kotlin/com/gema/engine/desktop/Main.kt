@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -139,6 +141,7 @@ private fun DesktopEditor() {
     var status by remember { mutableStateOf("Listo · Proyecto local") }
     var orbitYaw by remember { mutableFloatStateOf(-0.65f) }
     var orbitPitch by remember { mutableFloatStateOf(0.42f) }
+    var viewportZoom by remember { mutableFloatStateOf(1f) }
 
     fun refresh(message: String = "Cambios sin guardar") {
         project = project.copy()
@@ -270,17 +273,19 @@ private fun DesktopEditor() {
                     Spacer(Modifier.weight(1f))
                     Text("Perspectiva", color = TextMuted, fontSize = 10.sp)
                     Spacer(Modifier.width(12.dp))
-                    Text("Arrastra para orbitar", color = TextMuted, fontSize = 10.sp)
+                    Text("Arrastra para orbitar · rueda para zoom", color = TextMuted, fontSize = 10.sp)
                 }
                 SceneViewport(
                     project = project,
                     selected = selected,
                     yaw = orbitYaw,
                     pitch = orbitPitch,
+                    zoom = viewportZoom,
                     onOrbit = { dx, dy ->
                         orbitYaw += dx * 0.008f
                         orbitPitch = (orbitPitch + dy * 0.008f).coerceIn(-1.2f, 1.2f)
                     },
+                    onZoom = { factor -> viewportZoom = (viewportZoom * factor).coerceIn(0.3f, 4f) },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
                 TimelinePanel(project.scene, Modifier.fillMaxWidth().height(126.dp))
@@ -492,17 +497,31 @@ private fun SceneViewport(
     selected: String,
     yaw: Float,
     pitch: Float,
+    zoom: Float,
     onOrbit: (Float, Float) -> Unit,
+    onZoom: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier.background(Color(0xff191e26)).pointerInput(Unit) {
-        detectDragGestures { change, drag ->
-            change.consume()
-            onOrbit(drag.x, drag.y)
+    Canvas(modifier.background(Color(0xff191e26))
+        .pointerInput(Unit) {
+            detectDragGestures { change, drag ->
+                change.consume()
+                onOrbit(drag.x, drag.y)
+            }
         }
-    }) {
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Scroll) {
+                        val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                        if (delta != 0f) onZoom(if (delta > 0f) 0.9f else 1.1f)
+                    }
+                }
+            }
+        }) {
         val center = Offset(size.width / 2f, size.height / 2f + 26f)
-        val unit = min(size.width, size.height) * 0.105f
+        val unit = min(size.width, size.height) * 0.105f * zoom
         fun projectPoint(p: Vec3): Pair<Offset, Float> {
             val cy = cos(yaw); val sy = sin(yaw)
             val x1 = p.x * cy - p.z * sy
