@@ -65,7 +65,6 @@ object DesktopProjectCodec {
     // This lets the mobile ProjectCodec read the scene and the light records without conversion.
     fun encode(project: DesktopProject): String {
         val root = JSONObject(GmeCodec.encode(project.scene))
-        val root = JSONObject(GmeCodec.encode(project.scene))
         val preserved = project.preservedProjectData
         val preservedKeys = preserved.keys()
         while (preservedKeys.hasNext()) {
