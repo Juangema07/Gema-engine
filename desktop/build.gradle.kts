@@ -19,6 +19,8 @@ kotlin {
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material)
+    implementation(compose.foundation)
+    implementation(compose.runtime)
     implementation(compose.ui)
     implementation("org.json:json:20240303")
 }
