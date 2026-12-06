@@ -55,7 +55,9 @@ data class DesktopLight(
 
 data class DesktopProject(
     val scene: SceneDocument = SceneDocument(name = "Untitled"),
-    val lights: MutableList<DesktopLight> = mutableListOf()
+    val lights: MutableList<DesktopLight> = mutableListOf(),
+    // Keep mobile-only project systems intact when a desktop user opens and saves a .gme.
+    val preservedProjectData: JSONObject = JSONObject()
 )
 
 object DesktopProjectCodec {
@@ -63,6 +65,13 @@ object DesktopProjectCodec {
     // This lets the mobile ProjectCodec read the scene and the light records without conversion.
     fun encode(project: DesktopProject): String {
         val root = JSONObject(GmeCodec.encode(project.scene))
+        val root = JSONObject(GmeCodec.encode(project.scene))
+        val preserved = project.preservedProjectData
+        val preservedKeys = preserved.keys()
+        while (preservedKeys.hasNext()) {
+            val key = preservedKeys.next()
+            root.put(key, preserved.get(key))
+        }
         root.put("projectVersion", 4)
         root.put("projectName", project.scene.name)
         val lights = JSONArray()
@@ -82,6 +91,14 @@ object DesktopProjectCodec {
         val root = JSONObject(source)
         val scene = GmeCodec.decode(source)
         val savedVersion = root.optInt("projectVersion", 1)
+        val metadata = JSONObject()
+        val coreKeys = setOf("format", "version", "name", "nodes", "cameras", "animations",
+            "physicsJoints", "projectVersion", "projectName", "lights")
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key !in coreKeys) metadata.put(key, root.get(key))
+        }
         val lights = mutableListOf<DesktopLight>()
         val array = root.optJSONArray("lights") ?: JSONArray()
         for (i in 0 until array.length()) {
@@ -99,7 +116,7 @@ object DesktopProjectCodec {
                 intensity = item.optDouble("intensity", 1.0).toFloat()
             )
         }
-        return DesktopProject(scene, lights)
+        return DesktopProject(scene, lights, metadata)
     }
 
     private fun vector(v: Vec3) = JSONObject()
