@@ -30,7 +30,7 @@ compose.desktop {
         mainClass = "com.gema.engine.desktop.MainKt"
         nativeDistributions {
             packageName = "Gema Engine"
-            packageVersion = "0.1.0"
+            packageVersion = "1.0.0"
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb,
