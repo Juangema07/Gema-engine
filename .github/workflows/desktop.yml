@@ -2,12 +2,16 @@ name: Gema Engine Desktop
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - desktop-workspace
 
 permissions:
   contents: read
 
 jobs:
   package:
+    if: github.event_name != 'push' || github.event.head_commit.message == 'Prepare Gema Engine PC release'
     strategy:
       fail-fast: false
       matrix:
@@ -43,3 +47,44 @@ jobs:
           path: ${{ matrix.path }}
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Prepare Gema Engine PC release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download all installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gema-engine-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-v0.1.0
+          name: Gema Engine PC v0.1.0 Preview
+          prerelease: true
+          generate_release_notes: true
+          body: |
+            First public preview of the Gema Engine desktop workspace.
+
+            **Installers**
+            - Windows: MSI installer
+            - Linux: DEB package
+            - macOS: DMG installer
+
+            **Current scope**
+            - Native desktop window with scene outliner and inspector
+            - Basic mesh, camera and point-light creation and editing
+            - Scene navigation, grid and axes
+            - GME project open/save compatibility
+
+            **Preview limitations**
+            - The viewport is currently a lightweight scene preview, not the full production 3D renderer.
+            - Timeline support is an imported-clip overview, not a complete keyframe editor.
+            - Some advanced Android editor features are not yet available on desktop.
+          files: release-assets/*
