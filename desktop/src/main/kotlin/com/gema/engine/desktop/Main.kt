@@ -172,7 +172,7 @@ private fun DesktopEditor() {
     fun open() {
         val chooser = JFileChooser().apply {
             dialogTitle = "Abrir proyecto"
-            fileFilter = FileNameExtensionFilter("Proyectos Gema (*.gme)", "gme", "gme")
+            fileFilter = FileNameExtensionFilter("Proyectos Gema (*.gme)", "gme")
         }
         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
             val file = chooser.selectedFile
