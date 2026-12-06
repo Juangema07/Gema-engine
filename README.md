@@ -57,7 +57,7 @@ These features have panels or data structures but are **not yet complete product
 - OBJ support does not currently preserve UVs, normals, material libraries or rigs. STL drops normals/color extensions; PLY accepts only ASCII and assumes x/y/z are the first three vertex properties.
 - Binary FBX, Blender `.blend`, and Prisma files are recognized and produce an explanatory unsupported-format message. ASCII FBX only imports basic mesh positions and polygon indices.
 - GSL currently supports a restricted `shader Name { output = expression; }` form with a whitelist of GLSL-like functions and vector swizzles. Advanced shader stages, includes, node graphs and a full GSL type system are future work. The GLSL mode uses the viewport's `aPosition`, `uMvp` and `uColor` interface.
-- The application is Android-only; desktop editor, scripting runtime, plugin system and AI tools are roadmap items.
+- The Android application remains the mature platform. A first native desktop workspace now exists in the separate `desktop` module; see [Desktop build and capabilities](docs/DESKTOP.md). Desktop renderer parity, scripting runtime, plugin system and AI tools remain roadmap items.
 
 ## Build and release
 
@@ -81,3 +81,14 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 6. Add render pipeline, lighting, shadows, post-processing and MP4 export.
 7. Expand GSL into a full shader language, add a node graph and scripting system.
 8. Evaluate FBX, Blender and Prisma interchange bridges, followed by desktop and AI-assisted workflows.
+
+
+## Desktop preview
+
+A first Windows/Linux/macOS desktop workspace is available in the `desktop-workspace` branch. It uses the shared scene model and `.gme` project format. See [docs/DESKTOP.md](docs/DESKTOP.md) for run/package instructions and current limitations.
+
+Run the desktop application locally with:
+
+```bash
+gradle --no-daemon :desktop:run
+```
