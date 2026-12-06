@@ -132,7 +132,7 @@ fun main() = application {
 @Composable
 private fun DesktopEditor() {
     var project by remember { mutableStateOf(createStarterProject()) }
-    var selected by remember { mutableStateOf("NODE:§{project.scene.nodes.first().id}") }
+    var selected by remember { mutableStateOf("NODE:${project.scene.nodes.first().id}") }
     var currentFile by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf("Listo · Proyecto local") }
     var orbitYaw by remember { mutableFloatStateOf(-0.65f) }
@@ -152,16 +152,16 @@ private fun DesktopEditor() {
         if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
             var file = chooser.selectedFile
             if (!file.name.endsWith(".gmpc", true)) file = File(file.parentFile, file.name + ".gmpc")
-            runCatching { file.writeText(DesktopProjectCodec.encode(project)); currentFile = file; status = "Guardado · §{file.name}" }
-                .onFailure { status = "Error al guardar: §{it.message}" }
+            runCatching { file.writeText(DesktopProjectCodec.encode(project)); currentFile = file; status = "Guardado · ${file.name}" }
+                .onFailure { status = "Error al guardar: ${it.message}" }
         }
     }
 
     fun save() {
         val file = currentFile
         if (file == null) saveAs()
-        else runCatching { file.writeText(DesktopProjectCodec.encode(project)); status = "Guardado · §{file.name}" }
-            .onFailure { status = "Error al guardar: §{it.message}" }
+        else runCatching { file.writeText(DesktopProjectCodec.encode(project)); status = "Guardado · ${file.name}" }
+            .onFailure { status = "Error al guardar: ${it.message}" }
     }
 
     fun open() {
@@ -174,11 +174,11 @@ private fun DesktopEditor() {
             runCatching {
                 project = DesktopProjectCodec.decode(file.readText())
                 currentFile = file
-                selected = project.scene.nodes.firstOrNull()?.let { "NODE:§{it.id}" }
+                selected = project.scene.nodes.firstOrNull()?.let { "NODE:${it.id}" }
                     ?: project.scene.cameras.indices.firstOrNull()?.let { "CAMERA:$it" }
-                    ?: project.lights.firstOrNull()?.let { "LIGHT:§{it.id}" }.orEmpty()
-                status = "Abierto · §{file.name}"
-            }.onFailure { status = "No se pudo abrir: §{it.message}" }
+                    ?: project.lights.firstOrNull()?.let { "LIGHT:${it.id}" }.orEmpty()
+                status = "Abierto · ${file.name}"
+            }.onFailure { status = "No se pudo abrir: ${it.message}" }
         }
     }
 
@@ -186,7 +186,7 @@ private fun DesktopEditor() {
         val n = SceneNode(UUID.randomUUID().toString(), "Cube", mesh = cubeMesh(),
             material = MaterialData(name = "Default", baseColor = Vec3(0.25f, 0.63f, 0.58f)))
         project.scene.nodes += n
-        selected = "NODE:§{n.id}"
+        selected = "NODE:${n.id}"
         refresh("Cubo añadido")
     }
 
@@ -194,21 +194,21 @@ private fun DesktopEditor() {
         val n = SceneNode(UUID.randomUUID().toString(), "Sphere", mesh = sphereMesh(),
             material = MaterialData(name = "Default", baseColor = Vec3(0.35f, 0.55f, 0.82f)))
         project.scene.nodes += n
-        selected = "NODE:§{n.id}"
+        selected = "NODE:${n.id}"
         refresh("Esfera añadida")
     }
 
     fun addCamera() {
-        val camera = CameraData(name = "Camera §{project.scene.cameras.size + 1}")
+        val camera = CameraData(name = "Camera ${project.scene.cameras.size + 1}")
         project.scene.cameras += camera
-        selected = "CAMERA:§{project.scene.cameras.lastIndex}"
+        selected = "CAMERA:${project.scene.cameras.lastIndex}"
         refresh("Cámara añadida")
     }
 
     fun addLight() {
-        val light = DesktopLight(name = "Point Light §{project.lights.size + 1}")
+        val light = DesktopLight(name = "Point Light ${project.lights.size + 1}")
         project.lights += light
-        selected = "LIGHT:§{light.id}"
+        selected = "LIGHT:${light.id}"
         refresh("Luz añadida")
     }
 
@@ -220,9 +220,9 @@ private fun DesktopEditor() {
             }
             selected.startsWith("LIGHT:") -> project.lights.removeAll { it.id == selected.removePrefix("LIGHT:") }
         }
-        selected = project.scene.nodes.firstOrNull()?.let { "NODE:§{it.id}" }
+        selected = project.scene.nodes.firstOrNull()?.let { "NODE:${it.id}" }
             ?: project.scene.cameras.indices.firstOrNull()?.let { "CAMERA:$it" }
-            ?: project.lights.firstOrNull()?.let { "LIGHT:§{it.id}" }.orEmpty()
+            ?: project.lights.firstOrNull()?.let { "LIGHT:${it.id}" }.orEmpty()
         refresh("Elemento eliminado")
     }
 
@@ -236,7 +236,7 @@ private fun DesktopEditor() {
             Spacer(Modifier.width(18.dp))
             ToolbarButton("Nuevo", {
                 project = createStarterProject()
-                selected = "NODE:§{project.scene.nodes.first().id}"
+                selected = "NODE:${project.scene.nodes.first().id}"
                 currentFile = null
                 status = "Nuevo proyecto"
             })
@@ -299,7 +299,7 @@ private fun DesktopEditor() {
             Spacer(Modifier.width(7.dp))
             Text(status, color = TextMuted, fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
-            Text("§{project.scene.nodes.size} objetos  ·  §{project.scene.cameras.size} cámaras  ·  §{project.lights.size} luces",
+            Text("${project.scene.nodes.size} objetos  ·  ${project.scene.cameras.size} cámaras  ·  ${project.lights.size} luces",
                 color = TextMuted, fontSize = 10.sp)
         }
     }
@@ -339,7 +339,7 @@ private fun Outliner(project: DesktopProject, selected: String, onSelect: (Strin
             Text("MALLAS Y OBJETOS", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 5.dp))
             project.scene.nodes.forEach { node ->
-                OutlinerRow(node.name, "▧", selected == "NODE:§{node.id}") { onSelect("NODE:§{node.id}") }
+                OutlinerRow(node.name, "▧", selected == "NODE:${node.id}") { onSelect("NODE:${node.id}") }
             }
             Text("CÁMARAS", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 5.dp))
@@ -349,7 +349,7 @@ private fun Outliner(project: DesktopProject, selected: String, onSelect: (Strin
             Text("ILUMINACIÓN", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 5.dp))
             project.lights.forEach { light ->
-                OutlinerRow(light.name, "✦", selected == "LIGHT:§{light.id}") { onSelect("LIGHT:§{light.id}") }
+                OutlinerRow(light.name, "✦", selected == "LIGHT:${light.id}") { onSelect("LIGHT:${light.id}") }
             }
             if (project.scene.nodes.isEmpty() && project.scene.cameras.isEmpty() && project.lights.isEmpty()) {
                 Text("La escena está vacía", color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
@@ -380,7 +380,7 @@ private fun Inspector(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val node = project.scene.nodes.firstOrNull { selected == "NODE:§{it.id}" }
+    val node = project.scene.nodes.firstOrNull { selected == "NODE:${it.id}" }
     val cameraIndex = selected.substringAfter(":", "").toIntOrNull()
     val camera = if (selected.startsWith("CAMERA:")) project.scene.cameras.getOrNull(cameraIndex ?: -1) else null
     val light = if (selected.startsWith("LIGHT:")) project.lights.firstOrNull { it.id == selected.removePrefix("LIGHT:") } else null
@@ -431,22 +431,22 @@ private fun Inspector(
                 if (node != null) {
                     Spacer(Modifier.height(16.dp))
                     Text("MATERIAL", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text("Rugosidad  §{"%.2f".format(node.material.roughness)}", color = TextMain, fontSize = 10.sp)
+                    Text("Rugosidad  ${"%.2f".format(node.material.roughness)}", color = TextMain, fontSize = 10.sp)
                     Slider(node.material.roughness, { node.material.roughness = it; onRefresh() }, valueRange = 0f..1f)
-                    Text("Metallic  §{"%.2f".format(node.material.metallic)}", color = TextMain, fontSize = 10.sp)
+                    Text("Metallic  ${"%.2f".format(node.material.metallic)}", color = TextMain, fontSize = 10.sp)
                     Slider(node.material.metallic, { node.material.metallic = it; onRefresh() }, valueRange = 0f..1f)
                 }
                 if (light != null) {
                     Spacer(Modifier.height(14.dp))
                     Text("LUZ", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text("Tipo: §{light.kind}", color = TextMain, fontSize = 10.sp)
-                    Text("Intensidad  §{"%.1f".format(light.intensity)}", color = TextMain, fontSize = 10.sp)
+                    Text("Tipo: ${light.kind}", color = TextMain, fontSize = 10.sp)
+                    Text("Intensidad  ${"%.1f".format(light.intensity)}", color = TextMain, fontSize = 10.sp)
                     Slider(light.intensity, { light.intensity = it; onRefresh() }, valueRange = 0f..10f)
                 }
                 if (camera != null) {
                     Spacer(Modifier.height(14.dp))
                     Text("CÁMARA", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text("Campo de visión  §{camera.fieldOfView.toInt()}°", color = TextMain, fontSize = 10.sp)
+                    Text("Campo de visión  ${camera.fieldOfView.toInt()}°", color = TextMain, fontSize = 10.sp)
                     Slider(camera.fieldOfView, { camera.fieldOfView = it; onRefresh() }, valueRange = 20f..100f)
                 }
             }
@@ -553,7 +553,7 @@ private fun SceneViewport(
                     (base.z * brightness).coerceIn(0f, 1f),
                     node.material.baseColorAlpha
                 )
-                faces += Face(listOf(pa.first, pb.first, pc.first), depth, color, selected == "NODE:§{node.id}")
+                faces += Face(listOf(pa.first, pb.first, pc.first), depth, color, selected == "NODE:${node.id}")
             }
         }
         faces.sortedByDescending { it.depth }.forEach { face ->
@@ -589,7 +589,7 @@ private fun TimelinePanel(scene: SceneDocument, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(12.dp))
             Text("24 FPS", color = TextMuted, fontSize = 9.sp)
             Spacer(Modifier.weight(1f))
-            Text("§{scene.animations.size} clips", color = TextMuted, fontSize = 9.sp)
+            Text("${scene.animations.size} clips", color = TextMuted, fontSize = 9.sp)
         }
         Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             (0..120 step 5).forEach { frame ->
